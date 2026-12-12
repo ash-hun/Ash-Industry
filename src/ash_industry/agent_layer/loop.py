@@ -44,7 +44,7 @@ from ash_industry.agent_layer.loop_overflow import (
     resume_directive,
     SUMMARY_PROMPT,
 )
-from ash_industry.agent_layer.turn_inbox import QueuedMessage, join_queued
+from ash_industry.agent_layer.turn_inbox import QueuedMessage, join_queued, queued_images
 from ash_industry.agent_layer.prompt_measure import measure_prompt
 from ash_industry.agent_layer.turn_budget import TurnBudget
 from ash_industry.model_layer.stream import stream
@@ -206,7 +206,10 @@ async def _deliver_queued(
     items = drain_queue() if drain_queue is not None else []
     if not items:
         return
-    await _keep(context, [UserMessage(content=join_queued(items))], record)
+    # 첨부 그림은 이 호출에만 붙는다. 기록에는 하네스가 글만 남긴다(사용자 첨부와 같은 규칙)
+    images = queued_images(items)
+    content = [TextContent(text=join_queued(items)), *images] if images else join_queued(items)
+    await _keep(context, [UserMessage(content=content)], record)
     await emit(QueueDeliveredEvent(session_id=context.session_id, items=[item.to_dict() for item in items]))
 
 

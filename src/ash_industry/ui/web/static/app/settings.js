@@ -381,9 +381,12 @@ function renderMcpAudit(entries) {
     when.textContent = e.ts ? new Date(e.ts).toLocaleTimeString('ko-KR', { hour12: false }) : '—';
     const what = document.createElement('span');
     if (e.type === 'result') { what.className = e.ok ? 'ok' : 'err'; what.textContent = e.ok ? '성공' : '실패'; }
+    else if (e.type === 'auto') { what.className = 'allow'; what.textContent = `${e.agent || ''} auto`.trim(); }
     else { what.className = e.decision || ''; what.textContent = `${e.agent || ''} ${e.decision || ''}`.trim(); }
     const call = document.createElement('span'); call.className = 'call';
-    call.textContent = e.type === 'result' ? `${e.server}.${e.tool}${e.error ? ' · ' + e.error : ''}` : `${e.call || e.tool} · ${e.reason || ''}`;
+    if (e.type === 'result') call.textContent = `${e.server}.${e.tool}${e.error ? ' · ' + e.error : ''}`;
+    else if (e.type === 'auto') call.textContent = `${e.server}.${e.tool} · auto mode 가 묻지 않고 허용`;
+    else call.textContent = `${e.call || e.tool} · ${e.reason || ''}`;
     call.title = call.textContent;
     li.append(when, what, call);
     return li;

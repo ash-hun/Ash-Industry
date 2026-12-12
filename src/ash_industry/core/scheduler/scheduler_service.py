@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from ash_industry.core.workflow.workflow_types import JobRecord
     from ash_industry.core.policy.decision_log import DecisionLog
     from ash_industry.model_layer.model_types import ModelConfig
+    from ash_industry.core.policy.sandbox import DefaultSandbox
     from ash_industry.core.plugins.runner import PluginRunner
     from ash_industry.core.workflow.job_board import JobBoard
     from ash_industry.core.goals.runner import GoalRunner
@@ -59,6 +60,8 @@ class TaskAgent:
 
 # 에이전트 id → TaskAgent. 모르는 id 면 None
 AgentResolver = Callable[[str], "TaskAgent | None"]
+# 에이전트 id → auto mode 가 켜져 있는가. 켜진 에이전트의 무인 실행은 승인 대상 도구를 묻지 않고 돌린다
+AutoApprove = Callable[[str], bool]
 
 logger = get_logger(__name__)
 
@@ -115,17 +118,16 @@ class SchedulerService:
         mcp_gate: "McpGate | None" = None,
         budget: "BudgetLedger | None" = None,
         decision_log: "DecisionLog | None" = None,
+        auto_approve: AutoApprove | None = None,
     ) -> None:
         self._budget = budget
         self._tasks = tasks
-        from ash_industry.core.policy.sandbox import DefaultSandbox
-
-        # 사람 없이 도는 작업도 위험 명령은 막는다. 물을 사람이 없어 승인 대상은 비운다. None 이면 기본 목록
-        # MCP 정책 문은 스케줄 작업에도 선다. 물을 사람이 없어 ask 도구는 실행하지 않고, deny, 인자 고정, 상한은 막는다
-        self._sandbox = DefaultSandbox(
-            dangerous_patterns=dangerous_patterns, require_approval_for=[], mcp_gate=mcp_gate, agent_id="main",
-            decision_log=decision_log,
-        )
+        self._dangerous_patterns = dangerous_patterns
+        self._mcp_gate = mcp_gate
+        self._decision_log = decision_log
+        self._auto_approve = auto_approve
+        # 작업의 에이전트마다 sandbox 하나. auto mode 는 매번 물어 HUD 에서 바꾸면 다음 실행부터 따른다
+        self._sandboxes: dict[str, DefaultSandbox] = {}
         # 설정되면 새 작업·토글을 이 디렉토리의 YAML 로 저장해 재시작 후에도 남긴다.
         self._schedules_dir = schedules_dir
         self._session_repo = session_repo
@@ -469,7 +471,7 @@ class SchedulerService:
             logger.info(f"[Scheduler] Goal task '{task.name}' failed: no goal runner")
             return None
         resolved = self._resolve(task)
-        ask = sorted({*(resolved.ask_tools if resolved is not None else ()), *GOAL_TURN_EXCLUDED})
+        ask = sorted({*self._ask_tools(task, resolved), *GOAL_TURN_EXCLUDED})
         auto = sorted(t.name for t in self._registry_for(task, resolved).list_all() if t.name not in ask)
 
         async def run(prompt: str, pick: Callable[["ToolRegistry"], "ToolRegistry"]) -> str | None:
@@ -503,14 +505,13 @@ class SchedulerService:
         if pick is not None:
             filtered = pick(filtered)
         else:
-            # 사람이 없는 작업이라 물을 수 없다. 먼저 물어야 하는 도구는 빼고 돈다
+            # 사람이 없는 작업이라 물을 수 없다. 먼저 물어야 하는 도구는 빼고 돈다(auto mode 면 그대로 둔다)
             from ash_industry.core.goals.runner import step_registry
 
-            ask = resolved.ask_tools if resolved is not None else ()
-            filtered = step_registry(filtered, ask, goal_turn=False)
+            filtered = step_registry(filtered, self._ask_tools(task, resolved), goal_turn=False)
 
         from ash_industry.core.policy.validator import DefaultInputValidator
-        sandbox = self._sandbox
+        sandbox = self._sandbox_for(task.agent)
         pipeline = SecurityPipeline(
             validator=DefaultInputValidator(),
             authenticator=NoAuthAuthenticator(),
@@ -568,6 +569,29 @@ class SchedulerService:
         replies = [m for m in messages if isinstance(m, AssistantMessage)]
         return sum(m.usage.input for m in replies), sum(m.usage.output for m in replies)
 
+    def _auto(self, agent: str) -> bool:
+        return self._auto_approve is not None and self._auto_approve(agent)
+
+    def _sandbox_for(self, agent: str) -> "DefaultSandbox":
+        """그 에이전트의 무인 실행 sandbox. 위험 명령은 막고, 승인 대상은 비우며, MCP 정책 문(deny, 인자 고정, 상한)은
+        선다. MCP ask 도구는 auto mode 가 켜진 에이전트만 허용되고 아니면 물을 사람이 없어 실행하지 않는다."""
+        sandbox = self._sandboxes.get(agent)
+        if sandbox is None:
+            from ash_industry.core.policy.sandbox import DefaultSandbox
+
+            sandbox = DefaultSandbox(
+                dangerous_patterns=self._dangerous_patterns, require_approval_for=[], mcp_gate=self._mcp_gate,
+                agent_id=agent, decision_log=self._decision_log, auto_approve=lambda: self._auto(agent),
+            )
+            self._sandboxes[agent] = sandbox
+        return sandbox
+
+    def _ask_tools(self, task: ScheduledTask, resolved: TaskAgent | None) -> tuple[str, ...]:
+        """이번 실행에서 빼는 '먼저 물어야 하는' 도구. auto mode 가 켜진 에이전트면 없다."""
+        if resolved is None or self._auto(task.agent):
+            return ()
+        return resolved.ask_tools
+
     def _resolve(self, task: ScheduledTask) -> TaskAgent | None:
         if task.agent == MAIN_AGENT or self._agent_resolver is None:
             return None
@@ -610,9 +634,9 @@ class SchedulerService:
         from ash_industry.model_layer.model_types import TextContent
 
         call_id = f"sched-{task.name}"
-        decision = await self._sandbox.decide(name, params)
+        decision = await self._sandbox_for(task.agent).decide(name, params)
         if decision != "allow":
-            # blocked: 위험 명령, policy: MCP 정책, deny: 승인이 필요한 MCP 도구(물을 사람이 없다)
+            # blocked: 위험 명령, policy: MCP 정책, deny: 승인이 필요한 MCP 도구(물을 사람이 없고 auto mode 도 꺼짐)
             logger.info(f"[Scheduler] Tool task '{task.name}' not run: {decision} for '{name}'")
             return None
         # 전달 결과를 받는 도구(settle)면 전한 뒤에 기록하게 한다. 감싼 도구는 settle 이 없어 지금처럼 바로 기록한다

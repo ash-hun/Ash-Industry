@@ -1,8 +1,8 @@
 """send_now: 루프가 도구 결과 뒤 다음 호출 전에 대기 중인 말을 같은 턴의 사용자 메시지로 붙이는지 검증한다."""
 
+from ash_industry.model_layer.model_types import ImageContent, TextContent, ToolResultMessage, UserMessage
 from ash_industry.agent_layer.agent_types import AgentContext, AgentLoopConfig, QueueDeliveredEvent
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
-from ash_industry.model_layer.model_types import TextContent, ToolResultMessage, UserMessage
 from ash_industry.agent_layer.turn_inbox import QueuedMessage
 from ash_industry.agent_layer.loop import run_agent_loop
 
@@ -35,6 +35,27 @@ async def test_queued_message_joins_same_turn_after_tool_result():
     assert provider.calls[1].messages[-1].content == "자막은 빼줘"
     delivered = [e for e in events if isinstance(e, QueueDeliveredEvent)]
     assert len(delivered) == 1 and delivered[0].items == [{"id": "q1", "text": "자막은 빼줘"}]
+
+
+async def test_queued_images_reach_the_model_and_the_record_keeps_text_only():
+    provider = ScriptedProvider([tool_turn(("c1", "render", {})), text_turn("그림대로 했어요")])
+    image = ImageContent(data="QUJD", mime_type="image/png")
+    queue = [[QueuedMessage("q1", "이 그림처럼", (image,))]]
+    recorded = []
+
+    async def emit(event):
+        return None
+
+    async def record(message):
+        recorded.append(message)
+
+    ctx = _context(provider)
+    await run_agent_loop(ctx, AgentLoopConfig(), emit, _executor, drain_queue=lambda: queue.pop() if queue else [],
+                         record=record)
+
+    sent = provider.calls[1].messages[-1]
+    assert isinstance(sent, UserMessage) and [c.type for c in sent.content] == ["text", "image"]
+    assert ctx.messages[3] is sent
 
 
 async def test_without_queue_or_tools_nothing_is_added():

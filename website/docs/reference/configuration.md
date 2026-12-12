@@ -144,7 +144,8 @@ ASH_SECURITY__ALLOWED_ROLES=["user","admin"]
 ASH_SECURITY__INPUT_MAX_LENGTH=10000
 ASH_SECURITY__APPROVALS_PATH=~/.ash/approvals.yaml        # 공용 규칙(사람이 고친다)
 ASH_SECURITY__AGENT_APPROVALS_DIR=~/.ash/approvals         # 에이전트별 규칙(<agent_id>.yaml, 항상 허용이 쌓인다)
-ASH_SECURITY__AUTO_APPROVE_PATH=~/.ash/auto_approve.yaml   # 에이전트별 auto mode
+ASH_SECURITY__AUTO_APPROVE_PATH=~/.ash/auto_approve.yaml   # 에이전트별 auto mode(대화와 무인 실행 모두)
+ASH_SECURITY__DECISION_LOG_PATH=~/.ash/decisions.jsonl      # 도구 승인 판정과 성찰의 말할지 판정 기록
 ASH_SECURITY__REQUIRE_APPROVAL_FOR=["bash","write_file","edit_file"]  # 실행 전 승인을 묻는 도구
 ASH_SECURITY__DANGEROUS_COMMANDS=[...]                          # 위험 명령 정규식. bash 의 command 에 걸리면 승인 없이 막는다. [] 이면 끈다
 ```
@@ -157,7 +158,7 @@ ASH_SECURITY__DANGEROUS_COMMANDS=[...]                          # 위험 명령 
 
 ```bash
 ASH_SECURITY__MCP_POLICY_PATH=~/.ash/mcp_policy.yaml  # MCP 도구별 allow, ask, deny 와 에이전트별 서버
-ASH_SECURITY__MCP_AUDIT_PATH=~/.ash/mcp_audit.jsonl   # MCP 호출 판정과 결과 기록
+ASH_SECURITY__MCP_AUDIT_PATH=~/.ash/mcp_audit.jsonl   # MCP 호출 판정, auto mode 허용, 결과 기록
 ASH_DOCS_DIR=~/Documents/ash   # compose 전용. 문서 도구가 읽고 쓰는 폴더. ash-mcp 컨테이너의 /data/documents 로 붙는다
 ASH_UPLOAD_DIR=/tmp/ash-uploads   # compose 전용. 채팅 첨부를 두는 호스트 폴더
 ASH_DOCS__UPLOAD_TTL_HOURS=24     # 첨부를 지우는 기한(시간)
@@ -197,6 +198,7 @@ ASH_TEAM__DIR=~/.ash/team             # 팀 에이전트 정의(Docker 는 /app/
 
 ASH_SCHEDULER__ENABLED=true
 ASH_SCHEDULER__SCHEDULES_DIR=~/.ash/schedules
+ASH_WORKFLOW__BACKEND=postgres           # in_memory | postgres. postgres 면 작업 기록이 남아 재시작 뒤 cron 슬롯을 되찾는다
 
 ASH_EXTERNAL__ENABLED=true               # 외부 이벤트 소스를 읽어 사고에 넣는다
 ASH_EXTERNAL__SOURCES_DIR=~/.ash/external_sources
@@ -207,6 +209,15 @@ ASH_WEB_SEARCH__BRAVE_API_KEY=           # 비우면 web_search 가 DuckDuckGo �
 여기 없는 조정 값(메모리 반감기와 회상 개수, 외부 이벤트 한도 등)은 `src/ash_industry/ash_config.py` 의 기본값을 따른다.
 
 `ASH_PLUGIN__WATCH_FILES`(기본 `true`)는 기동 때 있던 도구, 스킬, 플러그인 디렉터리를 지켜보다 바뀐 디렉터리만 다시 읽는다. 지운 파일의 확장과 기동 뒤에 만든 디렉터리는 재시작해야 반영된다.
+
+## 비용 상한
+
+```bash
+ASH_BUDGET__DAILY_USD=0                  # 에이전트별 하루 추정 비용 상한(USD). 0 이면 끈다
+ASH_BUDGET__PATH=~/.ash/budget_spent.jsonl
+```
+
+루프의 모델 호출마다 `/cost` 와 같은 단가표로 추정한 비용을 에이전트의 오늘 합에 더하고, 상한에 닿으면 모델을 부르지 않고 턴을 닫는다. 기능 담당 sub-agent, 뒤에서 도는 턴, 스케줄 작업, 목표 차례는 그 에이전트의 합에 들어간다. 사고 모델, 임베딩, 정리 호출은 세지 않는다. 날짜는 컨테이너의 로컬 시각 기준이다.
 
 ## 음성
 

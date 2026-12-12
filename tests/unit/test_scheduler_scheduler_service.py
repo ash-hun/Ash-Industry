@@ -599,11 +599,14 @@ async def test_conversation_delivery_goes_to_the_agent_and_falls_back_to_a_notic
     assert len(spoken) == 2 and len(sent) == 2
 
 
-def _scheduler(tools: ToolRegistry) -> SchedulerService:
+def _scheduler(tools: ToolRegistry, auto: set[str] | None = None) -> SchedulerService:
     repo = MagicMock()
     repo.create = AsyncMock()
     repo.get_messages = AsyncMock(return_value=[])
-    svc = SchedulerService(tasks=[], session_repo=repo, tool_registry=ToolRegistry(), model=MagicMock())
+    svc = SchedulerService(
+        tasks=[], session_repo=repo, tool_registry=ToolRegistry(), model=MagicMock(),
+        auto_approve=(lambda agent: agent in auto) if auto is not None else None,
+    )
     svc.set_agent_resolver(lambda a: TaskAgent(MagicMock(), "p", "scribe", tools, ("housing_profile",)))
     return svc
 
@@ -618,6 +621,25 @@ async def test_unattended_task_runs_without_ask_tools():
 
     names = [t.name for t in ctor.call_args.kwargs["tool_registry"].list_all()]
     assert names == ["lh_notice"]
+
+
+async def test_auto_mode_agent_keeps_ask_tools_in_unattended_runs_and_goal_turns():
+    svc = _scheduler(app_tools("lh_notice", "housing_profile", "goal", "schedule"), auto={"scribe"})
+    session = MagicMock()
+    session.prompt = AsyncMock(return_value=None)
+    runner = MagicMock()
+    runner.step = AsyncMock(return_value="")
+    svc.set_goal_runner(runner)
+
+    with patch("ash_industry.core.session.AgentSession", return_value=session) as ctor:
+        await svc._execute_task(ScheduledTask(name="t", prompt="공고 확인", agent="scribe"))
+    await svc._execute_goal(ScheduledTask(name="goal-x", prompt="g", kind="goal", args={"goal": "x"}, agent="scribe"))
+
+    names = sorted(t.name for t in ctor.call_args.kwargs["tool_registry"].list_all())
+    assert names == ["goal", "housing_profile", "lh_notice", "schedule"]
+    _, auto, ask, _, _ = runner.step.call_args.args
+    assert auto == ["housing_profile", "lh_notice"] and ask == ["goal", "schedule"]
+    assert svc._sandbox_for("scribe").auto_mode() is True and svc._sandbox_for("main").auto_mode() is False
 
 
 async def test_goal_turn_lists_ask_tools_and_never_makes_goals_or_schedules():

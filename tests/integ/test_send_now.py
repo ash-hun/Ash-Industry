@@ -6,8 +6,8 @@ from collections.abc import AsyncIterator
 
 from ash_industry.model_layer.model_types import LLMContext, ModelConfig, StreamEvent, StreamOptions, TextDeltaEvent
 from ash_industry.agent_layer.agent_types import ProactiveMessageEvent, QueueChangedEvent, QueueDeliveredEvent
+from ash_industry.model_layer.model_types import ImageContent, TextContent, ToolResultMessage, UserMessage
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
-from ash_industry.model_layer.model_types import TextContent, ToolResultMessage, UserMessage
 from ash_industry.agent_layer.thought.ack_writer import SEND_NOW_ACK
 from ash_industry.core.turn import DetachSettings, TurnDetach
 from ash_industry.core.session import AgentSession
@@ -121,6 +121,29 @@ async def test_message_sent_during_tool_joins_same_turn(
     assert any(isinstance(e, QueueChangedEvent) and e.items for e in events)
     history = await jsonl_repo.get_messages(SID)
     assert _texts(history)[-2:] == ["자막은 빼줘", "자막 없이 만들었어요"]
+
+
+async def test_attachment_sent_during_tool_reaches_the_model_and_the_record_keeps_text(
+    permissive_pipeline, plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo
+) -> None:
+    fx = _fx(permissive_pipeline, plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo)
+    await jsonl_repo.create(session_id=SID)
+    tool = GatedTool()
+    provider = ScriptedProvider([tool_turn(("c1", "render", {})), text_turn("그림대로 했어요")])
+    session = _session(provider, fx, tool)
+    image = ImageContent(data="QUJD", mime_type="image/png")
+
+    turn = asyncio.create_task(session.prompt("영상 만들어", detach=True))
+    await tool.started.wait()
+    assert await session.enqueue("q1", "이 그림처럼\n\n[첨부] a.png", images=[image]) is True
+    tool.gate.set()
+    await asyncio.wait_for(turn, 2)
+
+    sent = provider.calls[1].messages[-1]
+    assert isinstance(sent, UserMessage) and [c.type for c in sent.content] == ["text", "image"]
+    history = await jsonl_repo.get_messages(SID)
+    assert _texts(history)[-2:] == ["이 그림처럼\n\n[첨부] a.png", "그림대로 했어요"]
+    assert isinstance(history[-2].content, str)
 
 
 async def test_idle_session_does_not_queue_and_leftovers_become_next_turn(

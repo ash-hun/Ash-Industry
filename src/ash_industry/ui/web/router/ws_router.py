@@ -233,12 +233,13 @@ def build_ws_router(state: WebState) -> APIRouter:
                             # 에이전트가 경로로 파일을 열도록 메시지 끝에 붙인다. 기록에도 이 글이 남는다
                             text = f"{text.strip()}\n\n{describe(attached)}".strip()
                         if text.strip():
+                            images = images_of(uploads, attached)
                             # 답하는 중이면 대기열로. 도구 결과 뒤에 같은 턴으로, 아니면 턴이 끝난 뒤 다음 턴으로 간다
                             message_id = queue_id_of(msg.get("id"))
-                            if await session.enqueue(message_id, text, credentials):
+                            if await session.enqueue(message_id, text, credentials, images):
                                 continue
                             # 대화는 한가한데 뒤에서 작업이 돈다. 그 작업에 대한 지시면 그 작업으로 보낸다
-                            if await session.steer(message_id, text):
+                            if await session.steer(message_id, text, images):
                                 continue
                             # 화면은 답하는 중이라 보고 대기 말로 보냈는데 그 사이 턴이 끝났다. 대화에 붙이라고 알린다
                             if msg.get("queued"):
@@ -246,9 +247,6 @@ def build_ws_router(state: WebState) -> APIRouter:
                                     "type": "queue_delivered", "session_id": session_id,
                                     "items": [{"id": message_id, "text": text}],
                                 })
-                            # ponytail: 대기열과 steer 로 간 말은 첨부 안내 글만 가고 그림은 빠진다,
-                            # 답하는 중에 이미지를 자주 보내면 대기열 항목에 그림을 싣는다
-                            images = images_of(uploads, attached)
                             asyncio.create_task(run_prompt(session, adapter, text, credentials, images))
 
                 elif msg_type == "approval_response":

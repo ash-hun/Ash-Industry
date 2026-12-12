@@ -85,6 +85,11 @@ class McpGate:
             logger.info(f"[MCP] denied {describe_call(info.server, tool, params)}: {verdict.reason}")
         return verdict
 
+    def record_auto(self, agent: str, tool: str) -> None:
+        """ask 판정을 auto mode 가 묻지 않고 허용했다. 판정 줄 뒤에 auto 줄을 따로 남겨 사람이 허용한 것과 가른다."""
+        info = self._index.get(tool)
+        self._audit.record({"type": "auto", "agent": agent, "server": info.server if info else "", "tool": tool})
+
     def describe(self, tool: str, params: Mapping[str, Any]) -> str:
         info = self._index.get(tool)
         return describe_call(info.server if info else "mcp", tool, params)

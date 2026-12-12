@@ -69,6 +69,7 @@ SET 화면은 왼쪽 열에 SYSTEM 과 DESKTOP(데스크톱 앱에서만), 오�
 - 파일 하나는 50MB 까지, 메시지 하나에 10개까지 받는다
 - png, jpeg, webp, gif 이고 5MB 이하인 이미지는 모델이 그 턴에 그림으로 본다. 나머지는 경로를 받아 도구로 연다
 - 첨부는 임시 폴더에 두고 24시간이 지나면 지운다. 지운 뒤에는 대화에 경로만 남는다([설정](../reference/configuration.md#mcp-서버))
+- 에이전트가 답하는 중에 보낸 첨부도 대기열을 거쳐 건널 때 그림으로 간다. 뒤에서 도는 작업에 보낸 지시도 같다
 
 ### 문서와 영상 보기
 
@@ -76,7 +77,7 @@ SET 화면은 왼쪽 열에 SYSTEM 과 DESKTOP(데스크톱 앱에서만), 오�
 
 ## 승인하기
 
-승인이 필요한 도구가 불리면 모달이 뜬다. `ALLOW` 는 이번만 허용하고, `ALWAYS · 패턴` 은 그 패턴을 규칙으로 저장하고, `DENY` 는 거부한다. `ALWAYS` 버튼은 서버가 패턴을 제안했을 때만 보인다. Enter 를 누르면 ALLOW 다. 입력 독의 `AUTO` 를 켠 에이전트는 묻지 않고 실행한다([auto mode](../concepts/conversation/tools-and-approval.md#auto-mode)).
+승인이 필요한 도구가 불리면 모달이 뜬다. `ALLOW` 는 이번만 허용하고, `ALWAYS · 패턴` 은 그 패턴을 규칙으로 저장하고, `DENY` 는 거부한다. `ALWAYS` 버튼은 서버가 패턴을 제안했을 때만 보인다. Enter 를 누르면 ALLOW 다. 입력 독의 `AUTO` 를 켠 에이전트는 묻지 않고 실행하고, 그 에이전트의 스케줄 작업과 목표 차례도 같다([auto mode](../concepts/conversation/tools-and-approval.md#auto-mode)).
 
 같은 세션을 여러 탭에서 보고 있으면 모든 탭이 모달을 받는다. 한 탭이 답하면 나머지 모달은 닫히고 ACTIVITY 에 "다른 창에서 처리됨" 이 남는다. 120초 동안 답이 없으면 시간 초과로 거부한다([응답 문구](../concepts/conversation/tools-and-approval.md)).
 

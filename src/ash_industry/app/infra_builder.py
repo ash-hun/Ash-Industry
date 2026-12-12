@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 from pydantic import SecretStr
 from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from ash_industry.app.agent_profile import MAIN_AGENT_ID, AgentProfile
 from ash_industry.app.subagent_builder import SubagentBuilder
@@ -109,8 +110,10 @@ class InfraBuilder:
             self.load_extensions(session_repo, tool_registry, skill_registry, plugin_runner, procedure_store)
         )
         budget = self.build_budget()
+        # auto mode 저장소는 앱에 하나. 대화 세션의 sandbox 와 스케줄러의 무인 실행이 같은 값을 본다
+        auto_approve = AutoApproveStore(settings.security.auto_approve_path)
         scheduler = self.build_scheduler(
-            session_repo, tool_registry, model_config, plugin_runner, skill_registry, budget,
+            session_repo, tool_registry, model_config, plugin_runner, skill_registry, budget, auto_approve.enabled,
         )
         if scheduler is not None:
             from ash_industry.core.slash.schedule_cmd import make_schedule_handler
@@ -138,7 +141,7 @@ class InfraBuilder:
             agent_tools=extensions.agent_tools,
             extension_commands=extensions.commands,
             mcp_gate=self._mcp_gate,
-            auto_approve=AutoApproveStore(settings.security.auto_approve_path),
+            auto_approve=auto_approve,
         )
         user_model_store = (
             self.build_user_model_store() if settings.thought.enabled and settings.user_model.enabled else None
@@ -419,6 +422,7 @@ class InfraBuilder:
         plugin_runner: "PluginRunner",
         skill_registry: "SkillRegistry",
         budget: "BudgetLedger | None" = None,
+        auto_approve: "Callable[[str], bool] | None" = None,
     ) -> "SchedulerService | None":
         """croniter 가 없으면 서비스의 루프가 조용히 건너뛴다."""
         scfg = self._settings.scheduler
@@ -439,6 +443,7 @@ class InfraBuilder:
             mcp_gate=self._mcp_gate,
             budget=budget,
             decision_log=self._decision_log,
+            auto_approve=auto_approve,
         )
 
     def build_budget(self) -> "BudgetLedger | None":

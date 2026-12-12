@@ -64,9 +64,9 @@ from ash_industry.agent_layer.thought import (
 )
 from ash_industry.agent_layer.thought.thought_types import ProactiveAction, SituationFact, ThoughtFrame
 from ash_industry.core.policy.pipeline import AuthContext, PolicyDenied, PolicyResult, SecurityPipeline
+from ash_industry.agent_layer.turn_inbox import QueuedMessage, TurnInbox, join_queued, queued_images
 from ash_industry.agent_layer.session.session_protocol import PROACTIVE_ACK_ENTRY, SessionRepo
 from ash_industry.agent_layer.thought.steer_router import SteerRouter, fallback_steer
-from ash_industry.agent_layer.turn_inbox import QueuedMessage, TurnInbox, join_queued
 from ash_industry.agent_layer.thought.router import RouteVerdict, ThoughtRouter
 from ash_industry.memory.scope import LOCAL_USER, MAIN_AGENT, MemoryScope
 from ash_industry.core.external import ExternalEvent, ExternalEventInbox
@@ -454,14 +454,21 @@ class AgentSession:
                 self._spawn_thought(expanded)
 
     # ── 일하는 동안 보낸 말 ─────────────────────────────────────────────────────
-    async def enqueue(self, message_id: str, text: str, credentials: dict[str, Any] | None = None) -> bool:
+    async def enqueue(
+        self,
+        message_id: str,
+        text: str,
+        credentials: dict[str, Any] | None = None,
+        images: list[ImageContent] | None = None,
+    ) -> bool:
         """이 세션이 답하는 중이면 말을 대기열에 담고 True. 한가하면 False 이고 부른 쪽이 바로 턴을 돌린다.
 
         확인과 담기 사이에 await 가 없어, 그 사이 턴이 끝나 말이 대기열에 갇히는 일이 없다.
+        images 는 첨부 그림. 건넬 때 모델 호출에만 붙는다.
         """
         if not self._busy:
             return False
-        if self._inbox.put(QueuedMessage(message_id, text)):
+        if self._inbox.put(QueuedMessage(message_id, text, tuple(images or ()))):
             self._queue_creds = credentials or {}
             await self._emit_queue()
         return True
@@ -510,7 +517,9 @@ class AgentSession:
         ))
         await self._emit_queue()
         try:
-            await self.prompt(join_queued(items), credentials=credentials, detach=True)
+            await self.prompt(
+                join_queued(items), credentials=credentials, detach=True, images=queued_images(items) or None,
+            )
         except Exception as exc:
             await self._harness.emit_event(AgentErrorEvent(message=str(exc)))
 
@@ -603,7 +612,7 @@ class AgentSession:
                 self._flush_queue()
 
     # ── 뒤에서 도는 작업에 말하기, 멈추기 ─────────────────────────────────────────
-    async def steer(self, message_id: str, text: str) -> bool:
+    async def steer(self, message_id: str, text: str, images: list[ImageContent] | None = None) -> bool:
         """대화가 한가하고 뒤에서 작업이 돌 때, 그 말이 작업에 대한 지시면 그 작업에 보내고 True.
 
         새 요청이면 False 이고 부른 쪽이 새 턴을 돌린다. 판정은 작은 모델이 한 번 한다.
@@ -617,7 +626,7 @@ class AgentSession:
             decision = fallback_steer([task_id for task_id, _ in tasks])
         running = self._running.get(decision.task_id or "")
         # 판정하는 사이 그 작업이 끝났으면 새 턴으로 처리한다
-        if running is None or not running.inbox.put(QueuedMessage(message_id, text)):
+        if running is None or not running.inbox.put(QueuedMessage(message_id, text, tuple(images or ()))):
             return False
         logger.info(f"[Turn] steer {running.task_id} session={self._session_id}: {text[:40]}")
         item = {"id": message_id, "text": text}

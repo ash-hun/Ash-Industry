@@ -208,7 +208,9 @@ main 이 남기는 데이터는 아래 위치에 저장된다.
 | 최상위 에이전트 정의 | `~/.ash/team/<id>.yaml` |
 | 사용자 모델 | `~/.ash/user_model.json` |
 | 사고 템플릿 | `~/.ash/inner_thought.md`, `inner_thought_reflection.md` |
-| 외부 소스 | `~/.ash/external_sources/*.yaml`, 본 것은 `external_seen.jsonl` |
+| 외부 소스 | `~/.ash/external_sources/*.yaml`, 본 것(전한 뒤에 적는다)은 `external_seen.jsonl` |
+| 결정 기록 | `~/.ash/decisions.jsonl`(도구 승인 판정, 성찰의 말할지 판정) |
+| 비용 원장 | `~/.ash/budget_spent.jsonl`(`ASH_BUDGET__DAILY_USD` 를 켰을 때) |
 
 Docker 에서는 `~/.ash` 가 `ash_data` 볼륨이다.
 

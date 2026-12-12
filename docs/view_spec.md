@@ -288,7 +288,7 @@ WS 끊김: 헤더 이름 옆 점이 빨갛게 멈추고, 헤더 바로 밑에 �
 **에러 상태**: 형식이나 범위가 틀린 칸이 있으면 저장하지 않고 `범위나 형식이 맞지 않는 값이 있습니다` 와 함께 그 칸으로 간다. 서버 422 면 서버가 준 이유를 칸 이름과 함께 `저장 실패 · shortcuts: 단축키가 겹칩니다: voice_stop 와 agent_prev 이 모두 Escape` 처럼, 이유가 없는 실패는 `저장 실패 (코드)`, 연결이 없으면 `백엔드에 연결되지 않았습니다`. 데스크톱 설정이 틀리면(루프백이 아닌 주소, 등록할 수 없는 단축키) 셸이 거절한 이유를 보인다. Ion 과 백엔드 자기 재시작이 둘 다 안 되면(컨테이너 밖이면 `no supervisor`) 연결 점을 되돌리고 `재시작 실패: <이유>. docker compose restart ash-backend 를 직접 실행하세요`.
 
 
-**AUTO MODE 카드**(`GET /api/auto-approve`): 최상위 에이전트마다 체크박스(`<이름> (<id>)`). 바꾸면 `PUT /api/auto-approve/{agent}` 로 바로 저장한다. 카드 위 안내: 켜진 에이전트는 쓰기 도구와 MCP ask 도구를 묻지 않고 실행하고, 위험 명령, MCP deny, never 는 막으며, 무인 실행에는 적용하지 않는다.
+**AUTO MODE 카드**(`GET /api/auto-approve`): 최상위 에이전트마다 체크박스(`<이름> (<id>)`). 바꾸면 `PUT /api/auto-approve/{agent}` 로 바로 저장한다. 카드 위 안내: 켜진 에이전트는 쓰기 도구와 MCP ask 도구를 묻지 않고 실행하고, 스케줄과 목표 같은 무인 실행에서도 경계 ask 와 MCP ask 도구를 돌리며, 위험 명령, MCP deny, never 는 막는다.
 
 **MCP 카드**(`mcp_servers` 가 있을 때만, `GET /api/mcp/policy`, `GET /api/mcp/audit`):
 
@@ -298,7 +298,7 @@ WS 끊김: 헤더 이름 옆 점이 빨갛게 멈추고, 헤더 바로 밑에 �
 | 판정 기준 에이전트 | `main`, 팀 에이전트(`/api/agents`), 정책의 `agents` 키 중 하나. 바꾸면 `GET /api/mcp/policy?agent=<id>` 로 표의 판정을 다시 받는다. SAVE 응답도 이 에이전트 기준 |
 | 도구 표 | 서버, 도구(설명은 `title`), 종류, 모드(기본, allow, ask, deny), 시간당 상한(빈칸이면 없음), 인자 고정(`to=a@x.com|b@x.com; cc=c@x.com` 꼴), 판정(서버가 계산한 지금 모드. deny 는 빨강, ask 는 주황) |
 | SAVE | 표 전체를 정책 문서로 만들어 `PUT /api/mcp/policy`. 성공하면 `저장됨 · 바로 적용` 과 새 판정. 422 면 `저장 실패 (422)` |
-| MCP CALLS | 최근 50건, 최신이 위. 시각, 판정(에이전트 allow, ask, deny) 또는 결과(성공, 실패), 호출 요약과 이유 |
+| MCP CALLS | 최근 50건, 최신이 위. 시각, 판정(에이전트 allow, ask, deny) 또는 auto mode 허용(`<에이전트> auto`, allow 색) 또는 결과(성공, 실패), 호출 요약과 이유 |
 
 ---
 

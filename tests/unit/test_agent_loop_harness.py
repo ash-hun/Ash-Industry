@@ -467,14 +467,16 @@ def test_with_images_adds_pictures_to_the_last_user_message_only():
     assert with_images([], [image]) == []
 
 
-def test_without_images_strips_pictures_from_tool_results_only():
+def test_without_images_strips_pictures_from_tool_results_and_queued_user_messages():
     image = ImageContent(data="QUJD", mime_type="image/jpeg")
     with_picture = ToolResultMessage(tool_call_id="c1", tool_name="t", content=[TextContent(text="ok"), image])
     plain = ToolResultMessage(tool_call_id="c2", tool_name="t", content=[TextContent(text="ok")])
     user = UserMessage(content=[TextContent(text="hi"), image])
+    text_user = UserMessage(content="hi")
 
     assert [c.type for c in without_images(with_picture).content] == ["text"]
-    assert without_images(plain) is plain and without_images(user) is user
+    assert without_images(plain) is plain and without_images(text_user) is text_user
+    assert without_images(user).content == "hi"
 
 
 async def test_tool_result_images_reach_the_model_but_not_the_record(faux_model_with_response, repo):

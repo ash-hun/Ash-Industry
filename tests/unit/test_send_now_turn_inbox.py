@@ -1,6 +1,7 @@
 """send_now: TurnInbox 가 보낸 순서를 지키고 같은 id 와 빈 글을 한 번만 담으며, 꺼내면 비우는지 검증한다."""
 
-from ash_industry.agent_layer.turn_inbox import QUEUE_TEXT_CHARS, QueuedMessage, TurnInbox, join_queued
+from ash_industry.agent_layer.turn_inbox import QUEUE_TEXT_CHARS, QueuedMessage, TurnInbox, join_queued, queued_images
+from ash_industry.model_layer.model_types import ImageContent
 
 
 def test_put_keeps_order_and_ignores_duplicates_and_blanks():
@@ -19,6 +20,18 @@ def test_take_all_empties_and_long_text_is_clipped():
     taken = inbox.take_all()
     assert len(taken[0].text) == QUEUE_TEXT_CHARS
     assert inbox.take_all() == [] and len(inbox) == 0
+
+
+def test_images_ride_along_and_stay_out_of_the_screen_payload():
+    image = ImageContent(data="QUJD", mime_type="image/png")
+    inbox = TurnInbox()
+    inbox.put(QueuedMessage("a", " 이 그림처럼 ", (image,)))
+    inbox.put(QueuedMessage("b", "글만"))
+
+    items = inbox.take_all()
+
+    assert items[0].images == (image,) and items[0].to_dict() == {"id": "a", "text": "이 그림처럼"}
+    assert queued_images(items) == [image] and queued_images([]) == []
 
 
 def test_join_queued_uses_blank_line_between_messages():

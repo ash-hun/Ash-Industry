@@ -225,7 +225,7 @@
 | 120초 무응답 | 거부로 처리, `approval_resolved{timeout:true}` |
 | 요청 때 붙은 연결이 없음 | 화면이 한 번이라도 붙었던 세션(다른 에이전트로 옮겨 감)이면 기다리고, 돌아온 연결에 요청을 보낸다. 다른 세션을 보는 HUD 에는 `approval_waiting` 으로 "승인 대기 · 이동" 띠를 띄운다. 화면이 붙은 적 없는 세션(스케줄, 헤드리스)은 바로 거부 |
 | `command` 가 `security.dangerous_commands` 에 걸리는 호출 | 묻지 않고 막는다. "항상 허용" 규칙보다 먼저 본다. 스케줄 작업과 목표 차례도 같다 |
-| 승인 필요 도구 | `security.require_approval_for`, MCP 정책 ask 도구. 프로필 `boundaries.ask` 는 무인 실행(목표 차례, 스케줄, 먼저 해 두기)에서만 본다. 대화로 시킨 일은 이미 물은 것으로 본다 |
+| 승인 필요 도구 | `security.require_approval_for`, MCP 정책 ask 도구. 프로필 `boundaries.ask` 는 무인 실행(목표 차례, 스케줄, 먼저 해 두기)에서만 본다. 대화로 시킨 일은 이미 물은 것으로 본다. 그 에이전트의 auto mode 가 켜져 있으면 무인 실행도 `boundaries.ask` 도구를 빼지 않고 MCP ask 도구를 허용한다 |
 | 입력 독 AUTO, SET 의 AUTO MODE, `PUT /api/auto-approve/{agent}` | 그 에이전트의 auto mode 를 `~/.ash/auto_approve.yaml`(`ASH_SECURITY__AUTO_APPROVE_PATH`)에 저장. 켜지면 물을 호출을 묻지 않고 허용한다(위험 명령, MCP deny, `never` 는 그 앞에서 막힌다). 열린 세션도 다음 호출부터 따른다. 프롬프트의 승인 규칙 안내도 빠진다 |
 
 **처리 흐름**: 도구 실행기에서 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장, 판정과 근거를 `decision_log` 에 기록 순. 대화 세션, 스케줄 작업, 목표 차례의 sandbox 가 같은 기록을 쓴다.
@@ -258,7 +258,7 @@
 | 통합 | `tests/integ/test_approval.py` |
 | 통합 | `tests/integ/test_auto_approve.py` |
 
-**제약과 미구현**: auto mode 는 화면이 붙는 대화 세션에만 적용한다. 스케줄, 목표 차례, 먼저 해 두기 같은 무인 실행은 지금처럼 묻지 않고 거부한다. 자동 허용한 호출은 로그(`[Sandbox] auto mode allowed`)와 MCP 호출 기록의 ask 판정으로 남는다. 음성 승인 답에 부정어가 있으면 분류 없이 거부한다. 에어팟에서 승인 되읽기가 들리는지 실기기 확인 전이다(`TODO.md`).
+**제약과 미구현**: auto mode 가 꺼진 에이전트의 무인 실행(스케줄, 목표 차례)은 `boundaries.ask` 도구를 빼고 돌고 MCP ask 도구는 묻지 않고 거부한다. 켜진 에이전트는 무인 실행에서도 허용하므로 그 에이전트의 스케줄과 목표가 메일 발송 같은 쓰기 도구를 사람 없이 부를 수 있다. 스케줄러는 작업의 에이전트마다 sandbox 를 두고 auto mode 를 실행 때마다 읽어, HUD 에서 바꾸면 다음 실행부터 따른다. 자동 허용한 호출은 로그(`[Sandbox] auto mode allowed`), 결정 기록(`source=auto`), MCP 도구면 호출 기록의 `auto` 줄로 남는다. 음성 승인 답에 부정어가 있으면 분류 없이 거부한다. 에어팟에서 승인 되읽기가 들리는지 실기기 확인 전이다(`TODO.md`).
 
 ---
 
@@ -821,10 +821,10 @@
 | `~/.ash/mcp_policy.yaml`(`security.mcp_policy_path`) | `defaults`(종류별 기본: read allow, write ask, unknown ask), `servers.<서버>.lock`(그 서버 모든 도구에 거는 인자 고정, 예: `{user_google_email: [계정]}`), `servers.<서버>.tools.<도구>` 의 `mode`, `lock`(인자 고정, `{to: [허용 값]}`. 같은 인자는 도구 쪽이 이긴다), `calls_per_hour`, `agents.<에이전트>` 의 `servers`(쓸 수 있는 서버)와 `deny`(막는 도구). 없으면 기본값. 개인 값이 들어가므로 볼륨 안에만 있고 git 에 올리지 않는다 |
 | 도구 종류 | 서버의 도구 주석(`readOnlyHint`, `destructiveHint`)으로, 없으면 이름 앞머리(`get_`, `list_`, `search_` ... 는 read, `send_`, `manage_`, `delete_` ... 는 write, 그 밖은 unknown)로 가른다 |
 | 호출 판정 순서 | 인자 고정 위반 → 도구 `deny` → 에이전트 제한 → 시간당 상한(기록의 지난 한 시간 allow, ask 수) → 도구 `mode` → 종류별 기본값. deny 는 묻지 않고 도구 결과에 이유를 적어 돌려준다(`policy` 판정). ask 는 승인 띠에 `google.send_gmail_message(to=…)` 와 이유를 보이고 "항상 허용"은 그 도구 전체(`*`)로 에이전트 승인 규칙에 남는다(인자 고정은 그 뒤에도 먼저 본다). allow 는 바로 실행 |
-| 스케줄, 목표 작업 | 같은 문을 쓴다. 물을 사람이 없어 ask 도구는 실행하지 않고 로그에 남긴다 |
+| 스케줄, 목표 작업 | 같은 문을 쓴다. 물을 사람이 없어 ask 도구는 실행하지 않고 로그에 남긴다. 그 에이전트의 auto mode 가 켜져 있으면 허용하고 호출 기록에 `auto` 줄을 남긴다 |
 | `GET /api/mcp/policy`, `PUT /api/mcp/policy`, `GET /api/mcp/audit` | 정책 문서와 도구별 지금 판정(`agent` 쿼리의 에이전트 기준, 기본 main), 정책 통째 교체(검증 뒤 파일에 쓰고 바로 적용), 최근 호출 기록(`docs/api_spec.md`) |
 | SET 화면 MCP 표 | 도구마다 모드, 시간당 상한, 인자 고정을 고치고 SAVE. 아래에 최근 호출 50건(`docs/view_spec.md`) |
-| `~/.ash/mcp_audit.jsonl`(`security.mcp_audit_path`) | 판정 줄(`call`: 시각, 에이전트, 서버, 도구, 판정, 이유, 인자 요약)과 결과 줄(`result`: 성공 여부, 오류 200자). 비밀값처럼 보이는 인자는 `***`. 최근 500줄을 메모리에 두고 파일은 1000줄에서 500줄로 다시 쓴다 |
+| `~/.ash/mcp_audit.jsonl`(`security.mcp_audit_path`) | 판정 줄(`call`: 시각, 에이전트, 서버, 도구, 판정, 이유, 인자 요약), auto mode 가 ask 판정을 묻지 않고 허용한 줄(`auto`: 에이전트, 서버, 도구. 판정 줄 바로 뒤), 결과 줄(`result`: 성공 여부, 오류 200자). 비밀값처럼 보이는 인자는 `***`. 최근 500줄을 메모리에 두고 파일은 1000줄에서 500줄로 다시 쓴다 |
 | HUD TOOLS 목록과 `/api/tools` 의 `approval` | MCP 도구는 정책 판정이 ask 일 때 🔒 |
 
 **처리 흐름**: `MCPToolLoader` 가 도구를 `McpGate` 에 색인(서버, 종류), 세션별 `DefaultSandbox.decide` 가 위험 명령 검사 다음에 `McpGate.evaluate`(순수 `mcp_policy.decide` + 기록), deny 면 `policy`, ask 면 기존 승인 흐름, allow 면 실행, `MCPToolWrapper` 가 결과를 기록 순. `PUT` 은 `mcp_router` 가 pydantic 으로 검증해 `McpGate.update`(저장 + 적용).
@@ -1750,7 +1750,7 @@
 
 | 입력 | 결과 |
 |---|---|
-| 일하는 중 ws `user_message{text, id}` | 대기열에 담고 `queue_changed`. 같은 `id` 는 한 번 |
+| 일하는 중 ws `user_message{text, id, attachments?}` | 대기열에 담고 `queue_changed`. 같은 `id` 는 한 번. 첨부 그림은 대기 항목에 함께 실려 건넬 때 모델 호출에만 붙고(기록에는 안내 줄만), 뒤에서 도는 작업으로 간 지시도 같다 |
 | 그 턴의 도구 결과 뒤 | 대기 말을 빈 줄로 이어 사용자 메시지 하나로 붙이고 `queue_delivered`. 기록에도 그 자리에 남는다 |
 | 턴이 끝났는데 대기 말이 남음 | `queue_delivered` 뒤 그 말로 다음 턴(떼어 낼 수 있는 턴) |
 | ws `send_now`, 도구 실행 중 | 턴을 선응답 `하던 작업은 뒤에서 이어 할게요. 끝나면 알려 드릴게요.` 로 떼어 내고 대기 말이 다음 턴 |
@@ -2113,7 +2113,7 @@
 | 단위 | `tests/unit/test_agent_loop_harness.py`(`with_images`) |
 | 통합 | `tests/integ/test_upload.py` |
 
-**제약과 미구현**: 대기열이나 뒤에서 도는 작업으로 간 말에는 그림이 빠지고 안내 줄만 간다(`# ponytail`). 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(Evi 의 쓰기 도구). 호스트 `/tmp` 는 macOS 재시작 때도 비워질 수 있다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
+**제약과 미구현**: 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(Evi 의 쓰기 도구). 호스트 `/tmp` 는 macOS 재시작 때도 비워질 수 있다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
 
 ---
 

@@ -114,6 +114,8 @@ class DefaultSandbox(SandboxProtocol):
             return "allow", "rule", mcp
         if self.auto_mode():
             logger.info(f"[Sandbox] auto mode allowed '{tool_name}' for agent '{self._agent_id}'")
+            if verdict is not None and self._mcp_gate is not None:
+                self._mcp_gate.record_auto(self._agent_id, tool_name)
             return "allow", "auto", mcp
         pattern = suggest_pattern(tool_name, params) if self._rules is not None else ""
         shown = describe(tool_name, params)

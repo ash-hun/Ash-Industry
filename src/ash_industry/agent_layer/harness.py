@@ -214,10 +214,13 @@ class AgentHarness:
 
 
 def without_images(msg: Message) -> Message:
-    """도구 결과의 그림을 뗀 메시지. 그림은 이번 턴 모델 호출에만 쓰고 기록에는 글만 남긴다(사용자 첨부와 같은 규칙).
+    """도구 결과와 대기열 사용자 말의 그림을 뗀 메시지. 그림은 이번 턴 모델 호출에만 쓰고 기록에는 글만 남긴다.
     그림이 없으면 같은 객체. 순수 함수."""
     if isinstance(msg, ToolResultMessage) and any(c.type == "image" for c in msg.content):
         return msg.model_copy(update={"content": [c for c in msg.content if c.type == "text"]})
+    if isinstance(msg, UserMessage) and isinstance(msg.content, list) and any(c.type == "image" for c in msg.content):
+        text = "\n".join(c.text for c in msg.content if isinstance(c, TextContent))
+        return msg.model_copy(update={"content": text})
     return msg
 
 

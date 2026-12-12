@@ -170,6 +170,20 @@ def _mcp_gate(tmp_path, policy_yaml: str = "") -> "McpGate":
     return gate
 
 
+async def test_auto_mode_allowance_of_an_mcp_ask_tool_is_recorded_as_auto(tmp_path):
+    gate = _mcp_gate(tmp_path)
+    sandbox = DefaultSandbox(mcp_gate=gate, agent_id="main", auto_approve=lambda: True)
+
+    assert await sandbox.decide("send_gmail_message", {"to": "a@b.c"}) == "allow"
+    assert await sandbox.decide("search_gmail_messages", {"query": "x"}) == "allow"
+
+    lines = [(e["type"], e.get("decision"), e["tool"]) for e in gate.audit.recent()[::-1]]
+    assert lines == [
+        ("call", "ask", "send_gmail_message"), ("auto", None, "send_gmail_message"),
+        ("call", "allow", "search_gmail_messages"),
+    ]
+
+
 async def test_decide_lets_the_mcp_gate_allow_read_tools_and_ask_for_write_tools(tmp_path):
     cb = _Recorder(True)
     sandbox = DefaultSandbox(approval_callback=cb, mcp_gate=_mcp_gate(tmp_path), agent_id="main")

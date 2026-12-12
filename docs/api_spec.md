@@ -2437,7 +2437,7 @@ GET /api/mcp/audit
 
 | 필드 | 타입 | 널 허용 | 설명 |
 |---|---|---|---|
-| `entries` | object[] | 아니오 | 판정 줄 `{ts, type:"call", agent, server, tool, decision, reason, call}` 과 결과 줄 `{ts, type:"result", server, tool, ok, error}`. `call` 은 `서버.도구(인자=값, …)` 요약으로 비밀값 이름의 값은 `***`, 값은 60자에서 자른다 |
+| `entries` | object[] | 아니오 | 판정 줄 `{ts, type:"call", agent, server, tool, decision, reason, call}`, auto mode 가 ask 판정을 묻지 않고 허용한 줄 `{ts, type:"auto", agent, server, tool}`(판정 줄 바로 뒤), 결과 줄 `{ts, type:"result", server, tool, ok, error}`. `call` 은 `서버.도구(인자=값, …)` 요약으로 비밀값 이름의 값은 `***`, 값은 60자에서 자른다 |
 
 #### 응답 코드
 
