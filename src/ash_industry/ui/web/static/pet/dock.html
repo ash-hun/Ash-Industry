@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PET DOCK</title>
+  <link rel="stylesheet" href="dock.css">
+  <!-- 선반 색은 main 에이전트의 브랜드. 칸 안의 펫은 각자 제 색을 쓴다 -->
+  <script src="/brand.js"></script>
+</head>
+<body>
+
+<!-- 펫 독(desktop/pet_dock.js 가 띄운다). 선반 위에 칸이 에이전트 순으로 놓이고, 칸마다 펫 페이지를 iframe 으로 품는다 -->
+<main class="dock">
+  <div class="shelf" aria-hidden="true"></div>
+  <div class="items" id="items"></div>
+</main>
+
+<script type="module" src="dock.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PET</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="pet.css">
+  <!-- 에이전트 브랜드(이름, 색). HUD 와 같은 스크립트를 동기로 읽어 첫 페인트 전에 CSS 변수를 채운다 -->
+  <script src="/brand.js"></script>
+</head>
+<body data-state="idle" data-link="offline">
+
+<!-- 데스크톱 펫(desktop/pet_window.js 가 띄운다). 위에서 아래로 말풍선, 리액터, 상태 줄 -->
+<main class="pet">
+  <div class="bubble" id="bubble" data-kind="">
+    <p class="bubble-text" id="bubble-text"></p>
+    <div class="bubble-btns" id="bubble-btns" hidden>
+      <button class="btn-always" id="btn-always" type="button" hidden>ALWAYS</button>
+      <button class="btn-allow" id="btn-allow" type="button">ALLOW</button>
+      <button class="btn-deny" id="btn-deny" type="button">DENY</button>
+    </div>
+    <form class="bubble-form" id="bubble-form" hidden>
+      <input id="bubble-input" type="text" maxlength="4000" autocomplete="off" placeholder="Enter 로 보내기 · Esc 로 닫기">
+    </form>
+  </div>
+
+  <div class="sphere-wrap" data-state="idle">
+    <!-- 레이어(아래→위): 입자 구(WebGL, /sphere.js) → 링과 눈금(2D, /hud.js) → 워드마크. HUD 와 같은 id 를 쓴다 -->
+    <canvas id="sphere-gl" class="sphere-gl" aria-hidden="true"></canvas>
+    <canvas id="hud-canvas" class="sphere-canvas"></canvas>
+    <div class="reactor-wordmark" id="wordmark"></div>
+    <!-- 링은 끌어서 창을 옮기고, 가운데 원판은 누른다(한 번: 입력창, 두 번: HUD 창) -->
+    <div class="sphere-hit" id="sphere-hit" title="클릭: 말 걸기 · 더블클릭: HUD 열기"></div>
+  </div>
+
+  <!-- 독의 칸에서만. 작은 구의 워드마크는 읽기 어려워 이름을 아래에 따로 쓴다 -->
+  <div class="pet-name" id="pet-name" hidden></div>
+  <div class="status-row">
+    <span class="reactor-status" id="reactor-status" data-state="idle">ACTIVE</span>
+    <span class="tasks" id="tasks" hidden></span>
+  </div>
+</main>
+
+<script type="importmap">
+  { "imports": { "three": "/vendor/three/three.module.min.js" } }
+</script>
+<script src="/hud.js"></script>
+<script type="module" src="pet.js"></script>
+<script type="module" src="/sphere.js"></script>
+</body>
+</html>

@@ -30,6 +30,11 @@ let _currentCommand = '';
 let _currentId = null;
 let _alwaysPattern = null;
 
+// 데스크톱 펫(app/pet-bridge.js)이 같은 승인을 보이고 답할 수 있게 열고 닫힐 때 알린다
+function announce(detail) {
+  window.dispatchEvent(new CustomEvent('ash:approval', { detail }));
+}
+
 // voice 면 화면을 가리지 않는 아래쪽 띠로 띄운다. 묻고 답하기는 음성이 하고, 명령은 계속 보이게 둔다
 export function showApproval(id, command, reason, alwaysPattern, { voice = false } = {}) {
   _currentId = id;
@@ -48,6 +53,7 @@ export function showApproval(id, command, reason, alwaysPattern, { voice = false
   $hint.textContent = voice ? (alwaysPattern ? HINT_VOICE_ALWAYS : HINT_VOICE) : HINT_CLICK;
   $overlay.classList.toggle('voice', voice);
   $overlay.classList.remove('hidden');
+  announce({ id, command: _currentCommand, reason: reason || '', always_pattern: _alwaysPattern || '' });
 }
 
 // 다른 창이 먼저 답했거나 시간이 지났다. 같은 요청을 보여주고 있을 때만 닫는다
@@ -56,6 +62,7 @@ export function closeApproval(id) {
   $overlay.classList.add('hidden');
   _currentId = null;
   _alwaysPattern = null;
+  announce(null);
   return true;
 }
 
@@ -86,26 +93,28 @@ export async function answerApprovalByVoice(text) {
   if (choice === 'unclear') choice = await classifyReply('approval', id, text, _currentCommand, hasAlways);
   if (_currentId !== id) return null;  // 기다리는 사이 클릭이나 다른 창이 답했다
   if (choice !== 'allow' && choice !== 'always') choice = 'deny';
-  answer(choice !== 'deny', choice === 'always');
+  answerApproval(choice !== 'deny', choice === 'always');
   return HEARD_SPEECH[choice];
 }
 
-function answer(approved, always = false) {
+// 열린 승인에 답한다. 버튼, 음성, 데스크톱 펫이 같은 길을 탄다. 열린 것이 없으면 아무것도 하지 않는다
+export function answerApproval(approved, always = false) {
   if (!_currentId) return;
   send({ type: 'approval_response', id: _currentId, approved, always });
   $overlay.classList.add('hidden');
   _currentId = null;
   _alwaysPattern = null;
   _currentCommand = '';
+  announce(null);
 }
 
-$allow.addEventListener('click',  () => answer(true));
-$deny.addEventListener('click',   () => answer(false));
-$always.addEventListener('click', () => answer(true, true));
+$allow.addEventListener('click',  () => answerApproval(true));
+$deny.addEventListener('click',   () => answerApproval(false));
+$always.addEventListener('click', () => answerApproval(true, true));
 // Enter → 이번 한 번 허용
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !$overlay.classList.contains('hidden')) {
     e.preventDefault();
-    answer(true);
+    answerApproval(true);
   }
 });

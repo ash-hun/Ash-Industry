@@ -1,6 +1,8 @@
-// 데스크톱 셸 설정(단축키, 자동 실행, 백엔드 주소) 읽기와 검증, 원자적 저장. electron 없이 시험할 수 있게 fs 만 쓴다.
+// 데스크톱 셸 설정(단축키, 자동 실행, 백엔드 주소, 펫 모드, 독과 독립 펫의 자리) 읽기와 검증, 원자적 저장. electron 없이 시험할 수 있게 fs 만 쓴다.
 const fs = require('node:fs');
 const path = require('node:path');
+
+const { PET_MODES, AGENT_ID } = require('./pet_rules');
 
 // macOS 는 Cmd+Shift+Enter 를 다른 앱이 흔히 써서 Control 을 더 누른다. 그 밖 OS 는 Ctrl+Alt+Shift+Enter
 function defaultHotkey(platform) {
@@ -8,13 +10,20 @@ function defaultHotkey(platform) {
 }
 
 function defaultsFor(platform) {
-  return Object.freeze({ hotkey: defaultHotkey(platform), autoLaunch: false, backendUrl: 'http://127.0.0.1:7777' });
+  return Object.freeze({
+    hotkey: defaultHotkey(platform), autoLaunch: false, backendUrl: 'http://127.0.0.1:7777',
+    pet: 'away', petPositions: {}, petDock: null, petDetached: [], autoUpdate: true,
+  });
 }
 
 const DEFAULTS = defaultsFor(process.platform);
 // 셸이 띄우는 페이지는 이 기계 안의 백엔드만. preload 브리지가 다른 출처에 열리지 않게 한다
 const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const HOTKEY = /^[A-Za-z0-9+]{1,64}$/;
+
+function isPoint(pos) {
+  return !!pos && typeof pos === 'object' && Number.isInteger(pos.x) && Number.isInteger(pos.y);
+}
 
 function normalizeBackendUrl(value) {
   let url;
@@ -41,6 +50,32 @@ function normalize(input, platform = process.platform) {
     const origin = normalizeBackendUrl(src.backendUrl);
     if (origin) out.backendUrl = origin;
     else errors.push('backendUrl: 이 기계의 http(s) 주소만 (127.0.0.1, localhost)');
+  }
+  if ('autoUpdate' in src) {
+    if (typeof src.autoUpdate === 'boolean') out.autoUpdate = src.autoUpdate;
+    else errors.push('autoUpdate: true 또는 false');
+  }
+  if ('pet' in src) {
+    if (PET_MODES.includes(src.pet)) out.pet = src.pet;
+    else errors.push(`pet: ${PET_MODES.join(', ')} 중 하나`);
+  }
+  if ('petDock' in src) {
+    if (src.petDock === null) out.petDock = null;
+    else if (isPoint(src.petDock)) out.petDock = { x: src.petDock.x, y: src.petDock.y };
+    else errors.push('petDock: null 또는 정수 x, y');
+  }
+  if ('petDetached' in src) {
+    const ids = Array.isArray(src.petDetached) ? src.petDetached : null;
+    if (ids && ids.every((id) => typeof id === 'string' && AGENT_ID.test(id))) out.petDetached = [...new Set(ids)];
+    else errors.push('petDetached: 에이전트 id 목록');
+  }
+  if ('petPositions' in src) {
+    const entries = src.petPositions && typeof src.petPositions === 'object' ? Object.entries(src.petPositions) : null;
+    if (entries && entries.every(([id, pos]) => AGENT_ID.test(id) && isPoint(pos))) {
+      out.petPositions = Object.fromEntries(entries.map(([id, pos]) => [id, { x: pos.x, y: pos.y }]));
+    } else {
+      errors.push('petPositions: 에이전트 id → 정수 x, y');
+    }
   }
   return { settings: out, errors };
 }

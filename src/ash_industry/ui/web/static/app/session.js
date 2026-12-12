@@ -145,7 +145,7 @@ const PEER_PREFIX = 'peer-';
 
 // 에이전트 전환: 그 에이전트의 열린 세션(대화 세션 제외)이 있으면 안 읽은 것, 없으면 가장 위의 것으로, 없으면 새로 만든다.
 // 옮겼으면 true. 구체 밀기 애니메이션(agent-nav.js)이 옮기지 못한 경우를 되돌린다
-async function switchAgent(agentId) {
+export async function switchAgent(agentId) {
   if (agentId === AGENT_ID) return false;
   // 안 읽은 말이 온 세션이 있으면 그쪽으로 간다
   const own = Object.keys(_sessionAgents).filter((s) => _sessionAgents[s] === agentId && !s.startsWith(PEER_PREFIX));

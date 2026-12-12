@@ -1,0 +1,68 @@
+/* 펫 독. 투명 창 아래쪽에 유리 선반, 그 위에 칸(에이전트마다 펫 페이지 iframe). 치수는 desktop/pet_rules.js 의 DOCK_ITEM 과 같다 */
+:root {
+  --primary: #e6e8ea;
+  --accent: #f0642d;
+  --bg-0: #14161a;
+  --pri-glow: color-mix(in srgb, var(--primary) 60%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--primary) 28%, transparent);
+  --sans: 'Space Grotesk', system-ui, sans-serif;
+  --item-w: 116px;
+  --item-h: 220px;   /* 창은 236. 아래 16px 는 칸이 덮지 않는 선반 띠라 여기를 잡고 독을 끈다 */
+  --grip-h: 16px;
+  --shelf-h: 128px;
+  --pad: 12px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: transparent; overflow: hidden; }
+body { font-family: var(--sans); user-select: none; -webkit-font-smoothing: antialiased; }
+
+.dock { position: relative; height: 100%; padding: 0 var(--pad); }
+
+/* 선반. 빈 곳을 잡으면 독 전체가 끌린다 */
+.shelf {
+  -webkit-app-region: drag;
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--shelf-h);
+  border: 1px solid var(--hairline-strong); border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: color-mix(in srgb, var(--bg-0) 72%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 -8px 30px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.shelf::before {
+  content: ''; position: absolute; left: 10%; right: 10%; top: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--pri-glow), transparent);
+}
+/* 아래 띠의 손잡이 점. 여기를 잡고 독을 옮긴다 */
+.shelf::after {
+  content: ''; position: absolute; left: 50%; bottom: 6px; width: 22px; height: 3px; margin-left: -11px;
+  background: radial-gradient(circle, var(--pri-glow) 0 1.2px, transparent 1.6px) 0 0 / 8px 3px repeat-x;
+  opacity: .7;
+}
+
+.items { position: relative; height: 100%; display: flex; align-items: flex-end; padding-bottom: var(--grip-h); }
+
+/* 칸. 올리면 macOS Dock 처럼 바닥을 축으로 커진다 */
+.item {
+  -webkit-app-region: no-drag;
+  position: relative;
+  width: var(--item-w); height: var(--item-h); flex: 0 0 auto;
+  transform-origin: 50% 100%;
+  transition: transform .18s cubic-bezier(.2,.9,.3,1.2), opacity .18s;
+}
+.item:hover, .item.dragging { transform: scale(1.22); z-index: 2; }
+.item.dragging { opacity: .35; transition: none; }
+.item iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+
+/* 구체 자리의 손잡이. iframe 이 마우스를 삼키므로 부모가 클릭, 더블클릭, 끌기를 가른다. 말풍선 자리는 비워 둔다 */
+.handle {
+  position: absolute; left: 10px; right: 10px; bottom: 18px; height: 96px;
+  border-radius: 50%; cursor: grab;
+}
+.handle:active { cursor: grabbing; }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .item { transition: none; }
+  .item:hover { transform: none; }
+}

@@ -14,4 +14,15 @@ if (bridge) {
     listenNow();
   });
   logActivity(`desktop · ${bridge.platform} 셸에 연결됨`, 'ok', SYSTEM);
+  // 앱 업데이트 진행. 받아 둔 것은 창을 닫으면(트레이) 적용된다
+  const UPDATE_LINE = {
+    available: (u) => `desktop · ${u.version} 이 있습니다`,
+    downloading: (u) => `desktop · ${u.version} 받는 중`,
+    ready: (u) => `desktop · ${u.version} 받음. 창을 닫거나 트레이 메뉴에서 다시 시작하면 적용`,
+    error: (u) => `desktop · 업데이트 실패 · ${u.error}`,
+  };
+  bridge.onUpdate?.((u) => {
+    const line = UPDATE_LINE[u.state];
+    if (line) logActivity(line(u), u.state === 'error' ? 'err' : 'ok', SYSTEM);
+  });
 }

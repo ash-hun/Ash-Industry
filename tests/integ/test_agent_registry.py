@@ -38,6 +38,7 @@ def test_agents_lists_main_first_then_team(client):
     scribe = agents[1]
     assert [a["id"] for a in agents] == ["main", "scribe"]
     assert (scribe["name"], scribe["palette"]["primary"], scribe["main"]) == ("S.C.R.I.B.E.", "#97BC62", False)
+    assert (agents[0]["pet"], scribe["pet"]) == (True, True)
     assert "system_prompt" not in scribe
 
 

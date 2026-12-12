@@ -1,0 +1,223 @@
+/* 데스크톱 펫. 투명한 작은 창 하나에 HUD 리액터를 작게 그린다.
+ * 색 변수와 리액터 치수는 styles.css 의 것을 옮겨 적었다. 2000줄 전체를 투명 창에 싣고 덮어쓰는 것보다 명확하다 */
+:root {
+  --primary: #e6e8ea;
+  --accent: #f0642d;
+  --bg-0: #14161a;
+  --pri-bright: color-mix(in oklab, var(--primary), white 38%);
+  --pri-glow: color-mix(in srgb, var(--primary) 60%, transparent);
+  --red: #f05f5f;
+  --text: color-mix(in oklab, var(--primary), white 78%);
+  --text-dim: color-mix(in oklab, var(--primary), #5b6b73 70%);
+  --hairline-strong: color-mix(in srgb, var(--primary) 28%, transparent);
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --sans: 'Space Grotesk', system-ui, sans-serif;
+  --sphere: 176px;
+  --bubble-h: 104px;
+}
+@property --primary { syntax: '<color>'; inherits: true; initial-value: #e6e8ea; }
+@property --accent  { syntax: '<color>'; inherits: true; initial-value: #f0642d; }
+@property --bg-0    { syntax: '<color>'; inherits: true; initial-value: #14161a; }
+:root { transition: --primary .9s ease, --accent .9s ease, --bg-0 .9s ease; }
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: transparent; overflow: hidden; }
+body {
+  font-family: var(--mono);
+  color: var(--text);
+  letter-spacing: 0.02em;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.pet {
+  height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  gap: 4px;
+  padding-bottom: 6px;
+}
+
+/* ── 말풍선 ──────────────────────────────────────────────────────────────── */
+.bubble {
+  -webkit-app-region: no-drag;
+  width: 100%; min-height: var(--bubble-h);
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+  padding: 0 6px;
+  opacity: 0; transform: translateY(6px) scale(.96);
+  transition: opacity .22s ease, transform .22s cubic-bezier(.2,.9,.3,1.2);
+  pointer-events: none;
+}
+.bubble.show { opacity: 1; transform: none; pointer-events: auto; }
+.bubble-text {
+  position: relative;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-0) 88%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--primary) 18%, transparent);
+  font-size: 11.5px; line-height: 1.45;
+  color: var(--text);
+  overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  word-break: break-word;
+  cursor: text;
+}
+.bubble-text:empty { display: none; }
+/* 꼬리: 구체 쪽으로 */
+.bubble-text::after {
+  content: ''; position: absolute; left: 50%; bottom: -1px;
+  width: 8px; height: 8px; margin-left: -4px;
+  background: inherit; border-right: 1px solid var(--hairline-strong); border-bottom: 1px solid var(--hairline-strong);
+  transform: translateY(50%) rotate(45deg);
+}
+.bubble[data-kind="approval"] .bubble-text { border-color: color-mix(in srgb, var(--accent) 60%, transparent); font-family: var(--mono); }
+.bubble[data-kind="approval"] .bubble-text::after { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.bubble[data-kind="waiting"] .bubble-text { cursor: pointer; color: var(--accent); }
+
+.bubble-btns { display: flex; gap: 6px; justify-content: center; }
+.bubble-btns[hidden] { display: none; }
+.bubble-btns button {
+  font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: .12em;
+  padding: 5px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--bg-0) 85%, transparent);
+  color: var(--text);
+  max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bubble-btns button[hidden] { display: none; }
+.btn-allow { border-color: color-mix(in srgb, var(--primary) 50%, transparent); color: var(--pri-bright); }
+.btn-allow:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.btn-deny { border-color: color-mix(in srgb, var(--red) 50%, transparent); color: var(--red); }
+.btn-deny:hover { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.btn-always { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+.btn-always:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+.bubble-form[hidden] { display: none; }
+#bubble-input {
+  width: 100%;
+  font: inherit; font-size: 11.5px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-0) 90%, transparent);
+  color: var(--text);
+  outline: none;
+}
+#bubble-input::placeholder { color: var(--text-dim); }
+#bubble-input:focus { box-shadow: 0 0 12px var(--pri-glow); }
+
+/* ── 리액터 (styles.css 의 .sphere-wrap 묶음과 같은 치수) ────────────────── */
+.sphere-wrap {
+  -webkit-app-region: drag;
+  position: relative;
+  width: var(--sphere); aspect-ratio: 1;
+  container-type: inline-size;
+  border-radius: 50%;
+}
+.sphere-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sphere-gl {
+  position: absolute; left: 50%; top: 50%;
+  width: 55.2%; height: 55.2%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  clip-path: circle(50%);
+  background: radial-gradient(circle,
+    color-mix(in oklab, var(--primary), black 82%),
+    color-mix(in oklab, var(--primary), black 90%));
+}
+.sphere-hit {
+  -webkit-app-region: no-drag;
+  position: absolute; left: 50%; top: 50%;
+  width: 56%; height: 56%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  cursor: pointer; z-index: 3;
+}
+.reactor-wordmark {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font-family: var(--sans); font-weight: 600;
+  font-size: 5.4cqw; letter-spacing: 0.14em; padding-left: 0.14em;
+  color: color-mix(in oklab, var(--primary), white 70%);
+  text-shadow: 0 0 0.08em var(--bg-0), 0 0 0.35em var(--pri-glow), 0 0 1.2em color-mix(in srgb, var(--primary) 45%, transparent);
+  pointer-events: none; z-index: 2;
+}
+
+/* 승인을 기다리는 동안 구체 둘레가 accent 색으로 숨 쉰다. 멀리서도 "답할 차례" 가 보이게 */
+.sphere-wrap::after {
+  content: ''; position: absolute; inset: 4%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  pointer-events: none;
+}
+body.waiting .sphere-wrap::after { animation: waiting-pulse 1.6s ease-in-out infinite; }
+@keyframes waiting-pulse {
+  0%, 100% { box-shadow: 0 0 10px 0 color-mix(in srgb, var(--accent) 35%, transparent); }
+  50%      { box-shadow: 0 0 26px 6px color-mix(in srgb, var(--accent) 70%, transparent); }
+}
+/* 턴이 끝났다. 링이 한 번 밝게 번쩍인다 */
+.sphere-wrap.flash::after { animation: done-flash .6s ease-out 1; }
+@keyframes done-flash {
+  0%   { box-shadow: 0 0 30px 8px color-mix(in srgb, var(--primary) 75%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent); }
+}
+
+/* ── 상태 줄 ─────────────────────────────────────────────────────────────── */
+.status-row { -webkit-app-region: drag; display: flex; align-items: center; gap: 10px; height: 18px; }
+.reactor-status {
+  font-family: var(--sans); font-size: 10px; font-weight: 500;
+  letter-spacing: 0.4em; padding-left: 0.4em;
+  color: var(--primary);
+  text-shadow: 0 0 12px var(--pri-glow);
+}
+.reactor-status::before { content: "\25CF"; margin-right: 8px; letter-spacing: 0; animation: pulse 1.6s ease-in-out infinite; }
+.reactor-status[data-state="idle"]::before { animation-duration: 3s; }
+.reactor-status[data-state="tool_running"] { color: var(--accent); }
+.reactor-status[data-state="error"]        { color: var(--red); }
+.reactor-status[data-state="listening"]    { color: #4ade80; }
+.reactor-status[data-state="speaking"]     { color: #e879f9; }
+body[data-link="offline"] .reactor-status { color: var(--text-dim); text-shadow: none; }
+body[data-link="offline"] .reactor-status::before { animation: none; opacity: .5; }
+.tasks { font-size: 10px; color: var(--pri-bright); text-shadow: 0 0 8px var(--pri-glow); }
+.tasks[hidden] { display: none; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* 처음 뜰 때 안에서 밖으로 */
+.pet { animation: pet-in .24s ease-out 1; }
+@keyframes pet-in { from { opacity: 0; transform: scale(.9); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { transition: none; }
+  .bubble { transition: none; }
+  .pet { animation: none; }
+  body.waiting .sphere-wrap::after { animation: none; box-shadow: 0 0 18px 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .sphere-wrap.flash::after { animation: none; }
+  .reactor-status::before { animation: none; }
+}
+
+/* ── 독의 칸(iframe) 안 ──────────────────────────────────────────────────── */
+/* 칸은 116 x 236. 리액터를 96px 로 줄이고 말풍선과 버튼도 작게. 치수는 desktop/pet_rules.js 의 DOCK_ITEM 과 같다 */
+body[data-embed] { --sphere: 96px; --bubble-h: 84px; }
+body[data-embed] .pet { gap: 2px; padding-bottom: 4px; }
+body[data-embed] .bubble { padding: 0 2px; }
+body[data-embed] .bubble-text { font-size: 10px; padding: 5px 7px; -webkit-line-clamp: 3; }
+body[data-embed] .bubble-btns { gap: 4px; }
+body[data-embed] .bubble-btns button { font-size: 9px; padding: 3px 6px; letter-spacing: .06em; }
+body[data-embed] #bubble-input { font-size: 10px; padding: 5px 7px; }
+body[data-embed] .pet-name {
+  font-family: var(--sans); font-size: 9px; font-weight: 500; letter-spacing: .16em; padding-left: .16em;
+  color: var(--pri-bright); text-shadow: 0 0 8px var(--pri-glow); white-space: nowrap;
+}
+.pet-name[hidden] { display: none; }
+body[data-embed] .reactor-status { font-size: 8px; letter-spacing: .3em; padding-left: .3em; }
+body[data-embed] .reactor-status::before { margin-right: 5px; }
+body[data-embed] .tasks { font-size: 9px; }
+body[data-embed] .status-row { height: 12px; gap: 6px; }
+/* 손잡이는 부모(독)가 쥔다 */
+body[data-embed] .sphere-wrap, body[data-embed] .status-row { -webkit-app-region: no-drag; }
+body[data-embed] .pet { animation: none; }
+/* 칸은 좁아 승인 버튼 셋이 한 줄에 안 든다. ALWAYS 는 위 한 줄, ALLOW 와 DENY 가 아래 한 줄 */
+body[data-embed] .bubble-btns { flex-wrap: wrap; }
+body[data-embed] .bubble-btns button { flex: 1 1 0; max-width: none; }
+body[data-embed] .bubble-btns .btn-always { flex: 1 0 100%; order: -1; }

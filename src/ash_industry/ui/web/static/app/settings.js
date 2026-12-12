@@ -17,6 +17,8 @@ const DESKTOP_FIELDS = {
   hotkey: { title: '전역 단축키 (듣기 시작)', type: 'string' },
   autoLaunch: { title: '로그인 때 자동 실행', type: 'boolean' },
   backendUrl: { title: '백엔드 주소 (재시작 후 반영)', type: 'string' },
+  pet: { title: '펫 (away: HUD 를 보고 있지 않을 때만)', enum: ['off', 'away', 'always'] },
+  autoUpdate: { title: '자동 업데이트 (공개 Release)', type: 'boolean' },
 };
 
 const $form = document.getElementById('settings-form');
@@ -106,7 +108,8 @@ function renderForm(body, saved = false) {
   $path.title = body.path || '';
   const groups = Object.entries(body.fields || {}).map(([section, fields]) => {
     const fs = document.createElement('fieldset');
-    fs.className = 'settings-group';
+    // 단축키는 안내 글이 길어 한 줄을 다 쓴다
+    fs.className = section === 'shortcuts' ? 'settings-group wide' : 'settings-group';
     const legend = document.createElement('legend');
     legend.textContent = SECTION_LABEL[section] || section;
     fs.appendChild(legend);
@@ -326,9 +329,9 @@ function renderMcp(body) {
     limit.value = tp.calls_per_hour ?? ''; limit.placeholder = '없음';
     tr.insertCell().appendChild(limit);
     const lock = document.createElement('input');
-    lock.type = 'text'; lock.className = 'lock'; lock.placeholder = 'to=a@x.com|b@x.com; cc=…';
+    lock.type = 'text'; lock.className = 'lock'; lock.placeholder = 'key=v1|v2; key2=v';
     lock.value = lockText(tp.lock);
-    tr.insertCell().appendChild(lock);
+    const lockCell = tr.insertCell(); lockCell.className = 'lock-cell'; lockCell.appendChild(lock);
     const eff = tr.insertCell(); eff.className = `eff-${t.effective}`; eff.textContent = t.effective || '—';
   }
   $mcpTools.replaceChildren(table);
@@ -378,7 +381,8 @@ function renderMcpAudit(entries) {
   $mcpAudit.replaceChildren(...entries.map((e) => {
     const li = document.createElement('li');
     const when = document.createElement('span'); when.className = 'when';
-    when.textContent = e.ts ? new Date(e.ts).toLocaleTimeString('ko-KR', { hour12: false }) : '—';
+    // 'ko-KR' 은 '1시 28분 39초' 로 길어 열이 줄바꿈된다. 숫자만 쓴다
+    when.textContent = e.ts ? new Date(e.ts).toLocaleTimeString('en-GB', { hour12: false }) : '—';
     const what = document.createElement('span');
     if (e.type === 'result') { what.className = e.ok ? 'ok' : 'err'; what.textContent = e.ok ? '성공' : '실패'; }
     else if (e.type === 'auto') { what.className = 'allow'; what.textContent = `${e.agent || ''} auto`.trim(); }

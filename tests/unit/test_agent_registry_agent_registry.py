@@ -78,6 +78,15 @@ def test_unset_fields_inherit_main(tmp_path):
     assert scout.model is main.model
     assert scout.proactive is main.proactive
     assert scout.tools == () and scout.system_prompt == ANSWER_RULE
+    assert scout.pet is True
+
+
+def test_pet_is_on_unless_the_spec_turns_it_off(tmp_path):
+    (tmp_path / "quiet.yaml").write_text("name: QUIET\npet: false\n")
+    main = _main()
+    quiet = profile_from_spec("quiet", load_agent_specs(str(tmp_path))["quiet"], main)
+    assert main.pet is True
+    assert quiet.pet is False
 
 
 @pytest.mark.parametrize("filename", ["main.yaml", "Bad Name.yaml", "9lives.yaml"])

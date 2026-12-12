@@ -69,6 +69,8 @@ class AgentProfile:
     # never 는 어디서도 쓰지 않는 도구. 사용자가 대화로 직접 시킨 일은 이미 물은 것으로 본다
     ask_tools: tuple[str, ...] = ()
     never_tools: tuple[str, ...] = ()
+    # 데스크톱 앱의 펫 창. 정의 파일에서 끌 수 있고 main 은 항상 켜진다
+    pet: bool = True
 
     @property
     def is_main(self) -> bool:

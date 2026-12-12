@@ -234,7 +234,7 @@ GET /api/agents
 
 ```bash
 $ curl -s http://localhost:7777/api/agents
-{"agents":[{"id":"main","name":"A.S.H.","description":"","quote":"System Online","palette":{"primary":"#e6e8ea","accent":"#f0642d","background":"#14161a","nebula":["#ffb38a","#f0642d","#d9481a"]},"main":true},{"id":"scribe","name":"S.C.R.I.B.E.",...,"main":false}]}
+{"agents":[{"id":"main","name":"A.S.H.","description":"","quote":"System Online","palette":{"primary":"#e6e8ea","accent":"#f0642d","background":"#14161a","nebula":["#ffb38a","#f0642d","#d9481a"]},"main":true,"pet":true},{"id":"scribe","name":"S.C.R.I.B.E.",...,"main":false,"pet":true}]}
 ```
 
 #### 특이사항
@@ -2694,6 +2694,7 @@ Focus 동안 매 턴 앞에서 분석 sub-agent 가, 뒤에서 기록과 진행 
 | `quote` | string | 아니오 | 명언 |
 | `palette` | object | 아니오 | `primary`, `accent`, `background`, `nebula[]` 색(#rrggbb) |
 | `main` | boolean | 아니오 | main 에이전트인지 |
+| `pet` | boolean | 아니오 | 데스크톱 앱이 이 에이전트의 펫 창을 띄울지. 정의 파일 `pet`(기본 true). main 은 항상 true |
 
 ### Schedule
 

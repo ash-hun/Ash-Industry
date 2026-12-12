@@ -7,6 +7,8 @@ let _waiting = [];  // [{session_id, agent, count}] 서버가 매번 목록 전�
 function render() {
   const current = document.body.dataset.session;
   const others = _waiting.filter((w) => w.session_id !== current && w.count > 0);
+  // 데스크톱 펫(app/pet-bridge.js)도 같은 목록을 보인다
+  window.dispatchEvent(new CustomEvent('ash:approval-waiting', { detail: others }));
   $bar.replaceChildren();
   $bar.hidden = others.length === 0;
   for (const w of others) {

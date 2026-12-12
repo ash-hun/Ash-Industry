@@ -120,7 +120,7 @@ ASH_LLM__MODEL=gemma4:e4b
 
 ## 데스크톱 앱으로 쓰기
 
-`desktop/` 의 Electron 앱은 HUD 를 창 하나로 연다. 백엔드가 떠 있지 않으면 `docker compose --profile web up -d` 를 대신 실행하고, 창을 닫아도 트레이에 남아 먼저 건네는 말과 알림을 OS 알림으로 띄운다. 전역 단축키(macOS 는 `Command+Control+Shift+Enter`, Windows 와 Linux 는 `Control+Alt+Shift+Enter`)를 누르면 창이 앞으로 오고 바로 듣기 시작한다. SET 화면의 Desktop 카드에서 바꿀 수 있다.
+`desktop/` 의 Electron 앱은 HUD 를 창 하나로 연다. 백엔드가 떠 있지 않으면 `docker compose --profile web up -d` 를 대신 실행하고, 창을 닫아도 트레이에 남아 먼저 건네는 말과 알림을 OS 알림으로 띄운다. 전역 단축키(macOS 는 `Command+Control+Shift+Enter`, Windows 와 Linux 는 `Control+Alt+Shift+Enter`)를 누르면 창이 앞으로 오고 바로 듣기 시작한다. SET 화면의 Desktop 카드에서 바꿀 수 있다. 에이전트마다 작은 리액터 창(펫)을 띄워 다른 앱 위에서 상태와 승인을 보는 것도 데스크톱 앱만의 기능이다([Web HUD → 데스크톱 펫](web-hud.md#데스크톱-펫)). 설치한 앱은 공개 저장소의 새 Release 를 스스로 받아 둔다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음` 이 뜨면 창을 닫거나 트레이 메뉴의 `다시 시작` 으로 새 버전을 쓴다. SET 의 Desktop 카드 `자동 업데이트` 로 끌 수 있다.
 
 ```bash
 cd desktop && npm install && npm start

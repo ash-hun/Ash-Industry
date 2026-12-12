@@ -153,6 +153,8 @@ function render(done) {
 export function setBackgroundTasks(tasks, done = null) {
   _tasks = Array.isArray(tasks) ? tasks : [];
   render(done);
+  // 데스크톱 펫(app/pet-bridge.js)은 개수만 보인다
+  window.dispatchEvent(new CustomEvent('ash:background-tasks', { detail: _tasks }));
 }
 
 // 창 크기나 Focus 열 전환으로 리액터가 바뀌면 자리를 다시 잡는다

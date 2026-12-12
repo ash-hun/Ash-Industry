@@ -105,6 +105,8 @@ const uniforms = {
   uWave:       { value: 0 },
   uPulse:      { value: 1 },
   uPixelRatio: { value: renderer.getPixelRatio() },
+  // 캔버스 크기에 따른 점 크기 배율. 점 크기는 픽셀 단위라 작은 캔버스(펫)에서는 6000개가 겹쳐 하얗게 탄다
+  uScale:      { value: 1 },
 };
 
 const material = new THREE.ShaderMaterial({
@@ -114,7 +116,7 @@ const material = new THREE.ShaderMaterial({
   blending: THREE.AdditiveBlending,
   vertexShader: /* glsl */ `
     attribute float aSeed;
-    uniform float uTime, uSize, uWave, uPulse, uPixelRatio;
+    uniform float uTime, uSize, uWave, uPulse, uPixelRatio, uScale;
     varying float vFront;
     varying float vSpark;
     varying float vSide;
@@ -132,7 +134,7 @@ const material = new THREE.ShaderMaterial({
       // 극소수 점만 반짝인다
       vSpark = step(0.985, aSeed) * (0.5 + 0.5 * sin(uTime * 4.0 + aSeed * 100.0));
       // 후광까지 담도록 점 크기의 4배 사각형을 그린다(핵은 가운데 1/4)
-      gl_PointSize = 4.0 * uSize * uPixelRatio * (4.2 / -mv.z) * (1.0 + vSpark);
+      gl_PointSize = 4.0 * uSize * uScale * uPixelRatio * (4.2 / -mv.z) * (1.0 + vSpark);
     }
   `,
   fragmentShader: /* glsl */ `
@@ -161,12 +163,15 @@ group.add(new THREE.Points(geometry, material));
 group.rotation.x = 0.35;
 scene.add(group);
 
+// HUD 의 원판(약 360px)을 기준으로, 작을수록 점을 줄인다. 반만 줄여 작은 구가 비어 보이지 않게
+const SCALE_REF_PX = 360;
 function resize() {
   const w = Math.max(1, canvas.clientWidth);
   const h = Math.max(1, canvas.clientHeight);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  uniforms.uScale.value = Math.min(1, 0.25 + 0.75 * Math.sqrt(Math.min(w, h) / SCALE_REF_PX));
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -217,7 +222,9 @@ function frame(now) {
   const flicker = state === 'error' ? 0.75 + 0.25 * Math.sin(t * 17) * Math.sin(t * 5.3) : 1;
 
   uniforms.uTime.value   = REDUCED_MOTION ? 0 : t;
-  uniforms.uBright.value = cur.bright * flicker * (1 + level * 0.25);
+  // 작은 캔버스는 점이 겹쳐 밝아지므로 밝기와 후광도 점 크기 배율만큼 줄인다
+  const scale = uniforms.uScale.value;
+  uniforms.uBright.value = cur.bright * flicker * (1 + level * 0.25) * (0.5 + 0.5 * scale);
   uniforms.uSize.value   = cur.size;
   uniforms.uWave.value   = cur.wave;
   uniforms.uPulse.value  = pulse;
@@ -227,7 +234,7 @@ function frame(now) {
   // team.b 는 끝난 뒤에도 마지막 색을 들고 있어, 섞임이 빠지는 동안 그 색에서 돌아온다
   uniforms.uColor2.value.copy(team.b);
   uniforms.uMix.value = cur.mix;
-  uniforms.uGlow.value   = cur.bloom;
+  uniforms.uGlow.value   = cur.bloom * scale;
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

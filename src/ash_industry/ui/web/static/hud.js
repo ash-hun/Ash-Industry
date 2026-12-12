@@ -271,6 +271,8 @@ function applyState() {
   document.querySelector('.sphere-wrap')?.setAttribute('data-state', s);
   if ($status) $status.textContent = STATE_LABEL[s] || s.toUpperCase();
   $status?.setAttribute('data-state', s);
+  // 데스크톱 펫(app/pet-bridge.js)이 듣는다
+  window.dispatchEvent(new CustomEvent('ash:state', { detail: s }));
 }
 
 window.HUD = {

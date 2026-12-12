@@ -30,7 +30,7 @@
 | `approval` | 위험한 도구 실행 전 사용자 승인과 "항상 허용" 규칙, 에이전트별 auto mode | ws `approval_request` / `approval_response`, 입력 독 AUTO, `/api/auto-approve` | 구현됨 |
 | `budget` | 에이전트별 하루 추정 비용 상한. 닿으면 모델을 부르지 않고 턴을 닫는다 | `ASH_BUDGET__DAILY_USD`, `~/.ash/budget_spent.jsonl` | 구현됨 |
 | `cli` | `ash-industry` 명령으로 Web HUD 백엔드를 띄우고 시작 세션을 고른다 | `ash-industry [--session <id>] [--agent <id>] [--host] [--port]`, `ash-industry --list-sessions` | 구현됨 |
-| `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림을 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
+| `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림, 공개 Release 자동 업데이트를 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
 | `docparse` | 행정문서(DOCX, XLSX, HWPX, PPTX, HWP 읽기, PDF 는 폼 필드만 쓰기)를 id 가 붙은 구조로 읽고, 서식을 유지한 채 지정한 곳만 고치거나 양식 템플릿을 채우고, 렌더하는 독립 파서 패키지 | `packages/docparse`(`docparse.inspect`, `apply`, `fill`, `render`) | 구현 중 |
 | `docs_mcp` | 행정문서 MCP 서버. 문서 폴더의 문서를 읽고 편집 계획을 보인 뒤 승인된 계획만 새 파일로 저장하고, 등록한 양식 템플릿을 값으로 채운다. 어느 에이전트가 쓸지는 MCP 정책이 정한다 | docs MCP 서버의 `list_documents`, `inspect_document`, `plan_edit`, `apply_edit`, `render_document`, `list_templates`, `get_template_schema`, `register_template`, `fill_template`, `detect_fields`, `create_document`, `make_placeholder_copy` | 구현 중 |
 | `extension` | 확장 디렉터리의 파이썬 패키지가 에이전트 전용 도구와 슬래시 명령을 등록한다. 개인 도구를 플랫폼 밖에 둔다 | `~/.ash/extensions/<이름>/__init__.py` 의 `register(ctx)`, `ASH_PLUGIN__EXTENSIONS_DIR` | 구현됨 |
@@ -47,6 +47,7 @@
 | `multi_agent` | 서브 에이전트를 패턴(supervisor, hierarchical, market, blackboard)으로 조율 | `/orchestrate`, `orchestrate` 도구 | 구현됨 |
 | `notify` | 먼저 건넨 말과 스케줄 결과를 슬랙, 디스코드, Web Push 로도 보낸다 | `GET /api/push/vapid`, `PUT /api/push/subscriptions`, `DELETE /api/push/subscriptions`, ws `voice_spoken` | 구현됨 |
 | `openloop` | 대화에서 흘린 약속과 미완 작업을 추적하는 AGENDA | `GET /api/agenda`, `POST /api/openloops/{loop_id}`, `/openloop` | 구현됨 |
+| `pet` | 에이전트 프로필마다 HUD 리액터를 작게 그린 데스크톱 펫. 한 선반(독)에 모여 있고 끌어 내면 독립 창이 된다. HUD 를 보고 있지 않을 때 에이전트별 상태, 승인, 말풍선을 보이고 그 자리에서 답한다 | 정의 파일 `pet`(기본 켜짐), SET 의 Desktop 카드 `펫`, 트레이 메뉴 `펫 보이기` | 구현됨 |
 | `plugins` | 턴과 도구 호출 앞뒤에 끼우는 플러그인 훅 | `~/.ash/plugins/*.py` | 구현됨 |
 | `policy` | 입력 검증, 인증, 정책, 샌드박스 4단계 보안 파이프라인과 접근 키 | `/api/*`, `/ws` 의 `Authorization` 헤더 또는 `token` 쿼리 | 구현됨 |
 | `proactive` | 요청 없이 성찰해 먼저 말을 건네고 반응으로 임계치를 학습 | ws `proactive_message`, `proactive_feedback` | 구현됨 |
@@ -167,13 +168,13 @@
 
 ### agent_registry: 최상위 에이전트 등록
 
-**설명**: `~/.ash/team/*.yaml` 정의 파일 한 장이 최상위 에이전트 하나가 된다. 에이전트마다 이름, 명언, 색, 모델, 개성, 도구 목록, 도구 경계(`ask`, `never`), 층별 기억 읽기 정책(`memory.read`)을 갖고, 비운 항목은 main 설정을 이어받는다. `model` 은 모델 이름만 바꾸고 프로바이더, 키, 주소는 main 것을 쓴다. `max_tokens` 는 한 번의 답(도구 호출 인자 포함) 출력 상한을 main 값 대신 쓴다(Kiri 는 16000. 설명 영상의 장면 코드 여럿이 4096 에 잘렸다). `provider` 가 main 과 다르면 main 의 키와 주소를 넘기지 않고 그 SDK 의 환경변수 키(`OPENAI_API_KEY` 등)와 기본 주소를 쓴다(`agent_model`). Web HUD 는 세션 에이전트의 브랜드로 칠해진다.
+**설명**: `~/.ash/team/*.yaml` 정의 파일 한 장이 최상위 에이전트 하나가 된다. 에이전트마다 이름, 명언, 색, 모델, 개성, 도구 목록, 도구 경계(`ask`, `never`), 층별 기억 읽기 정책(`memory.read`), 데스크톱 펫 여부(`pet`, 기본 켜짐)를 갖고, 비운 항목은 main 설정을 이어받는다. `model` 은 모델 이름만 바꾸고 프로바이더, 키, 주소는 main 것을 쓴다. `max_tokens` 는 한 번의 답(도구 호출 인자 포함) 출력 상한을 main 값 대신 쓴다(Kiri 는 16000. 설명 영상의 장면 코드 여럿이 4096 에 잘렸다). `provider` 가 main 과 다르면 main 의 키와 주소를 넘기지 않고 그 SDK 의 환경변수 키(`OPENAI_API_KEY` 등)와 기본 주소를 쓴다(`agent_model`). Web HUD 는 세션 에이전트의 브랜드로 칠해진다.
 
 **입력과 결과**
 
 | 입력 | 결과 |
 |---|---|
-| `GET /api/agents` | 최상위 에이전트 목록(main 먼저) |
+| `GET /api/agents` | 최상위 에이전트 목록(main 먼저). 에이전트마다 `pet`(데스크톱 펫 창을 띄울지) |
 | `GET /brand.js`, `GET /manifest.json` | main 에이전트의 워드마크, 명언, 색 |
 | ws `?agent=<id>`, `ash-industry --agent <id>` | 그 에이전트가 맡는 새 세션. 모르는 에이전트면 ws 는 `4404`, 화면은 재접속하지 않고 `default` 로 한 번 옮긴다 |
 | 루프 시작, 끝 | ws `agent_activity{active[]}` |
@@ -336,7 +337,7 @@
 
 ### desktop: 데스크톱 앱
 
-**설명**: Electron 셸이 Web HUD 를 창 하나로 띄운다. 백엔드는 그대로 docker compose 의 `ash-backend` 이고, 셸은 떠 있는지만 본다. 띄우는 것은 사용자(`docker compose --profile web up -d`)와 재기동은 Ion 의 몫이라 앱은 docker 를 모르고, 그래서 저장소 밖의 앱 번들로 받아 쓸 수 있다. 백엔드가 없으면 5초마다 다시 보다가 뜨면 붙는다. 창을 닫으면 트레이로 숨어 ws 를 열어 둬서 🔔 와 리마인더를 OS 알림으로 받는다. 전체 화면 창이면 전체 화면을 먼저 풀고 숨긴다(바로 숨기면 macOS 에 검은 전체 화면 공간이 남는다). 전역 단축키로 창을 앞으로 가져와 듣기를 연다.
+**설명**: Electron 셸이 Web HUD 를 창 하나로 띄운다. 백엔드는 그대로 docker compose 의 `ash-backend` 이고, 셸은 떠 있는지만 본다. 띄우는 것은 사용자(`docker compose --profile web up -d`)와 재기동은 Ion 의 몫이라 앱은 docker 를 모르고, 그래서 저장소 밖의 앱 번들로 받아 쓸 수 있다. 백엔드가 없으면 5초마다 다시 보다가 뜨면 붙는다. 창을 닫으면 트레이로 숨어 ws 를 열어 둬서 🔔 와 리마인더를 OS 알림으로 받는다. 전체 화면 창이면 전체 화면을 먼저 풀고 숨긴다(바로 숨기면 macOS 에 검은 전체 화면 공간이 남는다). 전역 단축키로 창을 앞으로 가져와 듣기를 연다. 공개 저장소(`ash-hun/Ash-Industry`)의 최신 Release 가 설치된 버전보다 새로우면 이 아키텍처의 zip 을 받아 앱 번들을 바꿔 끼우고, HUD 창이 트레이로 숨을 때나 트레이 메뉴에서 다시 시작하면 새 버전이 뜬다. 서명이 없는 앱이라 `electron-updater` 의 macOS 경로(서명 검증)는 쓰지 않는다.
 
 **입력과 결과**
 
@@ -346,8 +347,10 @@
 | `cd desktop && npm install && npm start` | 저장소에서 바로 띄우기. 두 번째 실행은 첫 창을 앞으로 가져온다 |
 | `cd desktop && npm run dist` | 이 기계에서 dmg, zip 빌드(`desktop/dist/`, 서명 없음) |
 | 전역 단축키(기본 macOS `Command+Control+Shift+Enter`, 그 밖 OS `Control+Alt+Shift+Enter`) | 창을 앞으로, HUD 로 돌아가 듣기 토글. 기본값은 `desktop_settings.defaultHotkey(platform)` 이 정한다 |
-| 트레이 메뉴 | 열기, 듣기 시작, 종료 |
-| HUD `SET` 화면의 Desktop 카드 | 단축키, 로그인 때 자동 실행, 백엔드 주소(루프백만) 저장 |
+| 트레이 메뉴 | 열기, 듣기 시작, 펫 보이기 또는 펫 숨기기, (업데이트가 있으면) `vX.Y.Z 받기`, `받는 중…`, `vX.Y.Z 으로 다시 시작`, 종료 |
+| HUD `SET` 화면의 Desktop 카드 | 단축키, 로그인 때 자동 실행, 백엔드 주소(루프백만), 펫(`off`, `away`, `always`), 자동 업데이트(기본 켜짐) 저장 |
+| 백엔드에 붙은 직후와 6시간마다 | `GET https://api.github.com/repos/ash-hun/Ash-Industry/releases/latest`(10초 제한). `tag_name` 이 `app.getVersion()` 보다 크면(숫자 셋 비교. 로컬 빌드의 `0.9.1-pet.4` 도 `0.10.0` 으로 올라간다) 자동 업데이트가 켜져 있을 때 `AshIndustry-<버전>-<arch>.zip` 을 `userData/updates/` 에 받아(허용 호스트 `api.github.com`, `github.com`, `objects.githubusercontent.com`, 크기 대조) `ditto` 로 풀고 `/Applications/Ash Industry.app` 을 옆으로 민 뒤 새 번들을 둔다. 실패하면 옛 번들을 되돌린다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음 …` 한 줄. 꺼져 있으면 확인만 하고 트레이에 `받기` 항목 |
+| 받아 둔 뒤 HUD 창을 닫음(트레이) 또는 트레이 `다시 시작` | `app.relaunch()` 로 새 버전이 뜬다. 저장소에서 바로 띄운 앱(`npm start`)은 번들이 없어 업데이트하지 않는다 |
 | HUD `SET` 화면의 RESTART BACKEND | 저장했지만 반영되지 않은 설정이 있을 때 Ion(`POST /ion/restart`)으로 백엔드 재시작. 브라우저에서도 된다 |
 
 **처리 흐름**: `main.js` 에서 `BackendProbe.alive`(`/api/health`)가 참이 될 때까지 5초마다 보고(그동안 `loading.html` 부팅 화면. 단계는 `desktop:boot-stage` IPC 로 보내고, 백엔드가 응답하면 `boot_sequence.planExit` 대로 처음 뜬 뒤 2초가 될 때까지 머문 뒤 0.6초 어두워지고 주소를 연다. 움직임 줄이기면 기다리지 않는다), `BrowserWindow` 가 백엔드 주소를 열고 `preload.js` 가 `window.ashDesktop` 만 넘기는 순. 화면 쪽은 `desktop.js` 가 단축키 신호를 `voice-ui.listenNow` 로 잇는다. 배포는 `release.yml` 이 Release 를 만든 뒤 `desktop.yml` 을 불러(workflow_call. 워크플로 토큰이 만든 Release 는 `on: release` 를 깨우지 않는다) macOS 러너에서 electron-builder 로 arm64, x64 dmg 와 zip 을 만들어 같은 Release 에 올리고 설치 안내를 한 번 붙인다. 손으로는 Actions 의 Desktop 에서 태그를 넣어 돌린다.
@@ -356,18 +359,20 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `desktop/main.js` | desktop | 창, 트레이, 단일 인스턴스, 전역 단축키, 권한(마이크와 알림은 백엔드 출처만), 이동 제한 |
+| `desktop/main.js` | desktop | 창, 트레이, 단일 인스턴스, 전역 단축키, 권한(마이크와 알림은 백엔드 출처만), 이동 제한, 펫 창과 HUD 창 사이 IPC 중계, 업데이트 확인 주기와 재시작 시점 |
+| `desktop/app_updater.js` | desktop | `AppUpdater`: 최신 Release 확인, zip 받기(리다이렉트 5회, 크기 대조), 풀어서 번들 바꿔 끼우기, 상태 알림 |
+| `desktop/update_rules.js` | desktop | 순수 규칙: 버전 비교, 아키텍처별 자산 고르기, 허용 호스트, 실행 파일에서 번들 경로 |
 | `desktop/window_hide.js` | desktop | 창 닫기를 트레이로 숨기기로. 전체 화면이면 풀린 뒤 숨긴다 |
-| `desktop/preload.js` | desktop | `window.ashDesktop` 브리지(contextIsolation, sandbox) |
+| `desktop/preload.js` | desktop | `window.ashDesktop` 브리지(contextIsolation, sandbox). HUD 와 펫 페이지가 같은 브리지를 쓴다 |
 | `desktop/backend_probe.js` | desktop | 백엔드 응답 확인(`/api/health`, 3초 제한) |
-| `desktop/desktop_settings.js` | desktop | 셸 설정 검증과 원자적 저장(`userData/settings.json`) |
+| `desktop/desktop_settings.js` | desktop | 셸 설정(단축키, 자동 실행, 백엔드 주소, 펫 모드와 자리, 자동 업데이트) 검증과 원자적 저장(`userData/settings.json`) |
 | `desktop/loading.html` | desktop | 부팅 화면(로고, 단계별 부팅 로그, SYSTEM ONLINE)과 실패 안내 |
 | `desktop/boot_sequence.js` | desktop | 부팅 단계 순서와 최소 표시, 어두워지는 시간 계산(순수) |
 | `desktop/userdata_migration.js` | desktop | 이름이 바뀐 앱의 설정 파일을 옛 userData(`Jarvis`, `jarvis-desktop`)에서 한 번만 복사(덮어쓰지 않음) |
 | `desktop/icons/icon.svg`(원본), `icon.png`, `trayTemplate.png`, `trayTemplate@2x.png` | desktop | 앱(Dock) 아이콘은 Ash 심볼, 트레이는 macOS 템플릿 이미지(단색) |
 | `desktop/package.json`, `desktop/package-lock.json` | desktop | Electron 과 electron-builder 버전 고정, `build` 블록(appId, dmg와 zip, 아이콘, 서명 없음, 마이크 문구) |
 | `.github/workflows/desktop.yml` | ci | `release.yml` 이 workflow_call 로 불러(또는 손으로 태그를 넣어) dmg, zip 을 빌드해 Release 에 올린다 |
-| `src/ash_industry/ui/web/static/app/desktop.js` | ui | 브리지가 있을 때만 단축키를 듣기로 잇는다 |
+| `src/ash_industry/ui/web/static/app/desktop.js` | ui | 브리지가 있을 때만 단축키를 듣기로 잇고 업데이트 진행을 ACTIVITY 에 남긴다 |
 
 **테스트**
 
@@ -378,9 +383,10 @@
 | 단위 | `desktop/test/backend_probe.test.js` (`npm test`) |
 | 단위 | `desktop/test/boot_sequence.test.js` (`npm test`) |
 | 단위 | `desktop/test/userdata_migration.test.js` (`npm test`) |
-| 통합 | 없음. 창, 트레이, 단축키는 손으로 확인한다 |
+| 단위 | `desktop/test/update_rules.test.js` (`npm test`. 버전 비교, 자산 고르기, 허용 호스트, 번들 경로) |
+| 통합 | 없음. 창, 트레이, 단축키, 실제 업데이트는 손으로 확인한다 |
 
-**제약과 미구현**: Apple Developer Program 에 가입하지 않아 서명과 공증이 없다. 받은 앱은 처음 한 번 `xattr -dr com.apple.quarantine "/Applications/Ash Industry.app"` 이나 시스템 설정의 "그래도 열기"로 푼다(`# ponytail`, 가입하면 공증 단계만 더한다). 자동 업데이트는 없고 새 dmg 로 덮는다. 앱은 백엔드를 띄우지 않는다. Web Push(서비스 워커)는 Electron 에서 돌지 않아 앱이 떠 있을 때만 알림을 받는다. Electron 의 브라우저 음성 인식은 Google 키가 없어 `network` 오류로 끝나고, 그때 서버 STT 로 넘어간다(`voice`). 이동 제한 때문에 창 안의 바깥 링크는 기본 브라우저로 열린다.
+**제약과 미구현**: Apple Developer Program 에 가입하지 않아 서명과 공증이 없다. 받은 앱은 처음 한 번 `xattr -dr com.apple.quarantine "/Applications/Ash Industry.app"` 이나 시스템 설정의 "그래도 열기"로 푼다(`# ponytail`, 가입하면 공증 단계만 더한다). 자동 업데이트는 번들을 통째로 바꾸는 방식이라 받는 동안 이 아키텍처 zip(약 130MB)을 다 받는다. 앱은 백엔드를 띄우지 않는다. Web Push(서비스 워커)는 Electron 에서 돌지 않아 앱이 떠 있을 때만 알림을 받는다. Electron 의 브라우저 음성 인식은 Google 키가 없어 `network` 오류로 끝나고, 그때 서버 STT 로 넘어간다(`voice`). 이동 제한 때문에 창 안의 바깥 링크는 기본 브라우저로 열린다.
 
 ---
 
@@ -1207,6 +1213,73 @@
 | 통합 | `tests/integ/test_openloop.py` |
 
 **제약과 미구현**: 임베딩 모델을 바꾸면 저장된 벡터는 버리고 후보가 될 때 다시 임베딩한다. 조회는 전부 읽어 고른다(`# ponytail`). 뜻이 멀게 바꾼 약속은 따로 쌓이고, 입력과 글자가 거의 겹치지 않는 새 약속은 저장하지 않는다. 약속 수정은 없다(`docs/view_spec.md`).
+
+---
+
+### pet: 데스크톱 펫
+
+**설명**: 데스크톱 앱이 펫을 독(선반) 하나에 모아 띄운다. 독은 투명한 최상단 창(`/pet/dock.html`)이고 칸마다 펫 페이지(`/pet/index.html?embed=1`)를 iframe 으로 품는다. 칸을 위로 끌어 내면 그 에이전트는 독립 창(같은 펫 페이지, 260 x 330)이 되고, 독립 창을 선반 위에 끌어다 놓으면 다시 독으로 들어간다. `hud.js` 와 `sphere.js` 는 고정 id 하나에 묶인 싱글톤이라 한 페이지에 리액터 여럿을 못 그리므로 칸마다 iframe 이다. 펫 페이지는 HUD 의 `hud.js` 와 `sphere.js` 를 그대로 불러 그 에이전트의 색과 이름으로 같은 리액터(링, 눈금, 입자 구, 워드마크)를 작게 그린다(독 칸 96px, 독립 창 176px). 어느 에이전트가 펫을 갖는지는 `GET /api/agents` 의 `pet`(정의 파일 `pet`, 기본 true. main 은 항상)이 정하므로 프로필을 만들면 설정 없이 펫이 생긴다. 상태의 정본은 HUD 창이다. HUD 페이지가 에이전트 목록과 에이전트별 상태를 IPC 로 셸에 올리고 셸이 제 창에 나눠 넣는다. 지금 보는 에이전트는 리액터 상태, 열린 승인, 마지막 한 줄을 그대로 갖고, 다른 에이전트는 서버가 방송하는 것(`agent_activity` 로 일하는 중, `approval_waiting`, `background_tasks`, `session_message` 로 온 말)만 갖는다. 펫에서 누른 승인과 보낸 글은 어느 에이전트의 창인지 붙어 HUD 페이지에 돌아가 기존 WS 로 나간다. WS 연결 추가가 없다. 펫이 자체 WS 를 열면 접속 직후 쌓인 알림을 비워 주는 `notices.drain` 을 가로채고 승인은 그 세션 WS 에서만 답할 수 있어서다.
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| 정의 파일 `pet: false` | 그 에이전트의 창을 띄우지 않는다. 비우면 켜짐. 바꾸면 백엔드를 다시 띄우고 HUD 를 새로 고친다(정의는 기동 때 한 번 읽는다) |
+| SET 의 Desktop 카드 `펫` (`off`, `away`, `always`. 기본 `away`) | 모든 펫 창에. `away`: HUD 창이 포커스를 잃거나 숨으면 나타나고 포커스를 받으면 사라진다. `always`: 항상. `off`: 안 띄움 |
+| 트레이 메뉴 `펫 보이기` / `펫 숨기기` | `off` 와 `away` 를 오간다 |
+| 지금 보는 에이전트의 펫: 리액터 상태 변화(`idle`, `thinking`, `tool_running`, `listening`, `speaking`, `error`) | 링 발광, 눈금 스캔, 구체 회전과 물결이 HUD 와 똑같이 따라간다. 아래 상태 라벨 한 줄 |
+| 다른 에이전트의 펫 | `agent_activity` 에 들어 있으면 `thinking`, 아니면 `idle` |
+| HUD 에서 에이전트 전환 | 전환한 에이전트의 펫이 HUD 의 상태를 받고, 떠난 에이전트의 펫은 방송된 것만 받는다 |
+| 지금 세션의 `approval_request` | 그 에이전트 펫의 구체 둘레가 accent 색으로 숨 쉬고 말풍선에 명령, `ALLOW`, `ALWAYS · 패턴`(서버 제안이 있을 때만), `DENY`. 누르면 HUD 의 `answerApproval` 이 `approval_response` 를 보낸다 |
+| `approval_waiting`(지금 세션이 아닌 것) | 그 에이전트의 펫에 말풍선 `⚡ <에이전트> 승인 대기 N건 · 이동`. 누르면 HUD 가 그 세션으로 옮기고 그 승인이 펫에 뜬다 |
+| 응답 끝, 🔔, 리마인더(HUD 캡션 `showLive` 에 머무는 시간이 있는 줄) | 지금 보는 에이전트의 펫 말풍선에 마지막 한 줄이 8초. 일하다가(`thinking`, `tool_running`) 쉬게 되면 링이 한 번 번쩍인다 |
+| 다른 에이전트 세션에 온 말(`session_message`) | 그 에이전트의 펫 말풍선에 마지막 한 줄이 8초 |
+| `background_tasks` | 그 작업 에이전트의 펫 상태 라벨 옆 `✦ N` |
+| 가운데 원판 클릭, 응답 말풍선 클릭 | 한 줄 입력창. Enter 로 보내면 지금 보는 에이전트면 HUD 의 `sendUserText`(한가하면 대화에 먼저 붙고, 일하는 중이면 대기 말), 다른 에이전트면 HUD 가 그 에이전트로 전환하고 소켓이 열린 뒤 대기 말(`queued`)로 보낸다(서버가 `queue_delivered` 로 돌려줘 이력 뒤에 붙는다). Esc 로 닫음 |
+| 가운데 원판 더블클릭 | HUD 창을 앞으로 |
+| 독 칸의 구체를 40px 이상 끌기 | 독에서 빠져 독립 창이 되어 커서를 따라온다. 놓은 자리가 선반 위면 다시 독으로, 아니면 그 자리에 남고 `petDetached` 와 `petPositions[<에이전트>]` 저장 |
+| 독 칸 클릭, 더블클릭 | 입력창, HUD 창 앞으로(독립 창의 원판과 같다) |
+| 독 칸에 마우스 올림 | 칸이 1.22배로 커지고 이름이 보인다 |
+| 선반 아래 띠 드래그 | 독 이동. 멈추고 0.4초 뒤 `petDock` 저장. 저장된 자리가 없거나 어느 화면에도 없으면 주 화면 위 가운데(메뉴 막대 아래 24px). 칸이 늘고 줄면 왼쪽 위를 고정한 채 폭만 변한다 |
+| 독립 창의 링이나 상태 줄 드래그 | 창 이동. 멈추고 0.4초 뒤 창 가운데가 선반 위면 다시 독으로, 아니면 `petPositions[<에이전트>]` 저장. 저장된 자리가 없거나 어느 화면에도 없으면 주 화면 오른쪽 아래에서 순서대로 왼쪽으로 나란히(왼쪽 끝을 넘으면 가장자리). 독도 같은 규칙으로 처음 자리를 잡는다 |
+| HUD 창이 부팅 화면이거나 재연결 중 | 펫 창을 닫는다. 백엔드 페이지가 뜨면 다시 연다 |
+| HUD 의 WS 가 끊김 | 상태 라벨 `OFFLINE`(회색), 구체는 `idle` |
+| 움직임 줄이기 | 등장과 말풍선 전환이 즉시, 승인 펄스는 고정 테두리 |
+
+**처리 흐름**: HUD 페이지의 `app/pet-bridge.js` 가 `loadAgents()`(`/api/agents`)로 목록을 받고, `ash:state`(hud.js), `ash:palette`(brand.js), `ash:approval`(approval.js), `ash:approval-waiting`(approval-wait.js), `ash:background-tasks`(task-stars.js), `ash:activity`(agents.js), `ash:session-message`(events.js), `ash:caption` 과 `ash:link`(shell.js) 를 모아 `{agents, states, connected}` 로 만들고 바뀐 때만 `ashDesktop.petState()` 로 올린다. `main.js` 는 보낸 창이 HUD 창일 때만 받아 `PetFleet.sync`(`pet_rules.fleetPlan` 이 `petDetached` 로 독에 둘 것과 독립 창을 가르고, 독립 창을 열고 닫고, 독 폭을 칸 수에 맞춤)와 `PetFleet.push`(독에는 독에 든 에이전트만, 독립 창에는 제 에이전트만)를 한다. 독 페이지 `dock.js` 는 칸(iframe)을 에이전트 순으로 두고 상태를 `postMessage` 로 내려 주며, 펫 페이지 `pet.js` 는 `HUD.setState`, `ash:palette` 디스패치, 말풍선 DOM 갱신(`textContent` 만)을 한다. 펫의 행동(`approve`, `always`, `deny`, `say`, `goto`, `open`)은 독립 창이면 `ashDesktop.petAction()` 으로, 칸이면 부모에 `postMessage` 로 올라가 독이 에이전트 id 를 붙여 올린다. `main.js` 는 `pet_rules.validAction` 으로 거르고 독립 창이면 창을 보고, 독이면 실려 온 id 가 독에 든 것일 때만 받아 HUD 창에 전달한다(`open` 은 셸이 직접 창을 앞으로). 끌어 내기는 독 페이지의 손잡이가 `petDrag(start, move, end)` 를 보내고(`pet_rules.validDrag`), `start` 에 `petDetached` 에 더해 동기화로 독립 창을 만들고 `move` 마다 커서로 옮기며(`PetWindow.dragTo`), `end` 에 커서가 선반 위면 `petDetached` 에서 빼 되돌리고 아니면 `settle` 로 자리를 저장한다. HUD 는 승인 답을 지금 보는 에이전트의 것만 받는다. 보이기는 순수 함수 `petVisible({mode, hudFocused, hudShown, backendOnline})` 이 정하고 HUD 창의 focus, blur, show, hide, minimize, restore 때마다 다시 적용한다. 펫 창은 보여도 포커스를 가져오지 않는다(`showInactive`).
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `src/ash_industry/app/agent_registry.py`, `app/agent_profile.py`, `ui/web/router/agent_router.py` | app, ui | 정의 파일 `pet` → `AgentProfile.pet` → `/api/agents` 의 `pet` |
+| `desktop/pet_fleet.js` | desktop | `PetFleet`: 독 하나와 독립 `PetWindow` 들. 목록과 `petDetached` 에 맞춰 열고 닫기, 상태 나눠 넣기, 창으로 에이전트 찾기, 선반 위 판정, 끌기 |
+| `desktop/pet_dock.js` | desktop | `PetDock`(`PetWindow` 상속): 독 창, 칸 수에 맞춘 폭 |
+| `desktop/pet_window.js` | desktop | `PetWindow`: 투명 최상단 창 하나, 자리 복원, 커서 따라 옮기기, 끌기 뒤 자리 알림, 보이기 적용, 상태 전달 |
+| `desktop/pet_rules.js` | desktop | 순수 규칙: 보이기 판정, 순번 자리 보정, 독 크기, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정 |
+| `desktop/main.js` | desktop | 펫 묶음 동기화, IPC 중계(상태는 HUD 창만, 행동은 펫 창과 독만, 끌기는 독만), 재도킹과 자리 저장, 트레이 토글, 설정 변경 반영 |
+| `desktop/preload.js` | desktop | `petState`, `onPetAction`(HUD 쪽), `petAction`, `onPetState`(펫과 독 쪽), `petDrag`(독 쪽) |
+| `desktop/desktop_settings.js` | desktop | `pet`, `petPositions`, `petDock`, `petDetached` 검증 |
+| `src/ash_industry/ui/web/static/pet/dock.html`, `dock.css`, `dock.js` | ui | 독 페이지: 유리 선반, 칸(iframe)과 확대, 손잡이(클릭, 더블클릭, 끌기), 상태 내려 주기와 행동 올리기 |
+| `src/ash_industry/ui/web/static/pet/index.html` | ui | 리액터 마크업(HUD 와 같은 id), 말풍선, 승인 버튼, 입력창 |
+| `src/ash_industry/ui/web/static/pet/pet.css` | ui | 투명 배경, 리액터 치수(styles.css 의 리액터 규칙을 옮겨 적음), 말풍선, 승인 펄스, 번쩍임, 등장 |
+| `src/ash_industry/ui/web/static/pet/pet.js` | ui | 상태 수신과 렌더, 말풍선 우선순위와 타이머, 버튼과 입력을 행동으로. 칸 안(`embed`)이면 부모와 `postMessage` |
+| `src/ash_industry/ui/web/static/app/pet-bridge.js` | ui | 에이전트 목록과 에이전트별 상태 수집과 전송, 펫 행동 실행(다른 에이전트의 글은 전환 뒤 전송). 브리지가 없으면 아무것도 안 함 |
+| `app/session.js` | ui | `switchAgent` 를 내보낸다 |
+| `hud.js`, `app/approval.js`, `app/approval-wait.js`, `app/task-stars.js`, `app/shell.js` | ui | 각자의 상태 변화를 `ash:*` 이벤트로 알린다. `approval.js` 는 `answerApproval` 을 내보낸다 |
+| `app/settings.js` | ui | Desktop 카드에 `펫` 선택 |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `tests/unit/test_agent_registry_agent_registry.py` (`pet` 기본 켜짐, 정의 파일로 끄기) |
+| 단위 | `desktop/test/pet_rules.test.js` (`npm test`. 보이기 세 모드, 순번 자리 보정, 독 크기, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정) |
+| 단위 | `desktop/test/desktop_settings.test.js` 의 `pet`, `petPositions`, `petDock`, `petDetached` 케이스 |
+| 통합 | `tests/integ/test_agent_registry.py` (`/api/agents` 에 `pet`) |
+| 통합 | 없음. 창, 투명 렌더, 전체 화면 위 표시는 손으로 확인한다 |
+
+**제약과 미구현**: 독의 칸은 iframe 하나에 WebGL 컨텍스트 하나라 에이전트가 많으면 GPU 를 그만큼 쓴다(브라우저 한도 16). 독 칸의 워드마크는 작아 읽기 어렵고 올렸을 때 이름 라벨로 보인다. 끌어 내는 동안 독 칸은 흐려지고 독립 창이 커서를 따른다. 다른 에이전트의 펫은 승인 버튼이 없다(승인은 그 세션에 붙은 WS 만 답할 수 있어 `이동` 으로 간다). 다른 에이전트 펫에서 보낸 글은 HUD 를 그 에이전트로 전환한다. 에이전트 목록은 HUD 가 `/api/agents` 를 받아야 오므로 접근 키 전이거나 백엔드가 목록을 못 주면 펫이 없다. 투명 창의 빈 자리도 클릭을 먹는다. 창을 구체와 말풍선 크기(260 x 330)로 좁게 둔다(`# ponytail`, 통과 클릭이 필요해지면 `setIgnoreMouseEvents` 와 마우스 추적). 브라우저에서 `/pet/index.html` 을 열면 그림만 보이고 상태는 오지 않는다. 픽셀 스킨과 커스텀 스프라이트는 없다. 펫 창도 WebGL 입자 구를 따로 그리므로 창이 둘일 때 GPU 를 두 배 쓴다. nginx 는 `/pet/` 디렉토리 요청을 HUD 의 `index.html` 로 돌리므로 셸은 파일 이름까지 적어 연다.
 
 ---
 

@@ -23,6 +23,8 @@ def agent_summary(profile: AgentProfile) -> dict[str, object]:
         "quote": profile.brand.quote,
         "palette": profile.brand.palette.model_dump(),
         "main": profile.is_main,
+        # 데스크톱 앱이 이 에이전트의 펫 창을 띄울지
+        "pet": profile.pet,
     }
 
 

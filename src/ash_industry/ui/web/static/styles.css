@@ -653,8 +653,9 @@ body[data-ion="warning"] .ion-mark { color: var(--ion-warning); }
 }
 .auto-btn.on { color: #1a1205; background: var(--accent, #ffd166); border-color: var(--accent, #ffd166); }
 .settings-note { margin: 0; font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--pri-bright) 70%, transparent); }
-.auto-list { display: flex; flex-direction: column; gap: 6px; }
-.auto-row { display: flex; gap: 8px; align-items: center; font-family: var(--mono); font-size: 12px; cursor: pointer; }
+.auto-list { display: flex; flex-direction: column; }
+.auto-row { display: flex; gap: 10px; align-items: center; min-height: 30px; font-family: var(--mono); font-size: 11px; color: var(--text-dim); border-bottom: 1px solid var(--hairline); cursor: pointer; }
+.auto-row:last-child { border-bottom: 0; }
 .composer .prompt { color: var(--primary); font-size: 12px; letter-spacing: 0.18em; }
 .field-wrap {
   position: relative;
@@ -1937,10 +1938,12 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 .wf-jobs .st-err { color: var(--red); }
 .wf-jobs .st-off { color: var(--text-faint); }
 
-/* 왼쪽 열에 SYSTEM 과 (데스크톱 앱이면) DESKTOP, 오른쪽에 편집 폼, 아래 줄 전체에 적용값 */
+/* 왼쪽 열에 SYSTEM, (데스크톱 앱이면) DESKTOP, AUTO MODE 가 위에서부터 붙고, 오른쪽에 편집 폼, 아래 줄 전체에 MCP 와 적용값.
+ * 왼쪽 열의 셋째 줄만 늘어나(1fr) 폼이 길어도 왼쪽 카드 사이가 벌어지지 않는다 */
 #view-settings {
-  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
-  grid-template-areas: "system settings" "desktop settings" "mcp mcp" "effective effective";
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
+  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-areas: "system settings" "desktop settings" "auto settings" "mcp mcp" "effective effective";
   align-content: start;
   align-items: start;
 }
@@ -1948,43 +1951,91 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 #view-settings .system-card { grid-area: system; min-height: auto; }
 #settings-form { grid-area: settings; }
 #desktop-card { grid-area: desktop; }
-.settings-card { gap: 10px; min-height: auto; }
+#auto-card { grid-area: auto; }
+.settings-card { gap: 12px; min-height: auto; }
 .effective-card { grid-area: effective; }
 .mcp-card { grid-area: mcp; }
-.mcp-defaults { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 11px; color: var(--text-dim); }
-.mcp-defaults label { display: inline-flex; align-items: center; gap: 6px; }
+/* 종류별 기본값과 판정 기준 에이전트. 설정 폼의 입력과 같은 톤 */
+.mcp-defaults { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 4px 0 8px; font-size: 11px; color: var(--text-dim); border-bottom: 1px solid var(--hairline); }
+.mcp-defaults label { display: inline-flex; align-items: center; gap: 8px; }
+.mcp-defaults select, .mcp-tools select, .mcp-tools input {
+  font: inherit; font-size: 11px; padding: 3px 8px; min-width: 84px;
+  background: var(--bg-1); color: var(--text); border: 1px solid var(--hairline-strong); border-radius: 0;
+  transition: border-color .15s;
+}
+.mcp-defaults select:hover, .mcp-tools select:hover, .mcp-tools input:hover { border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+.mcp-defaults select:focus-visible, .mcp-tools select:focus-visible, .mcp-tools input:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
 .mcp-tools { overflow: auto; max-height: 360px; }
-.mcp-tools table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--mono); }
-.mcp-tools th { text-align: left; color: var(--text-faint); font-weight: 400; letter-spacing: .1em; padding: 4px 6px; border-bottom: 1px solid var(--hairline); }
-.mcp-tools td { padding: 3px 6px; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+.mcp-tools table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; font-family: var(--mono); }
+/* 머리줄은 스크롤해도 남는다. 배경이 없으면 지나가는 행이 비친다 */
+.mcp-tools th {
+  position: sticky; top: 0; z-index: 1; background: var(--bg-1);
+  text-align: left; color: var(--text-faint); font-weight: 400; letter-spacing: .1em; padding: 6px; border-bottom: 1px solid var(--hairline-strong);
+}
+.mcp-tools td { padding: 4px 6px; border-bottom: 1px solid var(--hairline); vertical-align: middle; white-space: nowrap; }
+.mcp-tools tr:hover td { background: color-mix(in srgb, var(--primary) 4%, transparent); }
 .mcp-tools td.srv { color: var(--text-faint); }
+.mcp-tools td.lock-cell { width: 34%; }
+.mcp-tools input::placeholder { color: var(--text-faint); }
 .mcp-tools td.kind-read { color: var(--text-dim); }
 .mcp-tools td.kind-write { color: var(--accent); }
 .mcp-tools .eff-deny { color: var(--red); }
 .mcp-tools .eff-ask { color: var(--accent); }
 .mcp-tools .eff-allow { color: var(--text-dim); }
-.mcp-tools select, .mcp-tools input { font: inherit; font-size: 11px; background: var(--bg-1); color: var(--text); border: 1px solid var(--hairline-strong); border-radius: 3px; padding: 2px 4px; }
 .mcp-tools input.lock { width: 100%; min-width: 120px; }
-.mcp-tools input.limit { width: 64px; }
+.mcp-tools input.limit { width: 72px; min-width: 0; }
 .mcp-audit-head { margin-top: 6px; }
-.mcp-audit li { display: grid; grid-template-columns: 70px 54px 1fr; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--hairline); }
-.mcp-audit .when { color: var(--text-faint); }
+.mcp-audit li { display: grid; grid-template-columns: 64px 96px 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+.mcp-audit .when { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.mcp-audit .ok { color: var(--text-dim); }
+.mcp-audit .allow { color: var(--pri-dim); }
 .mcp-audit .deny { color: var(--red); }
 .mcp-audit .ask { color: var(--accent); }
 .mcp-audit .err { color: var(--red); }
 .mcp-audit .call { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-fields { display: grid; gap: 14px; }
-.settings-group { border: 0; display: grid; gap: 8px; }
-.settings-group legend { font-size: 10px; letter-spacing: 0.22em; color: var(--pri-dim); text-transform: uppercase; margin-bottom: 4px; }
-.settings-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--text-dim); }
-.settings-row { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 1.2fr); align-items: center; gap: 10px; font-size: 11px; }
+/* 묶음(VOICE, PROACTIVE …)은 두 열, 860px 이하에서 한 열. 셋 이상으로 쪼개면 입력이 너무 좁다. 묶음 머리글은 가는 선 위에 얹는다 */
+.settings-fields { display: grid; gap: 0 32px; align-items: start; }
+#settings-form .settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+.settings-group {
+  min-width: 0;
+  border: 0; border-top: 1px solid var(--hairline-strong);
+  padding: 4px 0 2px; margin: 0;
+  display: grid; gap: 2px;
+}
+.settings-group legend { font-size: 10px; letter-spacing: 0.22em; color: var(--pri-dim); text-transform: uppercase; padding: 0 8px 0 0; }
+/* 단축키 묶음은 안내 글이 길어 한 줄을 다 쓴다 */
+.settings-group.wide { grid-column: 1 / -1; }
+.settings-group.wide .settings-row { grid-template-columns: minmax(150px, 220px) minmax(0, 320px); }
+.settings-hint { margin: 2px 0 6px; font-size: 10px; line-height: 1.5; color: var(--text-dim); }
+.settings-row {
+  display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 220px); align-items: center; gap: 12px;
+  min-height: 30px; padding: 2px 0; font-size: 11px;
+  border-bottom: 1px solid var(--hairline);
+}
+.settings-row:last-child { border-bottom: 0; }
 .settings-row label { color: var(--text-dim); }
 .settings-row.pending label::after { content: " · 재시작 대기"; color: var(--accent); }
 .settings-row input, .settings-row select {
   width: 100%; background: var(--bg-1); color: var(--text); border: 1px solid var(--hairline-strong);
-  font: inherit; font-size: 11px; padding: 4px 6px;
+  font: inherit; font-size: 11px; padding: 4px 8px;
+  transition: border-color .15s;
 }
-.settings-row input[type="checkbox"] { width: auto; justify-self: start; accent-color: var(--primary); }
+.settings-row input:hover, .settings-row select:hover { border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+.settings-row input[type="number"] { max-width: 120px; }
+/* 설정 카드의 체크박스(폼, DESKTOP, AUTO MODE)는 스위치로. 켜지면 에이전트 색 */
+.settings-card input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none;
+  width: 32px; height: 18px; padding: 0; margin: 0; justify-self: start;
+  border-radius: 9px; border: 1px solid var(--hairline-strong); background: var(--bg-1);
+  position: relative; cursor: pointer;
+  transition: background .2s, border-color .2s;
+}
+.settings-card input[type="checkbox"]::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--text-dim); transition: transform .2s, background .2s;
+}
+.settings-card input[type="checkbox"]:checked { background: color-mix(in srgb, var(--primary) 28%, transparent); border-color: var(--primary); }
+.settings-card input[type="checkbox"]:checked::after { transform: translateX(14px); background: var(--primary); box-shadow: 0 0 8px var(--pri-glow); }
 .settings-row input:focus-visible, .settings-row select:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
 .settings-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .settings-status { margin-right: auto; font-size: 11px; color: var(--text-dim); }
@@ -1996,9 +2047,12 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 @media (max-width: 860px) {
   #view-workflow { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "graph" "map" "jobs"; }
   .view-panel { padding: 12px 16px; }
-  .settings-row { grid-template-columns: 1fr; gap: 4px; }
+  #settings-form .settings-fields { grid-template-columns: 1fr; }
+  .settings-row, .settings-group.wide .settings-row { grid-template-columns: minmax(110px, 1fr) minmax(0, 1.2fr); gap: 8px; }
   /* minmax(0, 1fr): 긴 설정 파일 경로가 열을 화면 밖으로 밀지 않게 */
-  #view-settings { grid-template-columns: minmax(0, 1fr); grid-template-areas: "system" "settings" "desktop" "effective"; }
+  #view-settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "system" "settings" "desktop" "auto" "mcp" "effective"; }
+  .mcp-audit li { grid-template-columns: 64px 1fr; }
+  .mcp-audit li .call { grid-column: 1 / -1; }
 }
 .wf-graph .wf-arrow { fill: var(--pri-dim); }
 #settings-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }

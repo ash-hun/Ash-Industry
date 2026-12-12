@@ -12,6 +12,7 @@ import './auto-mode.js';
 import './doc-edit.js';
 import './form-register.js';
 import './desktop.js';
+import './pet-bridge.js';
 import './header.js';
 import './ion.js';
 

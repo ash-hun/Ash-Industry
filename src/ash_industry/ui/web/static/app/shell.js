@@ -53,6 +53,7 @@ export function setLinkState(online, label = online ? '연결됨' : '연결 끊�
   document.body.dataset.link = online ? 'online' : 'offline';
   $linkTick.setAttribute('aria-label', label);
   $linkTick.title = label;
+  window.dispatchEvent(new CustomEvent('ash:link', { detail: online }));
 }
 setLinkState(false);
 
@@ -79,6 +80,8 @@ export function showLive(text, holdMs = 0) {
   clearTimeout(_captionTimer);
   setCaption(text, 'live');
   if (holdMs) _captionTimer = setTimeout(showQuote, holdMs);
+  // 데스크톱 펫의 말풍선. 잠시 머무는 줄(holdMs)만. 스트리밍 중 매 조각마다 바뀌는 줄은 보내지 않는다
+  if (holdMs && text) window.dispatchEvent(new CustomEvent('ash:caption', { detail: text }));
 }
 
 // 마크다운 기호를 걷어낸 마지막 비어 있지 않은 줄. 스트리밍 중 반쯤 온 링크("[이름](")도 글자만 남긴다

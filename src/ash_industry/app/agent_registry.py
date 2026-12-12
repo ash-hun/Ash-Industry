@@ -62,6 +62,8 @@ class AgentSpec(BaseModel):
     boundaries: Boundaries = Field(default_factory=Boundaries)
     # 층별 메모리 읽기 정책. 비우면 자기 EDM, PDM 만 읽는다. 사용자 프로필은 정책과 무관하게 읽는다
     memory: MemoryPolicy = Field(default_factory=MemoryPolicy)
+    # 데스크톱 앱의 펫 창. 프로필을 만들면 바로 생기고, false 면 이 에이전트의 펫은 띄우지 않는다
+    pet: bool = True
 
 
 def load_agent_specs(team_dir: str) -> dict[str, AgentSpec]:
@@ -118,6 +120,7 @@ def profile_from_spec(agent_id: str, spec: AgentSpec, main: AgentProfile) -> Age
         tools=tuple(spec.tools),
         ask_tools=tuple(spec.boundaries.ask),
         never_tools=tuple(spec.boundaries.never),
+        pet=spec.pet,
     )
 
 
