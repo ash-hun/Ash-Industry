@@ -191,3 +191,24 @@ def test_convert_messages_joins_system_suffix_into_one_system_message() -> None:
     ctx = LLMContext(system_prompt="sys", system_suffix="[내적 사고] x", messages=[UserMessage(content="hi")])
 
     assert _convert_messages(ctx)[0] == {"role": "system", "content": "sys\n\n[내적 사고] x"}
+
+
+def test_tool_result_images_follow_the_tool_messages_as_one_user_message() -> None:
+    image = ImageContent(data="QUJD", mime_type="image/jpeg")
+    ctx = LLMContext(messages=[
+        AssistantMessage(content=[
+            ToolCall(id="c1", name="a", arguments={}), ToolCall(id="c2", name="b", arguments={}),
+        ]),
+        ToolResultMessage(tool_call_id="c1", tool_name="a", content=[TextContent(text="one"), image]),
+        ToolResultMessage(tool_call_id="c2", tool_name="b", content=[TextContent(text="two"), image]),
+        AssistantMessage(content=[TextContent(text="seen")]),
+    ])
+
+    sent = _convert_messages(ctx)
+
+    assert [m["role"] for m in sent] == ["assistant", "tool", "tool", "user", "assistant"]
+    assert sent[1]["content"] == "one" and sent[2]["content"] == "two"
+    assert sent[3]["content"][0]["type"] == "text" and [p["type"] for p in sent[3]["content"][1:]] == ["image_url"] * 2
+    # 그림 없는 도구 결과는 user 메시지를 만들지 않는다
+    plain = LLMContext(messages=[ToolResultMessage(tool_call_id="c1", tool_name="a", content=[TextContent(text="x")])])
+    assert [m["role"] for m in _convert_messages(plain)] == ["tool"]

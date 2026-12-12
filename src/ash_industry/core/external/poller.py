@@ -97,9 +97,11 @@ class ExternalEventPoller:
         if not collected:
             return 0
 
+        # 아직 전하지 못해 inbox 에 있는 이벤트는 소스가 다시 줘도 새것이 아니다
+        candidates = [e for e in collected if not self._inbox.has(e.key)]
         try:
-            # 상한 안의 것만 본 것으로 적는다. 다 적고 자르면 잘린 이벤트가 본 것으로 남아 다시 오지 않는다
-            fresh = await self._seen.filter_new(collected, limit=self._max_events)
+            # 본 것으로 적는 것은 전한 뒤 inbox.settle 이 한다. 여기서 적으면 전하기 전에 죽은 이벤트가 다시 오지 않는다
+            fresh = await self._seen.unseen(candidates, limit=self._max_events)
         except Exception as exc:
             logger.info(f"[ExternalEventPoller] dedup failed: {exc}")
             return 0
@@ -113,10 +115,7 @@ class ExternalEventPoller:
             f"{', '.join(sorted({e.source for e in fresh}))}"
         )
         if len(fresh) == self._max_events:
-            logger.info(
-                f"[ExternalEventPoller] 상한 {self._max_events}건까지 전달. "
-                f"나머지는 본 것으로 적지 않아 다음 조회 때 다시 온다"
-            )
+            logger.info(f"[ExternalEventPoller] 상한 {self._max_events}건까지 전달. 나머지는 다음 조회 때 다시 온다")
 
         self._inbox.put(fresh)
         if self._trigger is not None:

@@ -116,27 +116,45 @@ def test_derive_events_blank_raw_yields_nothing() -> None:
     assert derive_events("src", "   ") == []
 
 
+async def _take(store: SeenStore, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+    """폴러가 고르고 성찰이 전한 뒤 적는 흐름을 한 번에."""
+    fresh = await store.unseen(events, limit)
+    await store.mark(fresh)
+    return fresh
+
+
+@pytest.mark.asyncio
+async def test_unseen_does_not_mark_until_mark_is_called() -> None:
+    store = InMemorySeenStore()
+    events = [event("s", "s:1")]
+
+    assert len(await store.unseen(events)) == 1
+    assert len(await store.unseen(events)) == 1
+    await store.mark(events)
+    assert await store.unseen(events) == []
+
+
 @pytest.mark.asyncio
 async def test_in_memory_seen_blocks_repoll() -> None:
     store = InMemorySeenStore()
     events = [event("s", "s:1"), event("s", "s:2")]
 
-    first = await store.filter_new(events)
+    first = await _take(store, events)
 
     assert isinstance(store, SeenStore)
     assert len(first) == 2
-    assert await store.filter_new(events) == []
+    assert await _take(store, events) == []
 
 
 @pytest.mark.asyncio
 async def test_in_memory_seen_expires_after_ttl() -> None:
     clock = Clock()
     store = InMemorySeenStore(ttl_sec=100.0, clock=clock)
-    await store.filter_new([event("s", "s:1")])
+    await _take(store, [event("s", "s:1")])
 
     clock.t += 101
 
-    assert len(await store.filter_new([event("s", "s:1")])) == 1
+    assert len(await _take(store, [event("s", "s:1")])) == 1
 
 
 @pytest.mark.asyncio
@@ -146,7 +164,7 @@ async def test_in_memory_seen_truncates_to_max_keys() -> None:
 
     for i in range(5):
         clock.t += 1
-        await store.filter_new([event("s", f"s:{i}")])
+        await _take(store, [event("s", f"s:{i}")])
 
     assert len(store) == 3
 
@@ -154,12 +172,12 @@ async def test_in_memory_seen_truncates_to_max_keys() -> None:
 @pytest.mark.asyncio
 async def test_jsonl_seen_survives_new_instance(tmp_path) -> None:
     path = str(tmp_path / "seen.jsonl")
-    assert len(await JsonlSeenStore(path=path).filter_new([event("s", "s:1"), event("s", "s:2")])) == 2
+    assert len(await _take(JsonlSeenStore(path=path), [event("s", "s:1"), event("s", "s:2")])) == 2
 
     second = JsonlSeenStore(path=path)
 
-    assert await second.filter_new([event("s", "s:1")]) == []
-    assert len(await second.filter_new([event("s", "s:3")])) == 1
+    assert await _take(second, [event("s", "s:1")]) == []
+    assert len(await _take(second, [event("s", "s:3")])) == 1
 
 
 @pytest.mark.asyncio
@@ -167,23 +185,23 @@ async def test_jsonl_seen_marks_only_events_within_limit(tmp_path) -> None:
     path = str(tmp_path / "seen.jsonl")
     events = [event("s", "s:1"), event("s", "s:1"), event("s", "s:2"), event("s", "s:3")]
 
-    first = await JsonlSeenStore(path=path).filter_new(events, limit=2)
+    first = await _take(JsonlSeenStore(path=path), events, limit=2)
     reloaded = JsonlSeenStore(path=path)
 
     assert [e.key for e in first] == ["s:1", "s:2"]
-    assert [e.key for e in await reloaded.filter_new(events)] == ["s:3"]
+    assert [e.key for e in await _take(reloaded, events)] == ["s:3"]
 
 
 @pytest.mark.asyncio
 async def test_jsonl_seen_prunes_expired_keys_on_load(tmp_path) -> None:
     path = str(tmp_path / "seen.jsonl")
     clock = Clock()
-    await JsonlSeenStore(path=path, clock=clock).filter_new([event("s", "s:1")])
+    await _take(JsonlSeenStore(path=path, clock=clock), [event("s", "s:1")])
     clock.t += 10_000
 
     reloaded = JsonlSeenStore(path=path, ttl_sec=100.0, clock=clock)
 
-    assert len(await reloaded.filter_new([event("s", "s:1")])) == 1
+    assert len(await _take(reloaded, [event("s", "s:1")])) == 1
 
 
 @pytest.mark.asyncio
@@ -194,7 +212,7 @@ async def test_jsonl_seen_ignores_corrupt_lines(tmp_path) -> None:
 
     store = JsonlSeenStore(path=str(path), clock=clock)
 
-    assert await store.filter_new([event("s", "s:1")]) == []
+    assert await _take(store, [event("s", "s:1")]) == []
     assert len(store) == 1
 
 
@@ -202,8 +220,8 @@ async def test_seen_store_default_passes_everything_twice():
     store = SeenStore()
     events = [ExternalEvent(source="s", key="s:1")]
 
-    assert await store.filter_new(events) == events
-    assert await store.filter_new(events) == events  # 기억하지 않는다
+    assert await _take(store, events) == events
+    assert await _take(store, events) == events  # 기억하지 않는다
 
 
 def test_seen_store_implementations_inherit(tmp_path):

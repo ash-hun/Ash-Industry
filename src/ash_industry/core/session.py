@@ -77,8 +77,10 @@ from ash_industry.core.turn import Detached, RunningTask, TurnDetach
 from ash_industry.agent_layer.thought.reply import ReplyClassifier
 from ash_industry.core.skills.skills_registry import SkillRegistry
 from ash_industry.agent_layer.openloop.judge import OpenLoopJudge
+from ash_industry.core.budget.budget_ledger import BudgetLedger
 from ash_industry.agent_layer.turn_channel import TurnChannel
 from ash_industry.agent_layer.usermodel import UserModelStore
+from ash_industry.core.policy.decision_log import DecisionLog
 from ash_industry.memory.memory_service import MemoryService
 from ash_industry.agent_layer.harness import AgentHarness
 from ash_industry.core.plugins.runner import PluginRunner
@@ -210,8 +212,12 @@ class AgentSession:
         turn_detach: TurnDetach | None = None,
         new_task_id: Callable[[], str] | None = None,
         steer_router: SteerRouter | None = None,
+        budget: BudgetLedger | None = None,
+        decision_log: DecisionLog | None = None,
     ) -> None:
         self._security = security_pipeline
+        # 성찰의 말할지 판정을 남긴다. 사고 실패와 코드가 거른 것(되풀이, 바뀐 것 없음)도 한 줄이다
+        self._decision_log = decision_log
         # 오래 걸리는 턴을 선응답과 함께 뒤로 넘긴다. None 이면 턴은 늘 끝날 때까지 이 자리에서 돈다
         self._turn_detach = turn_detach
         self._new_task_id = new_task_id or (lambda: uuid.uuid4().hex[:8])
@@ -291,6 +297,8 @@ class AgentSession:
             loop_config=loop_config,
             agent_name=agent_name,
             memory_agent=memory_agent,
+            # 비용은 기억과 같은 에이전트로 센다. 기능 담당 sub-agent 와 뒤에서 도는 턴이 부모 상한을 나눠 쓴다
+            budget=budget.guard(memory_agent or agent_name or MAIN_AGENT) if budget is not None else None,
         )
 
     def subscribe(self, listener: AgentEventSink) -> Callable[[], None]:
@@ -370,7 +378,7 @@ class AgentSession:
 
         expanded = self._skill_registry.expand(validated.sanitized, self._harness._agent_name or MAIN_AGENT)
 
-        history = await self._session_repo.get_messages(self._session_id) if self._needs_history() else []
+        history = await self._harness.history() if self._needs_history() else []
         route = await self._route(expanded, history)
         frame: ThoughtFrame | None = None
         if route is None:
@@ -522,6 +530,8 @@ class AgentSession:
             await self._session_repo.append(self._session_id, ack)
         except Exception as exc:
             logger.warning(f"[Turn] ack not saved: {exc!r}")
+        finally:
+            detached.channel.recordable.set()
         # 선응답도 먼저 건넨 말처럼 이미 한 말이다. 성찰이 이 말("끝나면 알려 드릴게요")을 알릴 거리로 다시 고르지 않게
         self._recent_proactive.append(detached.ack)
         background_signal = self._harness.detach_foreground()
@@ -536,14 +546,15 @@ class AgentSession:
         await self._harness.emit_event(BackgroundTaskEvent(
             session_id=self._session_id, task_id=task_id, label=label, state="started",
         ))
-        # ponytail: 프로세스가 죽으면 뒤에서 돌던 턴은 답 없이 사라진다, 몇 분 넘는 작업이 잦아지면 저장해 재개한다
+        # ponytail: 프로세스가 죽으면 뒤에서 돌던 턴은 한 데까지만 남고 이어 돌지 않는다, 긴 작업이 잦아지면 재개한다
         task = asyncio.create_task(self._finish_background(detached, running))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
         return ack
 
     async def _finish_background(self, detached: Detached, running: RunningTask) -> None:
-        """뒤에서 돈 턴이 끝나면 그 메시지를 대화 기록에 남기고 답을 알린다. 대화 중인 턴이 끝나기를 기다렸다 남긴다.
+        """뒤에서 돈 턴이 끝나면 답을 알린다. 메시지는 루프가 도는 동안 그 턴의 turn_id 로 이미 남았고, 답이 없으면
+        멈춤이나 실패나 빈 답 문구를 같은 턴으로 남긴다. 대화 중인 턴이 끝나기를 기다렸다 남긴다.
 
         그 작업이 읽지 못하고 끝난 지시는 버리지 않고 대화의 다음 턴으로 넘긴다.
         """
@@ -563,18 +574,18 @@ class AgentSession:
             text = BACKGROUND_FAILED.format(error=error[:200])
         elif not text:
             text = BACKGROUND_EMPTY
-        # 남기는 동안 새 턴이 기록을 읽지 않게 바쁨을 잡는다. 확인과 잡기 사이에 await 가 없다
-        await self._idle.wait()
-        self._set_busy(True)
-        try:
-            for message in produced:
-                await self._session_repo.append(self._session_id, message)
-            if running.stopped or error or not produced or result is None or not result.text().strip():
-                await self._session_repo.append(self._session_id, AssistantMessage(content=[TextContent(text=text)]))
-        except Exception as exc:
-            logger.warning(f"[Turn] background {task_id} result not saved: {exc!r}")
-        finally:
-            self._set_busy(False)
+        if running.stopped or error or not produced or result is None or not result.text().strip():
+            # 남기는 동안 새 턴이 기록을 읽지 않게 바쁨을 잡는다. 확인과 잡기 사이에 await 가 없다
+            await self._idle.wait()
+            self._set_busy(True)
+            try:
+                await self._session_repo.append(
+                    self._session_id, AssistantMessage(content=[TextContent(text=text)]), detached.channel.turn_id,
+                )
+            except Exception as exc:
+                logger.warning(f"[Turn] background {task_id} result not saved: {exc!r}")
+            finally:
+                self._set_busy(False)
         await self._harness.emit_event(ProactiveMessageEvent(
             session_id=self._session_id, text=text, kind="answer", message_id=task_id,
         ))
@@ -670,10 +681,28 @@ class AgentSession:
         try:
             decision = await self._reflect_with([self._event_line(e) for e in drained])
         finally:
-            # 말하지 못한 이벤트는 다음 성찰이 다시 본다. 꺼낸 채 버리면 소스가 다시 주지 않아 영영 잃는다
+            # 말하지 못한 이벤트는 다음 성찰이 다시 본다. 전한 이벤트는 그제야 본 것으로 적혀, 그 전에 죽으면 다시 온다
             if drained and (decision is None or (not decision.speak and decision.reason in RETRY_REASONS)):
                 self._external_inbox_put_back(drained)
+            elif drained:
+                await self._external_inbox_settle(drained)
+            self._record_decision(decision, len(drained))
         return decision
+
+    def _record_decision(self, decision: ProactiveDecision | None, events: int) -> None:
+        if self._decision_log is None:
+            return
+        agent = self._harness._agent_name or MAIN_AGENT
+        try:
+            if decision is None:
+                self._decision_log.proactive(agent, self._session_id, False, "thought failed", None, None, events)
+            else:
+                self._decision_log.proactive(
+                    agent, self._session_id, decision.speak, decision.reason, decision.confidence,
+                    decision.threshold, events,
+                )
+        except Exception as exc:
+            logger.warning(f"[Thought] decision not recorded: {exc!r}")
 
     async def _reflect_with(self, external_events: list[str]) -> ProactiveDecision | None:
         """꺼낸 외부 이벤트(한 줄씩)로 한 번 성찰한다. None 은 사고 실패다."""
@@ -866,6 +895,14 @@ class AgentSession:
     def _external_inbox_put_back(self, events: list[ExternalEvent]) -> None:
         if self._external_inbox is not None:
             self._external_inbox.put_back(events)
+
+    async def _external_inbox_settle(self, events: list[ExternalEvent]) -> None:
+        if self._external_inbox is None:
+            return
+        try:
+            await self._external_inbox.settle(events)
+        except Exception as exc:
+            logger.warning(f"[Thought] external events not marked seen, they may come again: {exc!r}")
 
     def _event_line(self, event: ExternalEvent) -> str:
         """사고 프롬프트용 한 줄. external_detail_in_prompt=False(기본)면 원문 대신 제목만 실어

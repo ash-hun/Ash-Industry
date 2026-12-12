@@ -32,9 +32,10 @@ from ash_industry.agent_layer.agent_types import (
     TurnStartEvent,
 )
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
+from ash_industry.agent_layer.loop import BUDGET_REPLY, EMPTY_REPLY_NUDGE, run_agent_loop
 from ash_industry.agent_layer.loop_overflow import FALLBACK_HEADER, SUMMARY_PROMPT
-from ash_industry.agent_layer.loop import EMPTY_REPLY_NUDGE, run_agent_loop
 from ash_industry.model_layer.model_registry import get_default_registry
+from ash_industry.agent_layer.turn_budget import TurnBudget
 from tests.fixtures.faux_provider import FauxProvider
 
 
@@ -482,6 +483,62 @@ async def test_abort_after_tool_use_closes_dangling_tool_calls():
 
     results = [m for m in context.messages if isinstance(m, ToolResultMessage)]
     assert [(r.tool_call_id, r.is_error) for r in results] == [("c1", False), ("c2", True)]
+
+
+async def test_record_gets_the_tool_call_before_the_tool_runs_and_the_result_right_after():
+    recorded: list[str] = []
+    seen_when_tool_ran: list[list[str]] = []
+
+    async def record(message) -> None:
+        recorded.append(type(message).__name__)
+
+    async def executor(tool_call_id, tool_name, params):
+        seen_when_tool_ran.append(list(recorded))
+        return await _ok_executor(tool_call_id, tool_name, params)
+
+    model = register(ScriptedProvider([tool_turn(("c1", "bash", {})), text_turn("끝")]))
+    context = _context(model)
+
+    await run_agent_loop(context, AgentLoopConfig(), Recorder(), executor, record=record)
+
+    assert seen_when_tool_ran == [["AssistantMessage"]]
+    assert recorded == ["AssistantMessage", "ToolResultMessage", "AssistantMessage"]
+    assert recorded == [type(m).__name__ for m in context.messages]
+
+
+class _Budget(TurnBudget):
+    def __init__(self, limit: float) -> None:
+        self.limit = limit
+        self.charged: list[tuple[str, int, int]] = []
+
+    def exhausted(self) -> str | None:
+        return None if len(self.charged) < self.limit else "상한"
+
+    async def charge(self, model: str, usage) -> None:
+        self.charged.append((model, usage.input, usage.output))
+
+
+async def test_budget_is_charged_per_call_and_stops_the_turn_when_exhausted():
+    provider = ScriptedProvider([tool_turn(("c1", "bash", {})), text_turn("끝")])
+    budget = _Budget(limit=1)
+    context = _context(register(provider))
+
+    result = await run_agent_loop(context, AgentLoopConfig(), Recorder(), _ok_executor, budget=budget)
+
+    assert budget.charged == [("scripted-model", 0, 0)]
+    assert len(provider.calls) == 1
+    assert result is not None and result.text() == BUDGET_REPLY.format(reason="상한")
+    assert [type(m).__name__ for m in context.messages] == ["AssistantMessage", "ToolResultMessage", "AssistantMessage"]
+
+
+async def test_exhausted_budget_refuses_before_the_first_call():
+    provider = ScriptedProvider([text_turn("답")])
+    rec = Recorder()
+
+    result = await run_agent_loop(_context(register(provider)), AgentLoopConfig(), rec, budget=_Budget(limit=0))
+
+    assert provider.calls == [] and result is not None and BUDGET_REPLY.format(reason="상한") == result.text()
+    assert [e.text_delta for e in rec.of(MessageUpdateEvent)] == [result.text()]
 
 
 async def test_no_executor_closes_dangling_tool_calls_with_error_results():

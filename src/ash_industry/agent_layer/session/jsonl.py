@@ -6,6 +6,7 @@ import aiofiles
 import builtins
 import tempfile
 from pathlib import Path
+from collections.abc import Collection
 
 from ash_industry.agent_layer.session.session_protocol import (
     PROACTIVE_ENTRY,
@@ -13,6 +14,7 @@ from ash_industry.agent_layer.session.session_protocol import (
     SessionMetadata,
     SessionRepo,
     deserialize_message,
+    order_by_turn,
 )
 from ash_industry.model_layer.model_types import Message
 from ash_industry.memory.scope import MAIN_AGENT
@@ -78,9 +80,10 @@ class JsonlSessionRepo(SessionRepo):
                 continue
         return sorted(metas, key=lambda m: m.updated_at, reverse=True)
 
-    async def get_messages(self, session_id: str) -> builtins.list[Message]:
+    async def get_messages(self, session_id: str, skip_turns: Collection[str] = ()) -> builtins.list[Message]:
+        entries = [e for e in await self._read_entries(session_id, "message") if e.turn_id not in skip_turns]
         messages = []
-        for entry in await self._read_entries(session_id, "message"):
+        for entry in order_by_turn(entries):
             msg = deserialize_message(entry.content)
             if msg:
                 messages.append(msg)
@@ -125,7 +128,7 @@ class JsonlSessionRepo(SessionRepo):
                     entries.append(entry)
         return entries
 
-    async def append(self, session_id: str, message: Message) -> str:
+    async def append(self, session_id: str, message: Message, turn_id: str | None = None) -> str:
         entry_id = self._new_id()
         entry = SessionEntry(
             id=entry_id,
@@ -133,6 +136,7 @@ class JsonlSessionRepo(SessionRepo):
             timestamp=self._now_ms(),
             type="message",
             content=self._message_content(message),
+            turn_id=turn_id,
         )
         async with aiofiles.open(self._session_path(session_id), "a") as f:
             await f.write(entry.model_dump_json() + "\n")

@@ -197,6 +197,24 @@ async def test_pg_same_ms_appends_keep_insert_order(repo, monkeypatch):
     assert [m.content for m in await repo.get_messages("sess-same-ms")] == [f"msg-{i}" for i in range(20)]
 
 
+async def test_pg_turn_entries_are_regrouped_and_copied_to_branches(repo):
+    await repo.create(session_id="sess-turns")
+    await repo.append("sess-turns", UserMessage(content="영상 만들어"))
+    await repo.append("sess-turns", _assistant("호출"), "t1")
+    await repo.append("sess-turns", _assistant("선응답"))
+    await repo.append("sess-turns", UserMessage(content="날씨?"))
+    await repo.append("sess-turns", _assistant("맑음"), "t2")
+    await repo.append("sess-turns", _assistant("결과"), "t1")
+    branch = await repo.create_branch("sess-turns")
+
+    def texts(msgs):
+        return [m.content if isinstance(m, UserMessage) else m.text() for m in msgs]
+
+    assert texts(await repo.get_messages("sess-turns")) == ["영상 만들어", "선응답", "날씨?", "맑음", "호출", "결과"]
+    assert texts(await repo.get_messages("sess-turns", skip_turns={"t1"})) == ["영상 만들어", "선응답", "날씨?", "맑음"]
+    assert texts(await repo.get_messages(branch.session_id)) == texts(await repo.get_messages("sess-turns"))
+
+
 async def test_pg_delete_cascades_and_missing_is_noop(repo):
     await repo.create(session_id="sess-del")
     await repo.append("sess-del", UserMessage(content="to be deleted"))

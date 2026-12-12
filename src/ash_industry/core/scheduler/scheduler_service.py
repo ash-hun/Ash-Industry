@@ -18,7 +18,10 @@ from ash_industry.common.logger import get_logger
 if TYPE_CHECKING:
     from ash_industry.agent_layer.session.session_protocol import SessionRepo
     from ash_industry.core.skills.skills_registry import SkillRegistry
+    from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.tools.tools_registry import ToolRegistry
+    from ash_industry.core.workflow.workflow_types import JobRecord
+    from ash_industry.core.policy.decision_log import DecisionLog
     from ash_industry.model_layer.model_types import ModelConfig
     from ash_industry.core.plugins.runner import PluginRunner
     from ash_industry.core.workflow.job_board import JobBoard
@@ -35,6 +38,8 @@ Converse = Callable[[str, str], Awaitable[bool]]
 GOAL_TURN_EXCLUDED = (GOAL_TOOL, SCHEDULE_TOOL)
 # 루프 주기. 한 번 실행(run_at) 알림이 이만큼까지 늦을 수 있다.
 TICK_SEC = 10
+# 작업 기록(JobBoard)의 job_id 머리. 기동 때 마지막으로 돌린 cron 슬롯을 여기서 되찾는다
+SCHEDULE_JOB_PREFIX = "schedule:"
 # 지금 실행(_run) 이 전달 뒤에 부를 도구 settle 목록. 실행 밖에서 부른 도구는 None 이라 바로 기록한다
 _settles: ContextVar[list[Callable[[bool], None]] | None] = ContextVar("ash_scheduler_settles", default=None)
 
@@ -56,6 +61,24 @@ class TaskAgent:
 AgentResolver = Callable[[str], "TaskAgent | None"]
 
 logger = get_logger(__name__)
+
+
+def finished_run(record: "JobRecord") -> bool:
+    """기록된 마지막 실행이 끝까지 갔는가. 돌다 죽은 실행(끝 시각이 시작보다 앞)은 아니다. 순수 함수."""
+    return (
+        record.last_started_ms is not None
+        and record.last_ended_ms is not None
+        and record.last_ended_ms >= record.last_started_ms
+    )
+
+
+def slot_at(schedule: str, started: datetime, croniter: Any) -> datetime | None:
+    """started 에 돌린 실행이 맡았던 cron 슬롯(started 이전의 마지막 슬롯). cron 을 못 읽으면 None. 순수 함수."""
+    try:
+        slot: datetime = croniter(schedule, started).get_prev(datetime)
+    except Exception:
+        return None
+    return slot
 
 
 def job_outcome(text: str | None, delivered: bool) -> tuple[bool, str]:
@@ -90,14 +113,18 @@ class SchedulerService:
         skill_registry: "SkillRegistry | None" = None,
         dangerous_patterns: list[str] | None = None,
         mcp_gate: "McpGate | None" = None,
+        budget: "BudgetLedger | None" = None,
+        decision_log: "DecisionLog | None" = None,
     ) -> None:
+        self._budget = budget
         self._tasks = tasks
         from ash_industry.core.policy.sandbox import DefaultSandbox
 
         # 사람 없이 도는 작업도 위험 명령은 막는다. 물을 사람이 없어 승인 대상은 비운다. None 이면 기본 목록
         # MCP 정책 문은 스케줄 작업에도 선다. 물을 사람이 없어 ask 도구는 실행하지 않고, deny, 인자 고정, 상한은 막는다
         self._sandbox = DefaultSandbox(
-            dangerous_patterns=dangerous_patterns, require_approval_for=[], mcp_gate=mcp_gate, agent_id="main"
+            dangerous_patterns=dangerous_patterns, require_approval_for=[], mcp_gate=mcp_gate, agent_id="main",
+            decision_log=decision_log,
         )
         # 설정되면 새 작업·토글을 이 디렉토리의 YAML 로 저장해 재시작 후에도 남긴다.
         self._schedules_dir = schedules_dir
@@ -248,6 +275,8 @@ class SchedulerService:
                 "Run: uv sync --extra scheduler"
             )
 
+        if croniter is not None:
+            self._restore_last_runs(croniter)
         while self._running:
             try:
                 self._tick(datetime.now(), croniter)
@@ -255,6 +284,21 @@ class SchedulerService:
                 # 작업 하나의 잘못으로 다른 작업(새 공고 감시 등)까지 멈추지 않게 한다
                 logger.warning(f"[Scheduler] tick failed: {exc!r}")
             await asyncio.sleep(TICK_SEC)
+
+    def _restore_last_runs(self, croniter: Any) -> None:
+        """작업 기록에서 cron 작업마다 마지막으로 끝까지 돌린 슬롯을 되찾는다. 재시작 뒤 같은 슬롯을 다시 돌리지 않고,
+        지나간 슬롯은 켠 지 60초 규칙 대신 마지막 슬롯 기준으로 하나 따라잡는다. 두 번 불러도 같다."""
+        if self._jobs is None:
+            return
+        for record in self._jobs.records():
+            if not record.job_id.startswith(SCHEDULE_JOB_PREFIX) or not finished_run(record):
+                continue
+            task = self.get_task(record.job_id[len(SCHEDULE_JOB_PREFIX):])
+            if task is None or not task.schedule or record.last_started_ms is None:
+                continue
+            slot = slot_at(task.schedule, datetime.fromtimestamp(record.last_started_ms / 1000), croniter)
+            if slot is not None:
+                self._last_run[task.name] = slot
 
     def _tick(self, now_dt: datetime, croniter: Any) -> list[asyncio.Task[None]]:
         """한 번 훑어 때가 된 작업을 띄운다. 띄운 백그라운드 task 목록을 돌려준다."""
@@ -491,10 +535,18 @@ class SchedulerService:
             session_repo=self._session_repo,
             system_prompt=system_prompt,
             agent_name=agent_name,
+            budget=self._budget,
         )
 
         try:
             result = await session.prompt(task.prompt)
+            if result is not None and result.error_message is not None:
+                # 스트림이 끊기거나 프로바이더가 거절했다. 같은 세션에서 한 번 더 부르면 모델이 한 데까지를 보고 잇는다
+                logger.info(f"[Scheduler] Task '{task.name}' provider error, retrying once: {result.error_message}")
+                result = await session.prompt(task.prompt)
+            if result is not None and result.error_message is not None:
+                logger.info(f"[Scheduler] Task '{task.name}' failed: {result.error_message}")
+                return None
             tokens_in, tokens_out = await self._turn_tokens(session_id)
             # 작업 한 번의 비용을 실제 기록으로 보려고 남긴다(모델 호출 전부의 합)
             logger.info(

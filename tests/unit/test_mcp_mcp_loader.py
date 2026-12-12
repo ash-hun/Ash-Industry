@@ -7,12 +7,15 @@ import contextlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from ash_industry.core.tools.mcp_loader import MCPToolLoader, MCPToolWrapper, call_mcp_tool
+from ash_industry.core.tools.mcp_loader import (
+    MCPToolLoader, MCPToolWrapper, McpToolResult, call_mcp_tool, call_mcp_tool_result,
+)
 from ash_industry.core.tools.tools_registry import ToolRegistry
+from ash_industry.model_layer.model_types import ImageContent
 from ash_industry.ash_config import MCPServerConfig
 
 LIST_TOOLS = "ash_industry.core.tools.mcp_loader._list_mcp_tools"
-CALL_TOOL = "ash_industry.core.tools.mcp_loader.call_mcp_tool"
+CALL_TOOL = "ash_industry.core.tools.mcp_loader.call_mcp_tool_result"
 
 
 def _wrapper(timeout: float = 30.0) -> MCPToolWrapper:
@@ -28,7 +31,7 @@ def _wrapper(timeout: float = 30.0) -> MCPToolWrapper:
 async def test_wrapper_returns_mcp_result_as_tool_result():
     wrapper = _wrapper()
 
-    with patch(CALL_TOOL, new_callable=AsyncMock, return_value="Tool executed successfully"):
+    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=McpToolResult("Tool executed successfully")):
         result = await wrapper.execute("call_01", {"arg": "value"})
 
     assert (wrapper.name, wrapper.description, wrapper.execution_mode) == ("my-tool", "A test MCP tool", "parallel")
@@ -38,7 +41,7 @@ async def test_wrapper_returns_mcp_result_as_tool_result():
 
 async def test_wrapper_attaches_media_artifacts_only_for_the_media_server():
     text = '{"result": {"output": "out/manim/x/Hello.mp4"}}'
-    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=text):
+    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=McpToolResult(text)):
         other = await _wrapper().execute("c1", {})
         media = MCPToolWrapper(
             server_config=MCPServerConfig(name="media", transport="streamable-http", url="http://w/mcp"),
@@ -52,7 +55,7 @@ async def test_wrapper_attaches_media_artifacts_only_for_the_media_server():
 
 async def test_wrapper_attaches_document_render_for_the_docs_server():
     text = '{"path": "a.docx", "format": "png", "files": [".render/a/a-1.png", ".render/a/a-2.png"]}'
-    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=text):
+    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=McpToolResult(text)):
         docs = MCPToolWrapper(
             server_config=MCPServerConfig(name="docs", transport="streamable-http", url="http://m/mcp"),
             tool_name="render_document", description="", input_schema={},
@@ -273,3 +276,31 @@ async def test_load_servers_indexes_tools_in_the_gate_with_annotations(monkeypat
 
     assert gate.info("get_events").kind == "read" and gate.info("manage_event").kind == "write"
     assert gate.info("get_events").server == "google" and gate.effective_mode("manage_event") == "ask"
+
+
+async def test_wrapper_passes_tool_images_to_the_model_beside_the_text():
+    image = ImageContent(data="QUJD", mime_type="image/jpeg")
+    with patch(CALL_TOOL, new_callable=AsyncMock, return_value=McpToolResult('{"frames": 1}', [image])):
+        result = await _wrapper().execute("c1", {})
+
+    assert [c.type for c in result.content] == ["text", "image"]
+    assert result.content[0].text == '{"frames": 1}' and result.content[1].data == "QUJD"
+
+
+@pytest.mark.parametrize(
+    ("blocks", "text", "images"),
+    [
+        ([SimpleNamespace(text="Hello"), SimpleNamespace(type="image", data="QUJD", mime_type="image/png")],
+         "Hello", 1),
+        ([SimpleNamespace(type="audio", data="x", mime_type="audio/wav", model_dump=lambda: {"type": "audio"})],
+         '{"type": "audio"}', 0),
+    ],
+)
+async def test_call_mcp_tool_result_separates_images_from_text(http_mcp, blocks, text, images):
+    http_mcp(blocks)
+    server = MCPServerConfig(name="s", transport="http", url="http://x/sse")
+
+    result = await call_mcp_tool_result(server, "t", {})
+
+    assert result.text == text and len(result.images) == images
+    assert await call_mcp_tool(server, "t", {}) == text

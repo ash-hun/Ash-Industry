@@ -5,6 +5,7 @@ import pytest
 from ash_industry.core.policy.approval_rules import ApprovalRule, ApprovalRules, LayeredApprovalRules
 from ash_industry.core.policy.sandbox import DefaultSandbox, PermissiveSandbox
 from ash_industry.core.policy.pipeline import PolicyResult, SandboxBlocked
+from ash_industry.core.policy.decision_log import DecisionLog
 from ash_industry.core.policy.mcp_gate import McpGate
 
 ALL = PolicyResult(allowed_tools=frozenset({"*"}), allowed_skills=frozenset({"*"}))
@@ -42,6 +43,25 @@ async def test_decide_blocks_dangerous_command_before_always_rule(tmp_path):
     assert await sandbox.decide("bash", {"command": "curl https://example.com -o a.txt"}) == "allow"
     assert await sandbox.decide("write_file", {"path": "a.md", "content": "sudo rm -rf /"}) == "allow"
     assert cb.calls == []
+
+
+async def test_every_decision_is_recorded_with_its_source(tmp_path):
+    log = DecisionLog(path=str(tmp_path / "d.jsonl"))
+    rules = ApprovalRules(str(tmp_path / "a.yaml"))
+    sandbox = DefaultSandbox(
+        require_approval_for=["bash"], approval_callback=_Recorder(False), approval_rules=rules, decision_log=log,
+        agent_id="kiri",
+    )
+
+    await sandbox.decide("bash", {"command": "sudo rm -rf /"})
+    await sandbox.decide("read_file", {"path": "a"})
+    await sandbox.decide("bash", {"command": "ls"})
+
+    assert [(e["agent"], e["tool"], e["decision"], e["source"]) for e in log.recent()[::-1]] == [
+        ("kiri", "bash", "blocked", "dangerous"),
+        ("kiri", "read_file", "allow", "no_approval_needed"),
+        ("kiri", "bash", "deny", "denied"),
+    ]
 
 
 @pytest.mark.parametrize(("patterns", "approval", "decision"), [([], [], "allow"), (None, [], "blocked")])

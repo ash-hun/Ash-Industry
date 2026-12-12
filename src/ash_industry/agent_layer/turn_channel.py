@@ -21,10 +21,7 @@ PROGRESS_TEXT_CHARS = 300
 
 
 class TurnChannel:
-    """턴 하나의 이벤트 길. 떼어 내기 전에는 대화 화면으로 보내고, 뗀 뒤의 이벤트는 화면에 보내지 않는다.
-
-    떼어 낸 턴의 메시지는 대화 기록에 바로 남기지 않고 produced 에 들고 있다가, 세션이 답과 함께 남긴다.
-    """
+    """턴 하나의 이벤트 길. 떼어 내기 전에는 대화 화면으로 보내고, 뗀 뒤의 이벤트는 화면에 보내지 않는다."""
 
     def __init__(self, foreground: AgentEventSink) -> None:
         self._foreground = foreground
@@ -34,7 +31,13 @@ class TurnChannel:
         # 지금까지 화면에 흘린 답 글과 부른 도구. 선응답이 "무엇을 하는 중인지" 를 말할 근거다
         self.streamed_text = ""
         self.tools: list[str] = []
+        # 루프가 이 턴에서 만든 메시지. 기록에는 만드는 대로 남았고, 세션은 끝난 뒤 답이 있었는지 볼 때 쓴다
         self.produced: list[Message] | None = None
+        # 이 턴의 메시지가 기록에 남을 때 붙는 턴 id. 세션이 뒤 턴의 마무리 말을 같은 턴으로 남기는 데 쓴다
+        self.turn_id: str | None = None
+        # 떼어 낸 순간부터 선응답이 기록될 때까지 이 턴의 기록을 멈춘다. 선응답이 늘 이 턴의 메시지 앞에 오게
+        self.recordable = asyncio.Event()
+        self.recordable.set()
         # 이 턴의 사용자 말이 기록에 남았다. 선응답은 그 뒤에 남아야 기록이 사용자 말, 답 순서가 된다
         self.user_saved = asyncio.Event()
         # 지금 도는 도구 수. 사용자가 지금 보내기를 누르면 도구 실행 중인 턴은 떼어 내고, 글만 쓰는 턴은 멈춘다
@@ -76,6 +79,7 @@ class TurnChannel:
         if self.detached or self._ended:
             return False
         self.detached = True
+        self.recordable.clear()
         return True
 
     def request_detach(self) -> None:

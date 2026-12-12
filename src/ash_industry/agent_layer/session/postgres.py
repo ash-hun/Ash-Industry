@@ -4,6 +4,7 @@ import json
 import asyncio
 import builtins
 from typing import Any
+from collections.abc import Collection
 
 from ash_industry.agent_layer.session.session_protocol import (
     PROACTIVE_ENTRY,
@@ -11,6 +12,7 @@ from ash_industry.agent_layer.session.session_protocol import (
     SessionMetadata,
     SessionRepo,
     deserialize_message,
+    order_by_turn,
 )
 from ash_industry.model_layer.model_types import Message
 from ash_industry.memory.scope import MAIN_AGENT
@@ -84,6 +86,10 @@ class PostgresSessionRepo(SessionRepo):
             await conn.execute("""
                 ALTER TABLE ash_entries ADD COLUMN IF NOT EXISTS seq BIGSERIAL
             """)
+            # 루프가 만든 메시지가 속한 턴. 뒤로 넘긴 턴의 항목이 다음 턴과 섞여 저장돼도 읽을 때 되모은다
+            await conn.execute("""
+                ALTER TABLE ash_entries ADD COLUMN IF NOT EXISTS turn_id TEXT
+            """)
             await conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_ash_entries_session_id
                 ON ash_entries(session_id, timestamp)
@@ -152,8 +158,8 @@ class PostgresSessionRepo(SessionRepo):
             # 부모 메시지를 브랜치에 복사
             await conn.execute(
                 """
-                INSERT INTO ash_entries (id, session_id, parent_id, timestamp, type, content)
-                SELECT gen_random_uuid()::text, $1, parent_id, timestamp, type, content
+                INSERT INTO ash_entries (id, session_id, parent_id, timestamp, type, content, turn_id)
+                SELECT gen_random_uuid()::text, $1, parent_id, timestamp, type, content, turn_id
                 FROM ash_entries
                 WHERE session_id = $2 AND type = 'message'
                 ORDER BY timestamp, seq
@@ -170,28 +176,31 @@ class PostgresSessionRepo(SessionRepo):
             agent_id=parent_agent,
         )
 
-    async def get_messages(self, session_id: str) -> builtins.list[Message]:
+    async def get_messages(self, session_id: str, skip_turns: Collection[str] = ()) -> builtins.list[Message]:
         pool = await self._get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT content FROM ash_entries
+                SELECT id, timestamp, content, turn_id FROM ash_entries
                 WHERE session_id = $1 AND type = 'message'
                 ORDER BY timestamp, seq
                 """,
                 session_id,
             )
+        entries = [
+            SessionEntry(
+                id=row["id"], timestamp=row["timestamp"], type="message", content=_content(row), turn_id=row["turn_id"],
+            )
+            for row in rows if row["turn_id"] not in skip_turns
+        ]
         messages: builtins.list[Message] = []
-        for row in rows:
-            raw = row["content"]
-            # asyncpg는 JSONB를 버전/설정에 따라 str 또는 dict로 반환
-            content: dict[str, Any] = json.loads(raw) if isinstance(raw, str) else raw
-            msg = deserialize_message(content)
+        for entry in order_by_turn(entries):
+            msg = deserialize_message(entry.content)
             if msg:
                 messages.append(msg)
         return messages
 
-    async def append(self, session_id: str, message: Message) -> str:
+    async def append(self, session_id: str, message: Message, turn_id: str | None = None) -> str:
         pool = await self._get_pool()
         entry_id = self._new_id()
         now = self._now_ms()
@@ -199,10 +208,10 @@ class PostgresSessionRepo(SessionRepo):
         async with pool.acquire() as conn:
             await conn.execute(
                 """
-                INSERT INTO ash_entries (id, session_id, parent_id, timestamp, type, content)
-                VALUES ($1, $2, $3, $4, 'message', $5::jsonb)
+                INSERT INTO ash_entries (id, session_id, parent_id, timestamp, type, content, turn_id)
+                VALUES ($1, $2, NULL, $3, 'message', $4::jsonb, $5)
                 """,
-                entry_id, session_id, None, now, json.dumps(content),
+                entry_id, session_id, now, json.dumps(content), turn_id,
             )
             await conn.execute(
                 """
@@ -242,12 +251,7 @@ class PostgresSessionRepo(SessionRepo):
                 session_id, entry_type,
             )
         return [
-            SessionEntry(
-                id=row["id"],
-                timestamp=row["timestamp"],
-                type=row["type"],
-                content=json.loads(row["content"]) if isinstance(row["content"], str) else row["content"],
-            )
+            SessionEntry(id=row["id"], timestamp=row["timestamp"], type=row["type"], content=_content(row))
             for row in rows
         ]
 
@@ -263,3 +267,10 @@ class PostgresSessionRepo(SessionRepo):
             await self._pool.close()
             self._pool = None
             self._loop = None
+
+
+def _content(row: Any) -> dict[str, Any]:
+    """asyncpg 는 JSONB 를 버전과 설정에 따라 str 또는 dict 로 돌려준다."""
+    raw = row["content"]
+    content: dict[str, Any] = json.loads(raw) if isinstance(raw, str) else raw
+    return content

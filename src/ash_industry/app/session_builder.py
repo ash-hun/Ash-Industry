@@ -78,6 +78,8 @@ class SessionBuilder:
             openloop_store=svc.openloop_store,
             openloop_expiry=self.openloop_expiry(),
             activity_clock=svc.activity_clock,
+            budget=svc.budget,
+            decision_log=svc.decision_log,
             feedback_learner=self._profile.feedback_learner,
             reply_classifier=self._profile.reply_classifier(),
             ask_tools=frozenset(self._profile.ask_tools),

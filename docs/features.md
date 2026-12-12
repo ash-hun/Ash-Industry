@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| Last Updated | 2026-11-21 |
+| Last Updated | 2026-12-12 |
 
 > `Last Updated` 는 문서 내용이 실제로 바뀐 날만 적는다. 시각은 적지 않는다.
 
@@ -28,6 +28,7 @@
 | `agent_loop` | 한 턴의 LLM 호출과 도구 실행 반복 | ws `user_message` | 구현됨 |
 | `agent_registry` | 정의 파일로 최상위 에이전트를 더하고 화면 브랜드를 바꾼다 | `GET /api/agents`, `GET /brand.js`, `ash-industry --agent <id>` | 구현됨 |
 | `approval` | 위험한 도구 실행 전 사용자 승인과 "항상 허용" 규칙, 에이전트별 auto mode | ws `approval_request` / `approval_response`, 입력 독 AUTO, `/api/auto-approve` | 구현됨 |
+| `budget` | 에이전트별 하루 추정 비용 상한. 닿으면 모델을 부르지 않고 턴을 닫는다 | `ASH_BUDGET__DAILY_USD`, `~/.ash/budget_spent.jsonl` | 구현됨 |
 | `cli` | `ash-industry` 명령으로 Web HUD 백엔드를 띄우고 시작 세션을 고른다 | `ash-industry [--session <id>] [--agent <id>] [--host] [--port]`, `ash-industry --list-sessions` | 구현됨 |
 | `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림을 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
 | `docparse` | 행정문서(DOCX, XLSX, HWPX, PPTX, HWP 읽기, PDF 는 폼 필드만 쓰기)를 id 가 붙은 구조로 읽고, 서식을 유지한 채 지정한 곳만 고치거나 양식 템플릿을 채우고, 렌더하는 독립 파서 패키지 | `packages/docparse`(`docparse.inspect`, `apply`, `fill`, `render`) | 구현 중 |
@@ -119,6 +120,8 @@
 
 **처리 흐름**: `ws_router` 에서 `AgentSession.prompt` 로, 보안 파이프라인, 스킬 확장, router 판정, 사고와 AGENDA 판단 띄우기, `AgentHarness.run`, `run_agent_loop`, `model_layer.stream`, 도구 실행기 순. 프로바이더나 저장소가 예외를 던져도 `AgentHarness.run` 이 `finally` 에서 실행 표시(`is_running`)를 풀어, 다음 턴이 실행 중으로 막히지 않는다.
 
+**기록 시점**: 루프가 만든 메시지는 만드는 대로 세션 기록에 남는다. 도구 호출(assistant tool_use)은 도구를 돌리기 전에, 도구 결과는 돌아온 직후에, 넘침 정리문과 턴 안에서 건넨 말도 그 자리에서 남는다(`run_agent_loop` 의 `record`). 한 턴의 메시지는 같은 `turn_id` 로 남고 읽을 때 턴 단위로 되모인다(session 기능). 도구 실행 중에 백엔드가 죽으면 호출까지만 남으므로, 다음 턴의 `AgentHarness.history` 가 결과 없는 호출마다 "결과가 기록되기 전에 중단됐고 일부 실행됐을 수 있다" 는 오류 결과를 모델에만 붙인다. 도구를 다시 돌리지 않고 모델이 상태를 보고 판단한다. 아직 뒤에서 도는 턴(turn_detach)의 메시지는 그 턴이 끝날 때까지 다음 턴의 맥락에 넣지 않는다.
+
 **프롬프트 배치**: 루프는 세션 동안 고정인 지시문(`system_prompt`)과 턴마다 바뀌는 덧붙임(`system_suffix`: 속생각 블록, 목표 규칙, 승인 규칙, Focus 덧붙임)을 `LLMContext` 의 다른 필드로 넘긴다. Anthropic 은 고정 지시문 블록에만 `cache_control` 을 두고 덧붙임을 그 뒤 캐시 없는 블록으로 보내, 속생각이 바뀌는 턴에도 도구 정의와 지시문 캐시가 살아 있다(전에는 한 문자열로 합쳐 턴마다 깨졌다). 시스템 메시지를 하나만 받는 OpenAI, Ollama, vLLM, Gemini 는 `full_system_prompt()` 로 고정 지시문 뒤에 덧붙임을 이어 보낸다(접두 캐시가 고정 부분까지 맞는다). 메모리 블록(`[핵심 사실]`, `[장기 기억]`)은 최근 턴 창 앞의 user 메시지라 턴마다 바뀌지만, 창(`stm_turns`)이 턴마다 미끄러져 메시지 접두는 어차피 바뀐다. 한 턴 안의 도구 호출 반복에서는 블록이 같아 캐시가 맞는다(운영 로그 gpt-4o-mini 14회 중 12회 적중, 미적중 둘은 세션 첫 호출).
 
 **호출 측정**: 루프는 LLM 호출마다 `[Loop] llm call` 로그 한 줄을 남긴다. 필드는 모델, 첫 출력(글자, 생각, 도구 호출 조각)까지 걸린 초 `first_output_sec`, 전체 초 `total_sec`, `input_tokens`, `cache_read`, 부분별 글자 수 `prompt_chars` 다. `prompt_chars` 는 프롬프트에 놓이는 순서대로 `system`, `inner_thought`, `tools`, 메모리가 붙인 블록(`[핵심 사실]`, `[장기 기억]` 같은 첫 줄 머리말), role(`user`, `assistant`, `tool_result`)이다. OpenAI 는 `prompt_tokens` 에서 캐시 적중분(`prompt_tokens_details.cached_tokens`)을 빼 `input` 에, 적중분을 `cache_read` 에 둔다(Anthropic 과 같은 뜻).
@@ -129,10 +132,10 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/agent_layer/loop.py` | agent_layer | LLM 호출과 툴 실행을 반복하는 루프 본체 |
+| `src/ash_industry/agent_layer/loop.py` | agent_layer | LLM 호출과 툴 실행을 반복하는 루프 본체. 만든 메시지를 `record` 로 바로 남기고, 결과 없는 도구 호출을 닫는 순수 함수(`close_open_tool_calls`) |
 | `src/ash_industry/agent_layer/loop_overflow.py` | agent_layer | 넘침 판단, 이어갈 예산, 정리 지시와 기본 정리문(순수 함수) |
-| `src/ash_industry/agent_layer/prompt_measure.py` | agent_layer | LLM 호출 입력을 시스템, 사고, 도구, 메모리 블록, role 별 글자 수로 나눔(순수 함수) |
-| `src/ash_industry/agent_layer/harness.py` | agent_layer | 세션 이력, 작업 기억 변환, 이벤트 구독을 묶어 한 턴을 돌리는 래퍼 |
+| `src/ash_industry/agent_layer/prompt_measure.py` | agent_layer | LLM 호출 입력을 시스템, 사고, 도구, 메모리 블록, role 별 글자 수로 나누고, 턴 일화에 남길 모델과 프롬프트 판(`turn_manifest`)을 만듦(순수 함수) |
+| `src/ash_industry/agent_layer/harness.py` | agent_layer | 세션 이력, 작업 기억 변환, 이벤트 구독을 묶어 한 턴을 돌리는 래퍼. 턴마다 `turn_id` 를 만들어 기록하고, 모델이 볼 이력(`history`)에서 뒤에서 도는 턴을 빼고 중단된 호출을 표시한다 |
 
 **테스트**
 
@@ -152,13 +155,13 @@
 | 단위 | `tests/unit/test_agent_loop_session.py` |
 | 단위 | `tests/unit/test_agent_loop_stream.py` |
 | 단위 | `tests/unit/test_agent_loop_vllm.py` |
-| 통합 | `tests/integ/test_agent_loop.py`(넘친 턴이 이어가서 답하고 턴 일화에 `overflow` 를 남김). ws 턴 루프는 `tests/integ/test_web_hud.py` 시나리오가 함께 돈다 |
+| 통합 | `tests/integ/test_agent_loop.py`(넘친 턴이 이어가서 답하고 턴 일화에 `overflow` 를 남김. 도구 실행 중 끊긴 턴을 새 하네스로 재개하면 모델이 중단을 듣고 도구 부작용은 한 번만 난다). ws 턴 루프는 `tests/integ/test_web_hud.py` 시나리오가 함께 돈다 |
 | 실험 | `scripts/experiments/loop_overflow.py`(KramaBench archeology, legal 과제로 이어가기 전후 비교) |
 | 실험 | `scripts/experiments/tau2_bench.py`, `tau2_score.py`, `tau2_tools.py`(τ²-bench 꼭짓점). 단위 테스트 `tests/unit/test_scorecard_tau2.py` |
 
 **τ²-bench 꼭짓점**: sierra-research/tau2-bench v2.0.0(MIT) 의 airline, retail 데이터(DB, 과제, 정책)를 `~/.ash/benchmarks/tau2/src/tau2-bench-main/` 에 받는다(공식 저장소 tarball 에서 `data/tau2/domains/{airline,retail}` 과 `src/tau2` 만 풀었다). 표본은 공식 test split(airline 20, retail 40)에서 도메인마다 id 순 정렬 뒤 `random.Random(seed).sample` 로 20 개를 고르고 도메인을 번갈아 늘어놓는다(`--limit` 은 앞에서 자른다). 도메인 도구 30 개는 공식 코드를 평가 전용으로 옮긴 것이고(`tau2_tools.py`, 운영 도구 목록에는 없다), 큰 DB 를 과제마다 복사하지 않으려고 공유 DB 위에 바뀐 레코드만 복사하는 덮어쓰기 층에서 돈다. 에이전트는 운영 루프(`run_agent_loop`, `AgentLoopConfig()` 기본값, 넘침 이어가기 켬)에 공식 에이전트 지시문과 정책을 시스템 프롬프트로 주고, 사용자 시뮬레이터는 `judge_model`(기본 gpt-4o, temperature 0)이 공식 텍스트 지시문으로 말한다. 대화는 공식 첫 인사로 시작해 사용자가 `###STOP###`, `###TRANSFER###`, `###OUT-OF-SCOPE###` 를 말하면 끝나고, 공식 상한(200 단계, 도구 오류 10 회)에 닿으면 0 점이다. 보상은 공식처럼 끝난 DB 와 정답 행동을 적용한 DB 의 일치에 필요한 값의 전달을 곱한다. 공식과 다른 점은 셋이다. 전달 여부를 공식 기본(의미 판정 LLM) 대신 공식이 함께 두는 substring 방식으로 본다. retail 의 NL_ASSERTION(LLM 판정)은 짝을 이룬 `communicate_info` 값의 substring 으로 대신 본다. 시뮬레이터에 v2 언어 팩의 persona 문구를 넣지 않는다. score = pass^1 × 100, `detail` 에 도메인별 pass^1 과 문항당 LLM 호출 수, 입력, 출력 토큰(메인 모델과 시뮬레이터 따로)을 둔다.
 
-**제약과 미구현**: 스케줄 작업(gpt-4o)의 첫 호출은 매시 캐시가 식은 뒤라 늘 미적중이고(둘째 호출만 적중), 이는 프롬프트 배치로 줄지 않는다. `/cost` 는 `cache_read` 를 비용에 넣지 않는다.
+**제약과 미구현**: 스케줄 작업(gpt-4o)의 첫 호출은 매시 캐시가 식은 뒤라 늘 미적중이고(둘째 호출만 적중), 이는 프롬프트 배치로 줄지 않는다. `/cost` 는 `cache_read` 를 비용에 넣지 않는다. 중단 표시는 기록에 남기지 않아 내보내기와 화면 이력에는 결과 없는 도구 호출이 그대로 보인다(`# ponytail`). 병렬 도구 실행은 모두 돌아온 뒤에 결과를 남기므로 그 사이 죽으면 그 묶음 전부가 중단으로 보인다. 모델 응답을 받는 중에 죽으면 사용자 말만 남고 다음 턴이 처음부터 다시 부른다(과금 두 번).
 
 ---
 
@@ -225,13 +228,14 @@
 | 승인 필요 도구 | `security.require_approval_for`, MCP 정책 ask 도구. 프로필 `boundaries.ask` 는 무인 실행(목표 차례, 스케줄, 먼저 해 두기)에서만 본다. 대화로 시킨 일은 이미 물은 것으로 본다 |
 | 입력 독 AUTO, SET 의 AUTO MODE, `PUT /api/auto-approve/{agent}` | 그 에이전트의 auto mode 를 `~/.ash/auto_approve.yaml`(`ASH_SECURITY__AUTO_APPROVE_PATH`)에 저장. 켜지면 물을 호출을 묻지 않고 허용한다(위험 명령, MCP deny, `never` 는 그 앞에서 막힌다). 열린 세션도 다음 호출부터 따른다. 프롬프트의 승인 규칙 안내도 빠진다 |
 
-**처리 흐름**: 도구 실행기에서 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장 순.
+**처리 흐름**: 도구 실행기에서 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장, 판정과 근거를 `decision_log` 에 기록 순. 대화 세션, 스케줄 작업, 목표 차례의 sandbox 가 같은 기록을 쓴다.
 
 **구현 파일**
 
 | 파일 | 층 | 역할 |
 |---|---|---|
 | `src/ash_industry/core/policy/approval_rules.py` | core | "항상 허용" 규칙 YAML 저장과 대조 |
+| `src/ash_industry/core/policy/decision_log.py` | core | 결정 기록(`~/.ash/decisions.jsonl`, `security.decision_log_path`). sandbox 의 모든 판정을 에이전트, 도구, 인자 지문(값 없이 sha256 앞 16자), 판정, 근거(`dangerous`, `mcp_deny`, `no_approval_needed`, `mcp_allow`, `rule`, `auto`, `approved`, `always`, `denied`, `timeout`)로 한 줄씩. 성찰의 말할지 판정도 같은 파일(`proactive` 기능) |
 | `src/ash_industry/core/policy/auto_approve.py` | core | 에이전트별 auto mode 저장소(깨진 파일이면 모두 꺼짐) |
 | `src/ash_industry/core/policy/sandbox.py` | core | `decide` 의 auto mode 허용, `approval_tools` 는 auto mode 면 빈 목록 |
 | `src/ash_industry/ui/web/session_registry.py` | ui | 세션 sandbox 에 그 에이전트의 auto mode 읽기 함수를 넣는다 |
@@ -247,6 +251,7 @@
 | 종류 | 파일 |
 |---|---|
 | 단위 | `tests/unit/test_approval_approval_rules.py` |
+| 단위 | `tests/unit/test_policy_decision_log.py` |
 | 단위 | `tests/unit/test_approval_approvals.py` |
 | 단위 | `tests/unit/test_policy_sandbox.py` |
 | 단위 | `tests/unit/test_policy_auto_approve.py` |
@@ -254,6 +259,44 @@
 | 통합 | `tests/integ/test_auto_approve.py` |
 
 **제약과 미구현**: auto mode 는 화면이 붙는 대화 세션에만 적용한다. 스케줄, 목표 차례, 먼저 해 두기 같은 무인 실행은 지금처럼 묻지 않고 거부한다. 자동 허용한 호출은 로그(`[Sandbox] auto mode allowed`)와 MCP 호출 기록의 ask 판정으로 남는다. 음성 승인 답에 부정어가 있으면 분류 없이 거부한다. 에어팟에서 승인 되읽기가 들리는지 실기기 확인 전이다(`TODO.md`).
+
+---
+
+### budget: 비용 상한
+
+**설명**: 에이전트마다 하루에 쓸 수 있는 추정 비용(USD)을 두고, 루프가 모델을 부를 때마다 적고 부르기 전에 묻는다. 닿으면 모델을 부르지 않고 "오늘 쓸 수 있는 비용을 다 써서 여기서 멈춥니다" 로 턴을 닫는다. 대화 턴, 뒤에서 도는 턴, 스케줄 작업, 목표 차례, 에이전트끼리 위임, 기능 담당 sub-agent 전부 같은 원장을 쓴다.
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| `ASH_BUDGET__DAILY_USD`(기본 0, 끔), `ASH_BUDGET__PATH`(기본 `~/.ash/budget_spent.jsonl`) | 0 보다 크면 원장을 만든다. 호출마다 `{ts, agent, usd}` 한 줄 |
+| 모델 호출 | `estimate_cost`(`/cost` 와 같은 단가표)로 입력과 출력 토큰의 비용을 그 에이전트의 오늘 합에 더한다. 프로바이더 오류 호출은 더하지 않는다 |
+| 오늘 합이 상한 이상인 에이전트의 모델 호출 | 부르지 않는다. 턴 처음이면 답 없이, 도구 결과 뒤면 거기까지 하고 닫는 말이 답이 된다. 로그 `[Budget] blocked` |
+| 날짜가 바뀜(컨테이너 로컬 시각) | 합이 0 부터 |
+
+**처리 흐름**: `InfraBuilder.build_budget` 이 원장을 만들어 `AppServices.budget` 과 `SchedulerService` 에 주고, `AgentSession` 이 기억과 같은 에이전트 id(`memory_agent`, 없으면 `agent_name`, 없으면 main)로 `BudgetLedger.guard` 를 받아 `AgentHarness` 로, `run_agent_loop(budget=)` 가 호출 전 `exhausted`, 호출 뒤 `charge` 순. 기능 담당 sub-agent 와 뒤에서 도는 턴은 부모 에이전트의 합을 나눠 쓴다.
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `src/ash_industry/core/budget/budget_ledger.py` | core | 날짜와 에이전트별 합, jsonl 적기와 오늘 것만 다시 쓰기, 에이전트에 묶인 guard(`AgentBudget`) |
+| `src/ash_industry/agent_layer/turn_budget.py` | agent_layer | 루프가 보는 guard 의 기본 클래스(상한 없음) |
+| `src/ash_industry/agent_layer/loop.py` | agent_layer | 호출 전 `exhausted`, 호출 뒤 `charge`, 닿았을 때의 답(`BUDGET_REPLY`) |
+| `src/ash_industry/app/infra_builder.py` | app | `build_budget` |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `tests/unit/test_budget_budget_ledger.py` |
+| 단위 | `tests/unit/test_agent_loop_loop.py`(호출마다 적고 닿으면 턴을 닫음) |
+| 통합 | `tests/integ/test_budget.py` |
+
+**멱등**: 같은 호출은 한 번만 적힌다(루프가 호출마다 한 번 부른다). 원장 파일을 두 번 읽어도 오늘 합은 같다. 상한 0 이면 적지도 막지도 않는다.
+
+**제약과 미구현**: 추정 비용이다(`/cost` 단가표, 캐시 읽기는 빼고 센다). 사고 모델(inner thought, 선응답, 성찰), 임베딩, 정리 호출(`_summarize`)은 세지 않는다(`# ponytail`). 막힌 뒤에는 그 에이전트의 스케줄 작업과 목표 차례도 "멈춥니다" 답으로 끝난다. 원장은 파일 하나라 백엔드 프로세스가 둘이면 서로의 합을 모른다.
 
 ---
 
@@ -530,7 +573,7 @@
 | 서버가 로그인 안내(`ACTION REQUIRED:`)를 결과로 돌려줌 | 이벤트를 만들지 않고 실패로 본다. 경고는 인증이 풀릴 때 한 번, 돌아올 때 한 번만 남긴다 |
 | 새 외부 이벤트 | 성찰 트리거가 깨어나고 세션이 inbox 를 한 번 비워 사고 요청에 싣는다. 사고가 실패했거나 게이트(쿨다운, 답 대기, 화면에 못 보냄)에 막혔거나 사고가 지난 말을 되풀이하면 inbox 앞에 되돌린다 |
 
-**처리 흐름**: `external_loader` 에서 `poller` 로, `mcp_source.poll`, `dedup`(틱 상한 안의 것만 본 것으로 적는다), `inbox` 적재, `ExternalTrigger` 깨우기, `AgentSession.reflect` 의 `_drain_external_events`, 말하지 못하면 `inbox.put_back` 순.
+**처리 흐름**: `external_loader` 에서 `poller` 로, `mcp_source.poll`, `dedup.unseen`(본 적 없고 inbox 에도 없는 것만 틱 상한까지), `inbox` 적재, `ExternalTrigger` 깨우기, `AgentSession.reflect` 의 `_drain_external_events`, 전했으면 `inbox.settle`(그제야 `dedup.mark` 로 본 것으로 적는다), 말하지 못하면 `inbox.put_back` 순. 본 것으로 적는 시점이 전달 뒤라 그 전에 백엔드가 죽은 이벤트는 다음 조회 때 다시 온다. 꺼냈지만 아직 settle 되지 않은 키는 inbox 가 들고 있어 그 사이 조회가 같은 이벤트를 다시 넣지 않는다.
 
 **구현 파일**
 
@@ -557,7 +600,7 @@
 | 단위 | `tests/unit/test_external_poller.py` |
 | 통합 | `tests/integ/test_external.py` |
 
-**제약과 미구현**: 상한을 넘은 항목은 소스가 다음 조회 때 다시 줄 때만 들어온다. inbox 가 200건을 넘으면 오래된 것부터 버린다. 성찰이 꺼낸 뒤 사고가 실패하거나 게이트에 막힌 이벤트는 inbox 앞에 되돌려 전할 때까지 성찰마다 다시 오른다(`# ponytail`).
+**제약과 미구현**: 상한을 넘은 항목은 소스가 다음 조회 때 다시 줄 때만 들어온다. inbox 가 200건을 넘으면 오래된 것부터 버린다. inbox 는 메모리라 전하기 전에 죽으면 비지만, 본 것으로 적히지 않았으므로 소스가 다시 주는 한 다시 들어온다. 성찰이 꺼낸 뒤 사고가 실패하거나 게이트에 막힌 이벤트는 inbox 앞에 되돌려 전할 때까지 성찰마다 다시 오른다(`# ponytail`).
 
 ---
 
@@ -825,7 +868,7 @@
 
 | 입력 | 결과 |
 |---|---|
-| 매 턴 | 최근 `stm_turns` 턴 가운데 마지막 메시지에서 `stm_max_age_hours`(기본 24시간) 안의 턴만 창에 두고(마지막 턴은 늘 둔다. 며칠 전 대화가 창에 남으면 "목록 보여줘" 같은 짧은 말이 그 대화로 이어졌다), 빠진 턴은 일화 회상으로만 돌아온다. 범위 규칙으로 고른 기억을 프롬프트에 싣고(회상 블록은 추출 사실의 출처 턴까지 후보에 넣어 질의 관련도로 다시 매김), 턴 일화(EDM)를 남긴다. 답이 1,000자를 넘으면 나머지를 조각 일화(최대 2개)로 남긴다 |
+| 매 턴 | 최근 `stm_turns` 턴 가운데 마지막 메시지에서 `stm_max_age_hours`(기본 24시간) 안의 턴만 창에 두고(마지막 턴은 늘 둔다. 며칠 전 대화가 창에 남으면 "목록 보여줘" 같은 짧은 말이 그 대화로 이어졌다), 빠진 턴은 일화 회상으로만 돌아온다. 범위 규칙으로 고른 기억을 프롬프트에 싣고(회상 블록은 추출 사실의 출처 턴까지 후보에 넣어 질의 관련도로 다시 매김), 턴 일화(EDM)를 남긴다. 일화 metadata 의 `manifest` 에 그 턴의 모델, 프로바이더, 지시문 해시, 도구 목록 해시가 남아 모델이나 지시문을 바꾼 뒤 성패를 가를 수 있다(`prompt_measure.turn_manifest`). 답이 1,000자를 넘으면 나머지를 조각 일화(최대 2개)로 남긴다 |
 | `/remember <내용>`, `/remember list`, `/remember search <키워드>`, `/remember forget <id>` | 장기 기억 저장, 나열, 검색, 삭제 |
 | `/compact` | 현재 세션을 요약해 장기 기억에 저장 |
 | `recall_episodes` 도구 | 부른 에이전트의 지난 턴 일화를 작업 종류, 성패, 기간으로 회상 |
@@ -1269,7 +1312,8 @@
 | `src/ash_industry/core/proactive/triggers.py` | core | 주기, 유휴, 외부, 합성 트리거 |
 | `src/ash_industry/core/proactive/policy.py` | core | Dual-Channel 계획과 자율 발화 게이팅 |
 | `src/ash_industry/core/proactive/proactive_core.py` | core | 정책, push 조율, 요청 계획(`plan_request`) |
-| `src/ash_industry/core/proactive/proactive_types.py` | core | 발화 메시지, 응답 계획, 게이팅 판정 |
+| `src/ash_industry/core/proactive/proactive_types.py` | core | 발화 메시지, 응답 계획, 게이팅 판정(판정 때 본 확신도와 임계치 포함) |
+| `src/ash_industry/core/session.py` | core | 성찰마다 판정 한 줄을 결정 기록(`decision_log`)에 남긴다: 말했는가, 이유(사고 실패, 되풀이, 바뀐 것 없음, 임계치 미달, 쿨다운, 통과), 확신도, 임계치, 꺼낸 외부 이벤트 수 |
 | `src/ash_industry/core/proactive/feedback.py` | core | 수락, 무시, 무응답 누적과 임계치 조정 |
 | `src/ash_industry/core/proactive/situation_facts.py` | core | 약속과 이벤트 글에서 남은 시간, 처리 신호 계산(정규식, 순수 함수) |
 
@@ -1456,7 +1500,7 @@
 | `POST /api/schedules/{name}` `{enabled}` | 켜기, 끄기 |
 | 실행 시각 | ws `reminder`, 열린 화면이 없으면 최근 20건을 보류 큐에 두고 다음 접속 때 `missed:true` 로. `scheduler.notice_backend=postgres` 면 보류 큐가 `ash_pending_notices` 테이블에 있어 재시작해도 이어진다(알림 `id` 로 upsert). `deliver: conversation` 이면 최근 대화 세션에 `proactive_message` |
 
-**처리 흐름**: `schedule_cmd` 또는 `tool` 에서 `classify` 로, `scheduler_loader` 저장, `SchedulerService` 루프가 때가 된 `ScheduledTask` 를 새 세션에서 실행, 알림 순. `run_until` 이 지난 작업은 `set_enabled` 로 꺼서 저장 파일에도 남기므로 재시작해도 다시 켜지지 않는다. cron 작업은 마지막으로 돌린 슬롯보다 뒤인 슬롯이 보이면 경과 시간과 무관하게 한 번 돌린다. 호스트 절전으로 정각을 여럿 지나쳐도 깨어난 뒤 가장 최근 슬롯 하나만 따라잡는다. 기동 직후(아직 돌린 적 없음)에는 60초 안의 슬롯만 돌려 켤 때마다 모든 작업이 터지지 않게 한다.
+**처리 흐름**: `schedule_cmd` 또는 `tool` 에서 `classify` 로, `scheduler_loader` 저장, `SchedulerService` 루프가 때가 된 `ScheduledTask` 를 새 세션에서 실행, 알림 순. `run_until` 이 지난 작업은 `set_enabled` 로 꺼서 저장 파일에도 남기므로 재시작해도 다시 켜지지 않는다. cron 작업은 마지막으로 돌린 슬롯보다 뒤인 슬롯이 보이면 경과 시간과 무관하게 한 번 돌린다. 호스트 절전으로 정각을 여럿 지나쳐도 깨어난 뒤 가장 최근 슬롯 하나만 따라잡는다. 기동 직후에는 작업 기록(`JobBoard`, `workflow.backend=postgres` 면 재시작해도 남는다)에서 cron 작업마다 마지막으로 끝까지 돌린 실행의 슬롯을 되찾아(`_restore_last_runs`) 같은 슬롯을 다시 돌리지 않고 지나간 슬롯은 하나 따라잡는다. 기록이 없거나 돌다 죽은 실행(끝 시각이 없음)이면 60초 안의 슬롯만 돌려 켤 때마다 모든 작업이 터지지 않게 한다. 작업 실행 중 프로바이더 오류(스트림 단절 포함. `anthropic.py`, `openai.py` 가 `httpx.HTTPError` 도 `ErrorEvent` 로 바꾼다)가 나면 같은 세션에서 한 번 더 불러 모델이 한 데까지를 보고 잇고, 또 실패하면 실패 알림이다.
 
 **구현 파일**
 
@@ -1486,7 +1530,7 @@
 | 단위 | `tests/unit/test_scheduler_tool.py` |
 | 통합 | `tests/integ/test_scheduler.py` |
 
-**제약과 미구현**: `schedule` 도구를 같은 요청으로 두 번 부르면 알림도 두 개다(`# idempotent`). `reminder` 보류 큐는 기본(`in_memory`)이면 재시작할 때 사라지고, postgres 백엔드에서도 상한 20건을 넘는 오래된 알림은 버린다. 화면에서는 켜고 끄기만 되고 만들기와 지우기는 `/schedule` 로 한다(`docs/api_spec.md`, `docs/view_spec.md`).
+**제약과 미구현**: `schedule` 도구를 같은 요청으로 두 번 부르면 알림도 두 개다(`# idempotent`). 돌다 죽은 실행은 다시 돌리지 않는다(알림이 두 번 가는 것보다 한 번 빠지는 쪽을 골랐다). `workflow.backend` 가 기본(`in_memory`)이면 재시작 때 기록이 없어 60초 규칙으로 돌아간다. `reminder` 보류 큐는 기본(`in_memory`)이면 재시작할 때 사라지고, postgres 백엔드에서도 상한 20건을 넘는 오래된 알림은 버린다. 화면에서는 켜고 끄기만 되고 만들기와 지우기는 `/schedule` 로 한다(`docs/api_spec.md`, `docs/view_spec.md`).
 
 ---
 
@@ -1565,11 +1609,13 @@
 
 **처리 흐름**: `session_router` 또는 슬래시 핸들러에서 `SessionRegistry` 와 세션 저장소(`JsonlSessionRepo`, `PostgresSessionRepo`)로, 메타와 메시지 append 순.
 
+**저장 형식**: 항목(`SessionEntry`)마다 `turn_id` 가 있다. 루프가 만든 메시지는 그 턴의 id 를 갖고, 사용자 말, 선응답, 🔔 처럼 그 자리에 고정인 항목은 없다(jsonl 은 줄의 필드, Postgres 는 `ash_entries.turn_id` 열로 `IF NOT EXISTS` 추가. 옛 항목은 없음으로 읽힌다). `get_messages` 는 `order_by_turn` 으로 같은 턴의 항목을 그 턴의 마지막 항목 자리에 한 묶음으로 모은다. 보통 턴은 이미 연속이라 그대로이고, 뒤로 넘긴 턴은 결과가 다음 턴 뒤에 저장돼도 통째로 다음 턴 뒤에 온다(모델은 tool_use 바로 뒤의 tool_result 를 요구한다). `skip_turns` 로 아직 도는 턴을 뺄 수 있다. 분기는 `turn_id` 를 함께 복사한다.
+
 **구현 파일**
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/agent_layer/session/session_protocol.py` | agent_layer | 저장소 기본 클래스, 세션 엔트리, 메타 모델 |
+| `src/ash_industry/agent_layer/session/session_protocol.py` | agent_layer | 저장소 기본 클래스, 세션 엔트리, 메타 모델, 턴 되모으기(`order_by_turn`, 순수 함수) |
 | `src/ash_industry/agent_layer/session/jsonl.py` | agent_layer | 세션별 JSONL 저장소 |
 | `src/ash_industry/agent_layer/session/postgres.py` | agent_layer | PostgreSQL 세션 저장소 |
 | `src/ash_industry/ui/web/router/session_router.py` | ui | 세션 REST |
@@ -1852,7 +1898,7 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/tools/builtin/bash.py` | core | `bash` |
+| `src/ash_industry/core/tools/builtin/bash.py` | core | `bash`. 셸에는 허용 목록(`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `TZ`, `LANG`, `LC_ALL`, `TMPDIR`)의 환경변수만 넘긴다. 백엔드의 모델 키, 접근 키, DSN 은 모델이 시킨 명령에 보이지 않는다 |
 | `src/ash_industry/core/tools/builtin/read_file.py` | core | `read_file` |
 | `src/ash_industry/core/tools/builtin/write_file.py` | core | `write_file` |
 | `src/ash_industry/core/tools/builtin/edit_file.py` | core | `edit_file` |
@@ -1884,7 +1930,7 @@
 | 단위 | `tests/unit/test_scorecard_gaia.py` |
 | 통합 | `tests/integ/test_tools.py` |
 
-**제약과 미구현**: 사용자 도구 파일은 `plugin.watch_files` 가 켜져 있을 때 다시 읽는다(plugins 기능). 에이전트 정의의 `tools` 로 골라 복사한 레지스트리는 재시작해야 새 도구를 본다. GAIA 데이터는 Hugging Face `gaia-benchmark/GAIA` 의 `2023/validation/metadata.parquet`(접근 승인 필요)를 받아 `uvx --with pyarrow` 로 `~/.ash/benchmarks/gaia/validation.jsonl` 로 바꾼다. 데이터셋 조건(공개 웹에 다시 올리지 않기)에 따라 문항과 정답은 저장소, 문서, 로그에 남기지 않는다. DuckDuckGo 는 연속 검색 7 번쯤에서 막혀(202, 이어서 403) 검색을 한 줄로 세우고 4 초 간격을 둔다. `web_fetch` 는 주소를 확인한 뒤 httpx 가 다시 DNS 를 조회해 DNS rebinding 은 막지 못한다(`# ponytail`). 컨테이너 안 서비스나 사설망 페이지는 web_fetch 로 읽을 수 없다.
+**제약과 미구현**: 사용자 도구 파일은 `plugin.watch_files` 가 켜져 있을 때 다시 읽는다(plugins 기능). 에이전트 정의의 `tools` 로 골라 복사한 레지스트리는 재시작해야 새 도구를 본다. GAIA 데이터는 Hugging Face `gaia-benchmark/GAIA` 의 `2023/validation/metadata.parquet`(접근 승인 필요)를 받아 `uvx --with pyarrow` 로 `~/.ash/benchmarks/gaia/validation.jsonl` 로 바꾼다. 데이터셋 조건(공개 웹에 다시 올리지 않기)에 따라 문항과 정답은 저장소, 문서, 로그에 남기지 않는다. DuckDuckGo 는 연속 검색 7 번쯤에서 막혀(202, 이어서 403) 검색을 한 줄로 세우고 4 초 간격을 둔다. `web_fetch` 는 주소를 확인한 뒤 httpx 가 다시 DNS 를 조회해 DNS rebinding 은 막지 못한다(`# ponytail`). 컨테이너 안 서비스나 사설망 페이지는 web_fetch 로 읽을 수 없다. `bash` 의 환경변수 허용 목록은 고정이라 모델이 돌리는 CLI 가 다른 변수(예: `GH_TOKEN`)를 써야 하면 설정으로 빼야 한다(`# ponytail`). stdio MCP 서버는 정의의 `env` 가 없으면 백엔드 env 를 그대로 받는다(사용자가 고른 서버 코드라 허용 목록을 두지 않는다).
 
 ---
 
@@ -1902,7 +1948,7 @@
 | 뒤에서 도는 턴의 승인 요청 | 그 세션의 승인 창으로 간다. 다른 세션을 보고 있으면 승인 대기 띠(`approval_waiting`) |
 | 에이전트 사이 위임(`ask_agent`), 스케줄, Focus | 떼어 내지 않는다. 답을 받아 써야 하는 쪽이라 끝까지 기다린다 |
 
-**처리 흐름**: `ws_tasks.run_prompt` 가 `AgentSession.prompt(detach=True)` 로, `ProactivityCore.plan_request` 가 사고 프레임의 미리 본 계획을 주고, `TurnDetach.run` 이 턴(`run_main`)과 시계를 함께 돌린다. 시간이 되면 `AckWriter` 가 쓴 선응답으로 `TurnChannel.detach()` 가 그 턴의 이벤트를 화면에서 떼고, 세션의 `_hand_off` 가 선응답을 스트림과 기록에 남기고 바쁨을 푼다. `AgentHarness` 는 뗀 턴의 메시지를 기록하지 않고 `channel.produced` 에 두며, `_finish_background` 가 그 세션이 다른 턴을 끝낼 때까지 기다렸다가 기록에 남기고 `answer` 와 `background_task` 이벤트를 낸다. `BackgroundBoard` 가 그 이벤트로 FLOW 작업과 HUD 별 목록을 갱신한다.
+**처리 흐름**: `ws_tasks.run_prompt` 가 `AgentSession.prompt(detach=True)` 로, `ProactivityCore.plan_request` 가 사고 프레임의 미리 본 계획을 주고, `TurnDetach.run` 이 턴(`run_main`)과 시계를 함께 돌린다. 시간이 되면 `AckWriter` 가 쓴 선응답으로 `TurnChannel.detach()` 가 그 턴의 이벤트를 화면에서 떼고, 세션의 `_hand_off` 가 선응답을 스트림과 기록에 남기고 바쁨을 푼다. 뗀 턴의 메시지도 루프가 만드는 대로 그 턴의 `turn_id` 로 기록에 남는다. 떼어 낸 순간부터 선응답이 기록될 때까지는 기록을 멈춰(`channel.recordable`) 선응답이 늘 그 턴의 메시지 앞에 온다. `_finish_background` 는 턴이 끝나면 `answer` 와 `background_task` 이벤트를 내고, 답이 없으면(멈춤, 실패, 빈 답) 그 문구를 같은 턴으로 남긴다. `BackgroundBoard` 가 그 이벤트로 FLOW 작업과 HUD 별 목록을 갱신한다.
 
 **설정**: `ASH_PROACTIVE__DETACH_AFTER_SEC`(기본 7.5, 0 이면 끔), `ASH_PROACTIVE__ACK_LEAD_SEC`(기본 3.5. gpt-4o-mini 가 선응답에 2.6초 걸렸다). 먼저 말 걸기(`proactive.enabled`, 에이전트 정의의 `proactive`)와 상관없이 모든 에이전트에 쓴다(Kiri, Evi, Ion 처럼 먼저 말 걸기를 끈 에이전트도). `thought.enabled` 가 꺼져 있으면 선응답은 늘 고정 문장이다.
 
@@ -1911,9 +1957,9 @@
 | 파일 | 층 | 역할 |
 |---|---|---|
 | `src/ash_industry/core/turn/turn_detach.py` | core | 턴과 시계를 함께 돌려 제때 끝나면 답, 넘기면 선응답과 함께 `Detached` |
-| `src/ash_industry/agent_layer/turn_channel.py` | agent_layer | 한 턴의 이벤트 길. 떼어 내기 전에는 화면으로, 뗀 뒤에는 보내지 않음. 진행 상황 요약 |
+| `src/ash_industry/agent_layer/turn_channel.py` | agent_layer | 한 턴의 이벤트 길. 떼어 내기 전에는 화면으로, 뗀 뒤에는 보내지 않음. 진행 상황 요약. 턴 id 와 선응답 전 기록 멈춤(`recordable`) |
 | `src/ash_industry/agent_layer/thought/ack_writer.py` | agent_layer | 작은 모델로 선응답 쓰기, 지시문 자르기, 출력 다듬기, 고정 문장 |
-| `src/ash_industry/agent_layer/harness.py` | agent_layer | 뗀 턴의 메시지를 기록 대신 `channel.produced` 에, 다음 턴용 중단 신호를 새로(`detach_foreground`) |
+| `src/ash_industry/agent_layer/harness.py` | agent_layer | 다음 턴용 중단 신호를 새로 두고 뗀 턴을 `background_turns` 에 올려 다음 턴의 맥락에서 뺀다(`detach_foreground`) |
 | `src/ash_industry/core/session.py` | core | `prompt(detach)`, 선응답으로 턴 닫기(`_hand_off`), 뒤 턴의 답 남기기와 알림(`_finish_background`) |
 | `src/ash_industry/core/proactive/proactive_core.py` | core | 사고가 미리 본 요청 계획(`plan_request`) |
 | `src/ash_industry/app/agent_profile.py` | app | 에이전트 설정으로 `TurnDetach` 조립(`turn_detach`) |
@@ -1932,7 +1978,7 @@
 | 통합 | `tests/integ/test_turn_detach.py`(선응답으로 닫힘, 그동안 다음 말에 답함, 끝난 답의 기록 순서, HUD 의 별과 답) |
 | 통합 | `tests/integ/test_proactive.py`(사고가 미리 길다고 본 턴은 filler 로 바로 떼어 냄) |
 
-**제약과 미구현**: 백엔드가 재시작되면 뒤에서 돌던 턴은 답 없이 사라지고 FLOW 에 멈춘 작업으로 남는다. 뒤에서 도는 턴은 별 메시지의 멈추기(`background_stop`)로 멈춘다(`abort` 는 지금 대화 턴만 멈춘다). 뗀 턴의 도구 호출과 결과는 끝난 뒤에 기록에 남으므로, 그 사이 다음 턴의 모델은 그 작업이 무엇을 했는지 선응답만 보고 안다. 한 세션에서 동시에 뒤에서 도는 턴의 수에 상한이 없다.
+**제약과 미구현**: 백엔드가 재시작되면 뒤에서 돌던 턴은 그때까지 한 것만 기록에 남고 이어 돌지 않으며 FLOW 에 멈춘 작업으로 남는다. 결과 없는 도구 호출은 다음 턴이 중단으로 모델에 알린다(agent_loop). 뒤에서 도는 턴은 별 메시지의 멈추기(`background_stop`)로 멈춘다(`abort` 는 지금 대화 턴만 멈춘다). 뗀 턴의 도구 호출과 결과는 바로 기록에 남지만 턴이 끝날 때까지 다음 턴의 맥락에서 빠지므로, 그 사이 다음 턴의 모델은 그 작업이 무엇을 했는지 선응답만 보고 안다. 화면 이력과 내보내기에는 그 턴이 적은 데까지가 마지막 항목 자리에 보인다. 한 세션에서 동시에 뒤에서 도는 턴의 수에 상한이 없다.
 
 ### usermodel: 사용자 모델
 

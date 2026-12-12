@@ -66,6 +66,7 @@ def test_decide_proactive_suppresses_silent_or_low_confidence(frame, reason):
 
     assert decision.speak is False
     assert reason in decision.reason
+    assert (decision.confidence, decision.threshold) == (frame.confidence, 0.6)
 
 
 def test_decide_proactive_speaks_and_splits_actions_by_risk():
@@ -83,6 +84,7 @@ def test_decide_proactive_speaks_and_splits_actions_by_risk():
 
     assert decision.speak is True
     assert decision.message == "배포 상태가 궁금한 듯"
+    assert (decision.confidence, decision.threshold) == (0.8, 0.6)
     assert [a.risk for a in decision.autonomous_actions] == ["low"]
     assert [a.risk for a in decision.approval_actions] == ["high"]
 

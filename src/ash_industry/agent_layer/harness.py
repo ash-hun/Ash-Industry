@@ -1,5 +1,6 @@
 """[agent_layer] 세션 이력, 작업 기억 변환, 이벤트 구독을 묶어 한 턴의 에이전트 루프를 돌리는 상태 있는 래퍼."""
 
+import uuid
 import asyncio
 from typing import Any
 from collections.abc import Awaitable, Callable
@@ -7,12 +8,19 @@ from collections.abc import Awaitable, Callable
 from ash_industry.agent_layer.agent_types import AgentContext, AgentEndEvent, AgentEvent, AgentLoopConfig
 from ash_industry.model_layer.model_types import AssistantMessage, ModelConfig, Tool, ToolResultMessage
 from ash_industry.model_layer.model_types import ImageContent, Message, TextContent, UserMessage
+from ash_industry.agent_layer.loop import AgentEventSink, close_open_tool_calls, run_agent_loop
 from ash_industry.agent_layer.session.session_protocol import SessionRepo
-from ash_industry.agent_layer.loop import AgentEventSink, run_agent_loop
 from ash_industry.agent_layer.turn_inbox import QueuedMessage, TurnInbox
+from ash_industry.agent_layer.prompt_measure import turn_manifest
 from ash_industry.agent_layer.turn_channel import TurnChannel
 from ash_industry.memory.memory_service import MemoryService
+from ash_industry.agent_layer.turn_budget import TurnBudget
 
+# 결과가 기록되기 전에 프로세스가 죽은 도구 호출에 붙이는 결과. 모델이 다시 할지 판단한다
+INTERRUPTED_RESULT = (
+    "Tool was interrupted before its result was recorded; it may have partially run. "
+    "Check the current state before repeating it."
+)
 
 class AgentHarness:
     """
@@ -32,8 +40,10 @@ class AgentHarness:
         loop_config: AgentLoopConfig | None = None,
         agent_name: str | None = None,
         memory_agent: str | None = None,
+        budget: TurnBudget | None = None,
     ) -> None:
         self._model = model
+        self._budget = budget
         self._session_id = session_id
         self._memory = memory
         self._session_repo = session_repo
@@ -43,6 +53,10 @@ class AgentHarness:
         self._listeners: list[AgentEventSink] = []
         self._signal = asyncio.Event()
         self._running = False
+        # 지금 도는 대화 턴의 turn_id. 뒤로 넘기면 background_turns 로 옮긴다
+        self._turn_id: str | None = None
+        # 이 프로세스에서 아직 뒤에서 도는 턴. 그 턴의 메시지는 기록에 있어도 다음 턴의 맥락에 넣지 않는다
+        self.background_turns: set[str] = set()
         self._agent_name: str | None = agent_name
         # 기억을 읽고 쓰는 에이전트 id. 기능 담당 sub-agent 는 부모 에이전트의 기억을 쓴다. None 이면 자기 이름
         self._memory_agent: str | None = memory_agent
@@ -70,20 +84,28 @@ class AgentHarness:
         images: list[ImageContent] | None = None,
     ) -> AssistantMessage | None:
         """images 는 이번 턴 모델 호출에만 붙인다. 기록에는 글만 남긴다.
-        channel 을 주면 이벤트가 그 길로 간다. 턴을 뒤로 넘겼으면(channel.detached) 루프가 만든 메시지를
-        대화 기록에 남기지 않고 channel.produced 에 둔다. 넘긴 뒤 이 세션에 다른 턴이 먼저 끝날 수 있어서다."""
+        channel 을 주면 이벤트가 그 길로 간다. 루프가 만든 메시지는 만드는 대로 이 턴의 turn_id 로 기록에 남고,
+        읽을 때 턴 단위로 되모이므로 뒤로 넘긴 턴(channel.detached)의 메시지가 다음 턴과 섞여 저장돼도 된다."""
 
         self._running = True
+        turn_id = uuid.uuid4().hex
+        self._turn_id = turn_id
         # 프로바이더나 저장소가 던져도 실행 중 표시는 풀린다. 남으면 is_running 이 영원히 True 다
         try:
             self._signal.clear()
 
-            history = await self._session_repo.get_messages(self._session_id)
+            history = await self.history()
             new_user_msg = UserMessage(content=user_input)
             history.append(new_user_msg)
             await self._session_repo.append(self._session_id, new_user_msg)
             if channel is not None:
                 channel.user_saved.set()
+                channel.turn_id = turn_id
+
+            async def record(message: Message) -> None:
+                if channel is not None:
+                    await channel.recordable.wait()
+                await self._session_repo.append(self._session_id, without_images(message), turn_id)
 
             mem_context: dict[str, Any] = {
                 "session_id": self._session_id,
@@ -121,18 +143,13 @@ class AgentHarness:
                 signal=self._signal,
                 agent_name=self._agent_name,
                 drain_queue=self._drainer(channel, inbox),
+                record=record,
+                budget=self._budget,
             )
+            produced = agent_context.messages[n_before:]
             if channel is not None:
                 channel.finish()
-
-            # 루프가 쌓은 메시지(assistant tool_use → tool_result → ... → 최종 assistant)를 전부 남긴다.
-            # 최종 메시지만 남기면 세션 재개 시 provider가 tool_use/tool_result 짝 불일치로 거부한다.
-            produced = agent_context.messages[n_before:]
-            if channel is not None and channel.detached:
                 channel.produced = produced
-            else:
-                for msg in produced:
-                    await self._session_repo.append(self._session_id, msg)
             if self._memory is not None:
                 # 떠올린 기억 중 답에 쓰인 것만 강해진다. 턴 일화의 작업 종류와 성패, 넘침도 여기서 정한다
                 calls = [c for m in produced if isinstance(m, AssistantMessage) for c in m.tool_calls()]
@@ -141,7 +158,7 @@ class AgentHarness:
                 await self._memory.reinforce(
                     result.text() if result is not None else "", mem_context, tools=[c.name for c in calls],
                     failed=failed, steps=[(c.name, dict(c.arguments)) for c in calls if c.id not in errors],
-                    overflow=overflows > 0,
+                    overflow=overflows > 0, manifest=turn_manifest(self._model, self._system_prompt, self._tools),
                 )
 
             return result
@@ -149,6 +166,17 @@ class AgentHarness:
             # 뒤로 넘긴 턴은 detach_foreground 에서 이미 내려놓았다. 그 사이 시작한 다음 턴의 표시를 지우지 않는다
             if channel is None or not channel.detached:
                 self._running = False
+            self.background_turns.discard(turn_id)
+
+    async def history(self) -> list[Message]:
+        """모델이 볼 대화 기록. 뒤에서 도는 턴은 빼고, 결과가 기록되기 전에 죽은 도구 호출은 중단으로 표시한다.
+
+        중단 표시는 저장하지 않고 이번 호출의 맥락에만 붙인다.
+        """
+        # ponytail: 중단 표시는 기록에 남지 않는다, 내보내기나 화면 이력에서 결과 없는 호출이 문제 되면 저장한다
+        messages = await self._session_repo.get_messages(self._session_id, skip_turns=self.background_turns)
+        messages.extend(close_open_tool_calls(messages, INTERRUPTED_RESULT))
+        return messages
 
     @staticmethod
     def _drainer(channel: TurnChannel | None, inbox: TurnInbox | None) -> "Callable[[], list[QueuedMessage]] | None":
@@ -173,6 +201,8 @@ class AgentHarness:
         """
         background_signal, self._signal = self._signal, asyncio.Event()
         self._running = False
+        if self._turn_id is not None:
+            self.background_turns.add(self._turn_id)
         return background_signal
 
     def abort(self) -> None:
@@ -181,6 +211,14 @@ class AgentHarness:
     @property
     def is_running(self) -> bool:
         return self._running
+
+
+def without_images(msg: Message) -> Message:
+    """도구 결과의 그림을 뗀 메시지. 그림은 이번 턴 모델 호출에만 쓰고 기록에는 글만 남긴다(사용자 첨부와 같은 규칙).
+    그림이 없으면 같은 객체. 순수 함수."""
+    if isinstance(msg, ToolResultMessage) and any(c.type == "image" for c in msg.content):
+        return msg.model_copy(update={"content": [c for c in msg.content if c.type == "text"]})
+    return msg
 
 
 def with_images(messages: list[Message], images: list[ImageContent]) -> list[Message]:

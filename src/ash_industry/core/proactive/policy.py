@@ -163,23 +163,25 @@ class DefaultProactivityPolicy(ProactivityPolicy):
         awaiting = self.check_awaiting(session_id, now=t)
         if awaiting is not None:
             return awaiting
-        if frame.decision not in ("act", "ask"):
-            return ProactiveDecision(speak=False, reason=f"decision={frame.decision}")
         threshold = self._current_threshold()
+        seen = {"confidence": frame.confidence, "threshold": threshold}
+        if frame.decision not in ("act", "ask"):
+            return ProactiveDecision(speak=False, reason=f"decision={frame.decision}", **seen)
         if frame.confidence < threshold:
             return ProactiveDecision(
                 speak=False,
                 reason=f"confidence {frame.confidence:.2f} < {threshold:.2f}",
+                **seen,
             )
 
         # 건넬 말이 없으면 침묵. interpretation 으로 대체하면 사용자 분석문이 그대로 나간다.
         utterance = frame.utterance.strip()
         if not utterance:
-            return ProactiveDecision(speak=False, reason="empty utterance")
+            return ProactiveDecision(speak=False, reason="empty utterance", **seen)
 
         last = self._last_spoke.get(session_id)
         if last is not None and (t - last) < self._current_cooldown():
-            return ProactiveDecision(speak=False, reason="cooldown")
+            return ProactiveDecision(speak=False, reason="cooldown", **seen)
         self._before_pass[session_id] = last
         self._last_spoke[session_id] = t
         self._awaiting[session_id] = (t, False)
@@ -192,6 +194,7 @@ class DefaultProactivityPolicy(ProactivityPolicy):
             reason="gated-pass",
             autonomous_actions=low,
             approval_actions=high,
+            **seen,
         )
 
     def _next_fallback(self) -> str:

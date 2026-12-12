@@ -99,7 +99,9 @@ def fx(faux_model, permissive_pipeline, plugin_runner, session_memory, tool_regi
     }
 
 
-async def _build_session(fx, session_id, *, engine, inbox=None, detail=False, threshold=0.5) -> AgentSession:
+async def _build_session(
+    fx, session_id, *, engine, inbox=None, detail=False, threshold=0.5, decision_log=None
+) -> AgentSession:
     await fx["repo"].create(session_id=session_id)
     # 말한 적 없는 세션은 성찰하지 않으므로 사용자가 이미 말한 세션으로 둔다
     await fx["repo"].append(session_id, UserMessage(content="안녕"))
@@ -124,11 +126,12 @@ async def _build_session(fx, session_id, *, engine, inbox=None, detail=False, th
         external_inbox=inbox,
         external_detail_in_prompt=detail,
         openloop_store=GroundedLoopStore(),
+        decision_log=decision_log,
     )
 
 
-def _inbox_with(key: str = "cal:1") -> ExternalEventInbox:
-    inbox = ExternalEventInbox()
+def _inbox_with(key: str = "cal:1", seen: InMemorySeenStore | None = None) -> ExternalEventInbox:
+    inbox = ExternalEventInbox(seen=seen)
     inbox.put([ExternalEvent(source="cal", key=key, title="회의 30분 후", detail="본문 원문")])
     return inbox
 
@@ -249,6 +252,44 @@ async def test_failed_thought_returns_events_so_the_next_session_tells_them(fx) 
     assert speaking.requests[0].external_events[0].startswith("[cal] 회의 30분 후")
     assert [e.text for e in spoken] == ["회의 임박"]
     assert len(inbox) == 0
+
+
+@pytest.mark.asyncio
+async def test_reflect_marks_events_seen_only_after_they_are_told(fx) -> None:
+    seen = InMemorySeenStore()
+    inbox = _inbox_with(seen=seen)
+    same = ExternalEvent(source="cal", key="cal:1", title="회의 30분 후")
+    failing = await _build_session(fx, "s1", engine=StubEngine(None), inbox=inbox)
+    speaking = await _build_session(
+        fx, "s2", engine=StubEngine(ThoughtFrame(decision="act", confidence=0.9, utterance="회의 임박")), inbox=inbox,
+    )
+
+    await failing.reflect()
+    assert len(await seen.unseen([same])) == 1
+    await speaking.reflect()
+
+    assert await seen.unseen([same]) == []
+
+
+@pytest.mark.asyncio
+async def test_reflect_records_each_decision_with_confidence_and_event_count(fx, tmp_path) -> None:
+    from ash_industry.core.policy.decision_log import DecisionLog
+
+    log = DecisionLog(path=str(tmp_path / "d.jsonl"))
+    inbox = _inbox_with()
+    failing = await _build_session(fx, "s1", engine=StubEngine(None), inbox=inbox, decision_log=log)
+    speaking = await _build_session(
+        fx, "s2", engine=StubEngine(ThoughtFrame(decision="act", confidence=0.9, utterance="회의 임박")),
+        inbox=inbox, decision_log=log,
+    )
+
+    await failing.reflect()
+    await speaking.reflect()
+
+    assert [(e["session"], e["speak"], e["reason"], e["confidence"], e["events"]) for e in log.recent()[::-1]] == [
+        ("s1", False, "thought failed", None, 1),
+        ("s2", True, "gated-pass", 0.9, 1),
+    ]
 
 
 @pytest.mark.asyncio

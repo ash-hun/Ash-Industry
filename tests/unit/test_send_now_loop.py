@@ -7,7 +7,7 @@ from ash_industry.agent_layer.turn_inbox import QueuedMessage
 from ash_industry.agent_layer.loop import run_agent_loop
 
 
-async def _executor(name, tool_call_id, args):
+async def _executor(tool_call_id, name, args):
     return ToolResultMessage(tool_call_id=tool_call_id, tool_name=name, content=[TextContent(text="ok")])
 
 

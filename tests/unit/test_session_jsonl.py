@@ -28,6 +28,31 @@ async def test_append_returns_a_new_entry_id_each_time(jsonl_repo):
     assert len(ids) == 2
 
 
+async def test_turn_entries_are_regrouped_on_read_and_running_turns_can_be_skipped(jsonl_repo):
+    await jsonl_repo.create(session_id="s")
+    await jsonl_repo.append("s", UserMessage(content="영상 만들어"))
+    await jsonl_repo.append("s", UserMessage(content="호출"), "t1")
+    await jsonl_repo.append("s", UserMessage(content="선응답"))
+    await jsonl_repo.append("s", UserMessage(content="날씨?"))
+    await jsonl_repo.append("s", UserMessage(content="맑음"), "t2")
+    await jsonl_repo.append("s", UserMessage(content="결과"), "t1")
+
+    everything = [m.content for m in await jsonl_repo.get_messages("s")]
+    without_t1 = [m.content for m in await jsonl_repo.get_messages("s", skip_turns={"t1"})]
+
+    assert everything == ["영상 만들어", "선응답", "날씨?", "맑음", "호출", "결과"]
+    assert without_t1 == ["영상 만들어", "선응답", "날씨?", "맑음"]
+
+
+async def test_entries_written_before_turn_ids_still_read(tmp_path):
+    repo = JsonlSessionRepo(sessions_root=str(tmp_path))
+    await repo.create(session_id="old")
+    line = json.dumps({"id": "e1", "timestamp": 1, "type": "message", "content": {"role": "user", "content": "옛 말"}})
+    (tmp_path / "old.jsonl").write_text(line + "\n")
+
+    assert [m.content for m in await repo.get_messages("old")] == ["옛 말"]
+
+
 async def test_session_agent_is_fixed_at_creation(tmp_path):
     repo = JsonlSessionRepo(str(tmp_path))
     assert await repo.get_meta("k1") is None

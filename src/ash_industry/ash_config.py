@@ -87,6 +87,8 @@ class SecurityConfig(BaseModel):
     mcp_audit_path: str = "~/.ash/mcp_audit.jsonl"
     # 에이전트별 auto mode(승인을 묻지 않고 허용). HUD 토글이 쓴다
     auto_approve_path: str = "~/.ash/auto_approve.yaml"
+    # 도구 승인 판정과 성찰의 말할지 판정 기록. 평가와 사후 분석이 읽는다
+    decision_log_path: str = "~/.ash/decisions.jsonl"
 
 
     @field_validator("dangerous_commands")
@@ -198,6 +200,14 @@ class SchedulerConfig(BaseModel):
     # 열린 화면이 없을 때 쌓는 알림 보류 큐. postgres 면 재시작해도 이어진다
     notice_backend: Literal["in_memory", "postgres"] = "in_memory"
     postgres_dsn: str | None = None  # None이면 session/memory DSN fallback
+
+
+class BudgetConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # 에이전트별 하루 추정 비용 상한(USD). 0 이면 끈다. 기능 담당 sub-agent 와 뒤에서 도는 턴은 부모 에이전트로 센다
+    daily_usd: float = 0.0
+    path: str = "~/.ash/budget_spent.jsonl"
 
 
 class WorkflowConfig(BaseModel):
@@ -536,6 +546,7 @@ class AshSettings(BaseSettings):
     plugin: PluginConfig = Field(default_factory=PluginConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     workflow: WorkflowConfig = Field(default_factory=WorkflowConfig)
+    budget: BudgetConfig = Field(default_factory=BudgetConfig)
     agents: AgentConfig = Field(default_factory=AgentConfig)
     team: TeamConfig = Field(default_factory=TeamConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)

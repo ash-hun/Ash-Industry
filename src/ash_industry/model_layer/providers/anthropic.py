@@ -1,5 +1,6 @@
 """[model_layer] Anthropic Messages 스트리밍을 프롬프트 캐싱과 함께 공통 스트림 이벤트로 바꾸는 프로바이더."""
 
+import httpx
 import anthropic
 from typing import Any
 from collections.abc import AsyncIterator
@@ -114,7 +115,8 @@ class AnthropicProvider(Provider):
                 reason = stop_map.get(str(final.stop_reason), "stop")
                 yield StopEvent(reason=reason, usage=usage)
 
-        except anthropic.APIError as exc:
+        except (anthropic.APIError, httpx.HTTPError) as exc:
+            # 절전 복귀 직후 스트림이 끊기면(incomplete chunked read) SDK 오류가 아니라 전송 오류로 온다
             yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)))
 
 
@@ -176,7 +178,8 @@ def _convert_messages(context: LLMContext) -> list[dict[str, Any]]:
                 "content": [{
                     "type": "tool_result",
                     "tool_use_id": msg.tool_call_id,
-                    "content": [{"type": "text", "text": c.text} for c in msg.content if hasattr(c, "text")],
+                    # 도구가 돌려준 그림(검토 프레임)도 같이 간다. Anthropic 은 tool_result 안에 image 블록을 받는다
+                    "content": _content_to_api(msg.content),
                     "is_error": msg.is_error,
                 }],
             })

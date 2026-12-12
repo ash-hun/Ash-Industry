@@ -81,6 +81,7 @@ class SubagentBuilder:
             agent_name=definition.name,
             inherit_scope=True,
             memory_agent=definition.parent,
+            budget=self._services.budget,
         )
 
     def _parent_spec(self, definition: "AgentDefinition") -> "AgentSpec | None":

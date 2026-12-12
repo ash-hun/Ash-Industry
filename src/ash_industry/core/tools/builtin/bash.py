@@ -1,12 +1,16 @@
 """[core] 셸 명령을 실행해 stdout/stderr 를 돌려주는 bash 내장 도구."""
 
+import os
 import asyncio
 from typing import Any
+from collections.abc import Mapping
 
 from ash_industry.model_layer.model_types import TextContent, ToolResultMessage
 from ash_industry.core.tools.tools_registry import AshTool
 
 TOOL_NAME = "bash"
+# 셸에 넘기는 환경변수. 백엔드 프로세스의 나머지(모델 키, 접근 키, DSN)는 모델이 시킨 명령에 보이지 않는다
+ENV_PASSTHROUGH = ("PATH", "HOME", "USER", "SHELL", "TERM", "TZ", "LANG", "LC_ALL", "TMPDIR")
 TOOL_DESCRIPTION = "Execute a bash command and return stdout/stderr. Use with caution."
 TOOL_PARAMETERS: dict[str, Any] = {
     "type": "object",
@@ -18,11 +22,20 @@ TOOL_PARAMETERS: dict[str, Any] = {
 }
 
 
+def shell_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """environ 에서 셸에 넘길 변수만 고른다. 순수 함수."""
+    return {key: environ[key] for key in ENV_PASSTHROUGH if key in environ}
+
+
 class BashTool(AshTool):
     name = TOOL_NAME
     description = TOOL_DESCRIPTION
     parameters = TOOL_PARAMETERS
     execution_mode = "sequential"
+
+    def __init__(self, environ: Mapping[str, str] | None = None) -> None:
+        # ponytail: 허용 목록이 고정이다, 모델이 돌리는 CLI 가 다른 변수를 꼭 써야 하면 설정으로 뺀다
+        self._env = shell_env(os.environ if environ is None else environ)
 
     async def execute(
         self,
@@ -38,6 +51,7 @@ class BashTool(AshTool):
                 command,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=self._env,
             )
             try:
                 stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)

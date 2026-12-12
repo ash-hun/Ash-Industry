@@ -1,8 +1,11 @@
 """[agent_layer] LLM 호출 하나의 입력을 시스템, 사고, 도구, 메시지 블록별 글자 수로 나눠 잰다."""
 
 import json
+import hashlib
 
-from ash_industry.model_layer.model_types import LLMContext, Message, UserMessage
+from ash_industry.model_layer.model_types import LLMContext, Message, ModelConfig, Tool, UserMessage
+
+DIGEST_CHARS = 12
 
 
 def measure_prompt(context: LLMContext) -> dict[str, int]:
@@ -20,6 +23,21 @@ def measure_prompt(context: LLMContext) -> dict[str, int]:
         label = _label(message)
         sizes[label] = sizes.get(label, 0) + _chars(message)
     return sizes
+
+
+def turn_manifest(model: ModelConfig, system_prompt: str | None, tools: list[Tool]) -> dict[str, str]:
+    """턴 일화에 남길 모델과 프롬프트 판. 성패를 모델과 지시문 버전에 귀속할 수 있게 한다. 순수 함수."""
+    tool_names = ",".join(sorted(t.name for t in tools))
+    return {
+        "model": model.model,
+        "provider": model.provider,
+        "prompt_sha": _digest(system_prompt or ""),
+        "tools_sha": _digest(tool_names),
+    }
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:DIGEST_CHARS]
 
 
 def _label(message: Message) -> str:

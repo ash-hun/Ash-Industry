@@ -1,7 +1,34 @@
-"""external 기능의 inbox: 한 번만 꺼내지는 큐, 되돌리기, 넘침 처리를 검증한다."""
+"""external 기능의 inbox: 한 번만 꺼내지는 큐, 되돌리기, 넘침 처리, 전한 뒤 본 것으로 적기를 검증한다."""
 
-from ash_industry.core.external import ExternalEventInbox
+from ash_industry.core.external import ExternalEventInbox, InMemorySeenStore
 from tests.fixtures.external_helpers import event
+
+
+async def test_settle_marks_seen_and_put_skips_queued_or_pending_keys() -> None:
+    seen = InMemorySeenStore()
+    inbox = ExternalEventInbox(seen=seen)
+    first = event("s", "s:1")
+    inbox.put([first, event("s", "s:2")])
+    assert inbox.put([event("s", "s:1")]) == 0 and len(inbox) == 2
+    taken = inbox.drain(limit=1)
+
+    inbox.put([event("s", "s:1")])
+    assert len(inbox) == 1 and inbox.has("s:1")
+    await inbox.settle(taken)
+
+    assert not inbox.has("s:1")
+    assert await seen.unseen([first]) == []
+    assert len(await seen.unseen([event("s", "s:2")])) == 1
+
+
+def test_put_back_releases_pending_so_the_event_can_be_drained_again() -> None:
+    inbox = ExternalEventInbox()
+    inbox.put([event("s", "s:1")])
+    taken = inbox.drain()
+
+    inbox.put_back(taken)
+
+    assert [e.key for e in inbox.drain()] == ["s:1"]
 
 
 def test_drain_returns_events_only_once() -> None:

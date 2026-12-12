@@ -6,6 +6,7 @@ import uuid
 import builtins
 from typing import Any
 from pydantic import BaseModel
+from collections.abc import Collection
 
 from ash_industry.model_layer.model_types import AssistantMessage, Message, ToolResultMessage, UserMessage
 from ash_industry.memory.scope import MAIN_AGENT
@@ -35,6 +36,8 @@ class SessionEntry(BaseModel):
     timestamp: int
     type: str  # "message" | "branch" | "compaction" | "proactive" | "proactive_ack"
     content: dict[str, Any]
+    # 루프가 만든 메시지가 속한 턴. 사용자 말, 선응답, 🔔 처럼 그 자리에 고정인 항목은 None
+    turn_id: str | None = None
 
 
 class SessionMetadata(BaseModel):
@@ -46,6 +49,28 @@ class SessionMetadata(BaseModel):
     parent_id: str | None = None
     # 세션을 만든 최상위 에이전트. 만든 뒤에는 바뀌지 않는다. 옛 세션은 main
     agent_id: str = MAIN_AGENT
+
+
+def order_by_turn(entries: list[SessionEntry]) -> list[SessionEntry]:
+    """같은 턴의 항목을 그 턴의 마지막 항목 자리에 한 묶음으로 모은다. 턴이 없는 항목은 저장 순서 그대로. 순수 함수.
+
+    뒤로 넘긴 턴은 도구 결과를 돌아오는 대로 적어 다음 턴의 항목과 섞여 저장된다. 모델은 tool_use 바로 뒤에
+    tool_result 를 요구하므로 읽을 때 턴 단위로 되모은다. 보통 턴은 이미 연속이라 결과가 같다.
+    """
+    last_index: dict[str, int] = {}
+    for i, entry in enumerate(entries):
+        if entry.turn_id is not None:
+            last_index[entry.turn_id] = i
+    groups: dict[str, list[SessionEntry]] = {}
+    ordered: list[SessionEntry] = []
+    for i, entry in enumerate(entries):
+        if entry.turn_id is None:
+            ordered.append(entry)
+            continue
+        groups.setdefault(entry.turn_id, []).append(entry)
+        if last_index[entry.turn_id] == i:
+            ordered.extend(groups[entry.turn_id])
+    return ordered
 
 
 def deserialize_message(content: dict[str, Any]) -> Message | None:
@@ -82,10 +107,12 @@ class SessionRepo:
     async def list(self, cwd: str = "") -> builtins.list[SessionMetadata]:
         raise NotImplementedError("세션 목록 조회는 저장 매체마다 다르다")
 
-    async def get_messages(self, session_id: str) -> builtins.list[Message]:
+    async def get_messages(self, session_id: str, skip_turns: Collection[str] = ()) -> builtins.list[Message]:
+        """턴 단위로 되모은 대화. skip_turns 의 턴(아직 뒤에서 도는 턴)은 뺀다."""
         raise NotImplementedError("메시지 조회는 저장 매체마다 다르다")
 
-    async def append(self, session_id: str, message: Message) -> str:
+    async def append(self, session_id: str, message: Message, turn_id: str | None = None) -> str:
+        """메시지 한 건을 바로 남긴다. turn_id 는 루프가 만든 메시지가 속한 턴이고, 읽을 때 되모은다."""
         raise NotImplementedError("메시지 저장은 저장 매체마다 다르다")
 
     async def append_proactive(

@@ -74,6 +74,24 @@ async def test_tick_respects_per_source_interval() -> None:
 
 
 @pytest.mark.asyncio
+async def test_tick_does_not_mark_seen_before_the_inbox_settles() -> None:
+    same = event("cal", "cal:1")
+    seen = InMemorySeenStore()
+    inbox = ExternalEventInbox(seen=seen)
+    clock = Clock()
+    poller = ExternalEventPoller([FakeSource("cal", 1.0, [[same], [same], [same]])], inbox, seen, clock=clock)
+
+    assert await poller.tick() == 1
+    clock.t += 10
+    assert await poller.tick() == 0  # 아직 inbox 에 있다
+    taken = inbox.drain()
+    await inbox.settle(taken)
+    clock.t += 10
+
+    assert await poller.tick() == 0  # 전했으니 본 것이다
+    assert len(await seen.unseen([same])) == 0
+
+
 async def test_tick_skips_already_seen_events() -> None:
     same = event("cal", "cal:1")
     clock = Clock()

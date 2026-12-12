@@ -1,15 +1,19 @@
-"""agent_loop: Anthropic 프로바이더가 직전 메시지의 마지막 블록에 캐시 지점을 넣어 보내는지 검증한다."""
+"""agent_loop: Anthropic 프로바이더의 캐시 지점 배치와 전송 오류의 ErrorEvent 변환을 검증한다."""
 
+import httpx
 import pytest
 from typing import Any
 from types import SimpleNamespace
 
 from ash_industry.model_layer.model_types import (
     AssistantMessage,
+    ErrorEvent,
+    ImageContent,
     LLMContext,
     Message,
     ModelConfig,
     TextContent,
+    ToolResultMessage,
     UserMessage,
 )
 from ash_industry.model_layer.providers.anthropic import AnthropicProvider
@@ -49,6 +53,21 @@ async def _sent_messages(monkeypatch: pytest.MonkeyPatch, messages: list[Message
     model = ModelConfig(provider="anthropic", model="claude", api_key="k")
     [ev async for ev in AnthropicProvider().stream(model, LLMContext(messages=messages))]
     return sent["messages"]
+
+
+async def test_broken_stream_becomes_an_error_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Broken(_FakeStream):
+        async def __anext__(self) -> Any:
+            raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+    client = SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kw: _Broken()))
+    monkeypatch.setattr(anthropic_mod.anthropic, "AsyncAnthropic", lambda **_kw: client)
+    model = ModelConfig(provider="anthropic", model="claude", api_key="k")
+
+    events = [ev async for ev in AnthropicProvider().stream(model, LLMContext(messages=[UserMessage(content="hi")]))]
+
+    assert len(events) == 1 and isinstance(events[0], ErrorEvent)
+    assert "complete message body" in events[0].message
 
 
 def _text(text: str, cache: bool = False) -> dict[str, Any]:
@@ -128,3 +147,15 @@ async def test_stream_caches_only_the_fixed_system_block(monkeypatch, system_pro
     [ev async for ev in AnthropicProvider().stream(model, context)]
 
     assert sent.get("system") == expected
+
+
+def test_tool_result_images_are_sent_as_image_blocks_inside_the_tool_result():
+    image = ImageContent(data="QUJD", mime_type="image/jpeg")
+    msg = ToolResultMessage(tool_call_id="c1", tool_name="review_frames", content=[TextContent(text="2 frames"), image])
+
+    [sent] = anthropic_mod._convert_messages(LLMContext(messages=[msg]))
+
+    block = sent["content"][0]
+    assert sent["role"] == "user" and block["type"] == "tool_result" and block["tool_use_id"] == "c1"
+    assert [part["type"] for part in block["content"]] == ["text", "image"]
+    assert block["content"][1]["source"] == {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}

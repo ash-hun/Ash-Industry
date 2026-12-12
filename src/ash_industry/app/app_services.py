@@ -9,9 +9,11 @@ if TYPE_CHECKING:
     from ash_industry.core.skills.skills_registry import SkillRegistry
     from ash_industry.core.policy.approval_rules import ApprovalRules
     from ash_industry.core.procedures.learner import ProcedureLearner
+    from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.external.inbox import ExternalEventInbox
     from ash_industry.core.policy.pipeline import SecurityPipeline
     from ash_industry.core.proactive.triggers import ActivityClock
+    from ash_industry.core.policy.decision_log import DecisionLog
     from ash_industry.memory.memory_service import MemoryService
     from ash_industry.model_layer.model_types import ModelConfig
     from ash_industry.core.policy.sandbox import DefaultSandbox
@@ -34,6 +36,8 @@ class AppServices:
     openloop_store: "OpenLoopStore | None" = None
     user_model_store: "UserModelStore | None" = None
     external_inbox: "ExternalEventInbox | None" = None
+    budget: "BudgetLedger | None" = None
+    decision_log: "DecisionLog | None" = None
 
     def with_security(self, pipeline: "SecurityPipeline", sandbox: "DefaultSandbox") -> "AppServices":
         """같은 서비스에 세션 전용 파이프라인과 sandbox 만 바꾼 사본. 원본은 그대로 둔다."""

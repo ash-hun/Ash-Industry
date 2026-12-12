@@ -4,6 +4,7 @@ import json
 import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any
+from dataclasses import field, dataclass
 from collections.abc import Callable, AsyncIterator
 
 from ash_industry.core.tools.tool_artifacts import docs_artifacts, artifacts_from_result, collect_peer_artifacts
@@ -11,7 +12,7 @@ from ash_industry.core.tools.tools_registry import AshTool
 from ash_industry.common.logger import get_logger
 
 if TYPE_CHECKING:
-    from ash_industry.model_layer.model_types import Artifact, ToolResultMessage
+    from ash_industry.model_layer.model_types import Artifact, ImageContent, ToolResultMessage
     from ash_industry.core.tools.tools_registry import ToolRegistry
     from ash_industry.core.policy.mcp_gate import McpGate
     from ash_industry.ash_config import MCPServerConfig
@@ -49,19 +50,20 @@ class MCPToolWrapper(AshTool):
         from ash_industry.model_layer.model_types import TextContent, ToolResultMessage
 
         try:
-            result_text = await asyncio.wait_for(
-                call_mcp_tool(self._server, self.name, params),
+            result = await asyncio.wait_for(
+                call_mcp_tool_result(self._server, self.name, params),
                 timeout=self._server.timeout,
             )
             if self._gate is not None:
                 self._gate.record_result(self.name, ok=True)
             rule = ARTIFACT_RULES.get(self._server.name)
-            artifacts = rule(result_text) if rule is not None else []
+            artifacts = rule(result.text) if rule is not None else []
             collect_peer_artifacts(artifacts)
+            # 그림은 이번 턴 모델 호출에만 간다. 기록에는 글만 남는다(harness 가 떼어 낸다)
             return ToolResultMessage(
                 tool_call_id=tool_call_id,
                 tool_name=self.name,
-                content=[TextContent(text=result_text)],
+                content=[TextContent(text=result.text), *result.images],
                 artifacts=artifacts,
             )
         except TimeoutError:
@@ -190,10 +192,23 @@ async def _list_mcp_tools(server: "MCPServerConfig") -> list[dict[str, Any]]:
         return _tools_to_dicts(result.tools)
 
 
+@dataclass(frozen=True)
+class McpToolResult:
+    """도구가 돌려준 글과 그림. 글은 결과물 규칙과 기록에 쓰고, 그림은 이번 턴 모델 호출에만 붙인다."""
+
+    text: str
+    images: list["ImageContent"] = field(default_factory=list)
+
+
 async def call_mcp_tool(server: "MCPServerConfig", tool_name: str, params: dict[str, Any]) -> str:
+    """글만 쓰는 호출자(외부 트리거, 문서 다리)용."""
+    return (await call_mcp_tool_result(server, tool_name, params)).text
+
+
+async def call_mcp_tool_result(server: "MCPServerConfig", tool_name: str, params: dict[str, Any]) -> McpToolResult:
     async with _open_session(server) as session:
         result = await session.call_tool(tool_name, params)
-        return _extract_result_text(result)
+        return _result_of(result)
 
 
 def _build_http_headers(server: "MCPServerConfig") -> dict[str, str] | None:
@@ -232,14 +247,20 @@ def _annotations_dict(annotations: Any) -> dict[str, Any] | None:
     return dump(by_alias=True, exclude_none=True) if callable(dump) else None
 
 
-def _extract_result_text(result: Any) -> str:
+def _result_of(result: Any) -> McpToolResult:
+    """글 블록은 줄로 잇고, 그림 블록(base64)은 따로 모은다. 그 밖의 블록은 JSON 글로."""
+    from ash_industry.model_layer.model_types import ImageContent
+
     parts: list[str] = []
+    images: list[ImageContent] = []
     for block in result.content:
         if hasattr(block, "text"):
             parts.append(block.text)
+        elif getattr(block, "type", "") == "image" and isinstance(getattr(block, "data", None), str):
+            images.append(ImageContent(data=block.data, mime_type=str(getattr(block, "mime_type", "image/png"))))
         else:
             try:
                 parts.append(json.dumps(block.model_dump()))
             except Exception:
                 parts.append(str(block))
-    return "\n".join(parts) or "(empty)"
+    return McpToolResult("\n".join(parts) or "(empty)", images)

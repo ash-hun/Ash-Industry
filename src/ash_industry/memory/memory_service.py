@@ -111,6 +111,7 @@ TIMELINE_CANDIDATES = 120
 # 빠진 대상 하나로 다시 찾을 때 받는 후보 수. 창 안의 턴과 이미 보인 항목을 거르고 첫 하나만 쓴다
 COVERAGE_CANDIDATES = 3
 TURN_STEPS = "steps"  # 턴 일화 metadata: 성공한 도구 호출 [{name, args}]. 절차 정제의 재료
+TURN_MANIFEST = "manifest"  # 턴 일화 metadata: {model, provider, prompt_sha, tools_sha}
 MAX_TURN_STEPS = 10
 MAX_STEP_ARG_CHARS = 200  # 파일 본문 같은 긴 인자는 잘라도 절차는 읽힌다
 # 절차 정제가 훑는 최근 일화 수. 사고 로그와 저널은 따라 할 작업이 아니라 뺀다
@@ -291,11 +292,12 @@ class MemoryService:
         failed: bool = False,
         steps: Sequence[tuple[str, dict[str, Any]]] = (),
         overflow: bool = False,
+        manifest: Mapping[str, str] | None = None,
     ) -> list[str]:
         """이번 턴에 떠올린 항목 중 답에 쓰인 것만 되뇌기로 센다. 두 번 불러도 한 번만 센다.
 
         이번 턴을 EDM 에 쓴다. tools 는 이번 턴에 부른 도구 순서, failed 는 도구나 모델 실패,
-        steps 는 성공한 도구 호출(이름, 인자)이다.
+        steps 는 성공한 도구 호출(이름, 인자), manifest 는 모델과 프롬프트 판(성패를 귀속할 근거)이다.
 
         # ponytail: 항목 낱말이 답에 절반 넘게 나와야 쓰였다고 본다(긴 일화는 덜 잡힌다), 누락이 보이면 임베딩 유사도로
         """
@@ -305,7 +307,7 @@ class MemoryService:
         if turn is not None:
             turn_id = await self.record_turn(
                 turn[0], turn[1], answer, scope, task_type=tools[0] if tools else CHAT_TASK, failed=failed,
-                tools=tools, steps=steps, overflow=overflow,
+                tools=tools, steps=steps, overflow=overflow, manifest=manifest,
             )
             prior = [item for item in cued if item.kind is MemoryKind.SEMANTIC]
             if prior and is_correction(turn[1]):
@@ -330,6 +332,7 @@ class MemoryService:
         tools: Sequence[str] = (),
         steps: Sequence[tuple[str, dict[str, Any]]] = (),
         overflow: bool = False,
+        manifest: Mapping[str, str] | None = None,
     ) -> str:
         """턴 하나를 EDM 일화로 쓴다. 같은 세션의 같은 턴 번호면 같은 항목을 덮어 두 번 불러도 하나다.
 
@@ -348,7 +351,9 @@ class MemoryService:
                       TURN_STEPS: [{"name": n, "args": _short_args(a)} for n, a in steps[:MAX_TURN_STEPS]],
                       TURN_PARTS: len(parts),
                       # 루프가 max_turns 를 넘겨 이어갔다. 단계가 너무 컸다는 근거로 실패 반성이 읽는다
-                      **({"overflow": True} if overflow else {})},
+                      **({"overflow": True} if overflow else {}),
+                      # 모델과 지시문 판. 모델을 바꾼 뒤 성패가 달라졌는지 일화만 보고 가를 수 있다
+                      **({TURN_MANIFEST: dict(manifest)} if manifest else {})},
             item_id=main_id,
         )
         for number, part in enumerate(parts, start=1):

@@ -3,8 +3,8 @@
 import json
 import time
 import asyncio
-from typing import Any, cast
-from collections.abc import Awaitable, Callable
+from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
 
 from ash_industry.agent_layer.agent_types import (
     AgentContext,
@@ -46,6 +46,7 @@ from ash_industry.agent_layer.loop_overflow import (
 )
 from ash_industry.agent_layer.turn_inbox import QueuedMessage, join_queued
 from ash_industry.agent_layer.prompt_measure import measure_prompt
+from ash_industry.agent_layer.turn_budget import TurnBudget
 from ash_industry.model_layer.stream import stream
 from ash_industry.common.logger import get_logger
 
@@ -54,6 +55,10 @@ logger = get_logger(__name__)
 AgentEventSink = Callable[[AgentEvent], Awaitable[None]]
 # 일하는 동안 사용자가 보낸 말을 꺼내는 함수. 꺼내면 대기열이 빈다
 DrainQueue = Callable[[], list[QueuedMessage]]
+# 루프가 만든 메시지를 만든 즉시 기록에 남기는 함수. 도구 호출은 실행 전에, 결과는 돌아온 직후에 남는다
+RecordMessage = Callable[[Message], Awaitable[None]]
+# 루프가 끝났는데 결과가 없는 도구 호출에 붙이는 결과
+NOT_EXECUTED_RESULT = "Tool was not executed (loop ended before execution)"
 
 # 도구 결과를 받고 빈 답으로 끝내면 한 번만 다시 묻는다. 실서버에서 gemma4:e4b 가 출력 1토큰으로 끝내
 # 사용자가 도구 결과를 못 받는 것을 봤다. 이 문구는 LLM 호출에만 붙고 대화 기록에는 남지 않는다
@@ -61,6 +66,8 @@ DrainQueue = Callable[[], list[QueuedMessage]]
 DENIED_REPLY = "승인이 거부되어 {tools} 실행을 멈췄습니다. 필요하면 다시 요청해 주세요."
 DENIED_TIMEOUT_REPLY = "승인 요청에 시간 안에 답이 없어 {tools} 실행을 멈췄습니다. 필요하면 다시 요청해 주세요."
 EMPTY_REPLY_NUDGE = "위 도구 결과를 바탕으로 사용자에게 답을 정리해 주세요. 결과에 있는 숫자와 링크를 그대로 씁니다."
+# 하루 비용 상한에 닿아 모델을 부르지 않고 턴을 닫는 말
+BUDGET_REPLY = "오늘 쓸 수 있는 비용을 다 써서 여기서 멈춥니다({reason}). 내일 다시 시켜 주세요."
 
 
 async def run_agent_loop(
@@ -71,8 +78,12 @@ async def run_agent_loop(
     signal: asyncio.Event | None = None,
     agent_name: str | None = None,
     drain_queue: DrainQueue | None = None,
+    record: RecordMessage | None = None,
+    budget: TurnBudget | None = None,
 ) -> AssistantMessage | None:
     """drain_queue 를 주면 도구 결과를 받은 뒤 다음 호출 전에 사용자가 그동안 보낸 말을 같은 턴의 맥락에 붙인다.
+    record 를 주면 context.messages 에 붙이는 메시지마다 바로 부른다. 프로세스가 죽어도 한 데까지가 남는다.
+    budget 을 주면 모델을 부르기 전에 상한을 묻고 부른 뒤 사용량을 적는다. 닿았으면 그 자리에서 턴을 닫는다.
 
     Pi: runAgentLoop() 패턴.
     LLM 호출 → 툴 실행 → 반복. stop 이면 끝난다. max_turns 를 다 쓰고도 도구를 부르던 중이면
@@ -95,12 +106,20 @@ async def run_agent_loop(
 
             await emit(TurnStartEvent(turn=turn))
 
+            reason = budget.exhausted() if budget is not None else None
+            if reason is not None:
+                final_message = _reply(context, BUDGET_REPLY.format(reason=reason))
+                await emit(MessageUpdateEvent(text_delta=final_message.text()))
+                await _keep(context, [final_message], record)
+                break
             assistant_msg = await _stream_assistant(context, config, emit, signal, nudge=directive)
             spent = _add_usage(spent, assistant_msg.usage)
+            await _charge(budget, context, assistant_msg)
             if _empty_after_tools(assistant_msg, context.messages) and not (signal and signal.is_set()):
                 nudge = EMPTY_REPLY_NUDGE if directive is None else f"{directive}\n\n{EMPTY_REPLY_NUDGE}"
                 assistant_msg = await _stream_assistant(context, config, emit, signal, nudge=nudge)
                 spent = _add_usage(spent, assistant_msg.usage)
+                await _charge(budget, context, assistant_msg)
             final_message = assistant_msg
             if assistant_msg.error_message is not None:
                 # provider 에러: 빈 assistant 메시지를 히스토리에 남기면 다음 호출이 400으로 깨진다
@@ -109,9 +128,10 @@ async def run_agent_loop(
                 # 출력 상한에 잘렸다. 잘린 도구 호출 인자는 쓸 수 없고, 말없이 끝내면 사용자는 무슨 일인지 모른다
                 final_message = _reply(context, TRUNCATED_REPLY)
                 await emit(MessageUpdateEvent(text_delta=TRUNCATED_REPLY))
-                context.messages.append(final_message)
+                await _keep(context, [final_message], record)
                 break
-            context.messages.append(assistant_msg)
+            # 도구를 돌리기 전에 호출을 남긴다. 실행 중 죽으면 재시작 뒤 결과 없는 호출로 보여 중단을 모델에 알린다
+            await _keep(context, [assistant_msg], record)
 
             tool_calls = assistant_msg.tool_calls()
             if not tool_calls or assistant_msg.stop_reason != "tool_use":
@@ -121,7 +141,7 @@ async def run_agent_loop(
                 break
 
             tool_results = await _execute_tools(tool_calls, tool_executor, config, emit, signal)
-            context.messages.extend(tool_results)
+            await _keep(context, tool_results, record)
             if tool_results and all(r.denied for r in tool_results):
                 final_message = _denied_reply(context, tool_results)
             elif tool_results and all(r.final and not r.is_error for r in tool_results):
@@ -130,10 +150,10 @@ async def run_agent_loop(
             else:
                 # 멈출 턴은 대기 말을 꺼내지 않는다. 꺼내면 답하지 못한 채 사라지고, 남겨 두면 다음 턴이 받는다
                 if not (signal and signal.is_set()):
-                    await _deliver_queued(context, drain_queue, emit)
+                    await _deliver_queued(context, drain_queue, emit, record)
                 continue
             await emit(MessageUpdateEvent(text_delta=final_message.text()))
-            context.messages.append(final_message)
+            await _keep(context, [final_message], record)
             break
         else:
             # 마지막 차례까지 도구를 부르고 끝났다. 끊지 않고 한 것과 남은 단계를 정리해 한 번 더 이어간다
@@ -144,16 +164,16 @@ async def run_agent_loop(
                 if signal and signal.is_set():
                     break
                 if overflow_action(overflows - 1) == "resume":
-                    budget = resume_budget(config.max_turns)
-                    directive = resume_directive(summary, budget)
-                    limit = turn + 1 + budget
+                    extra = resume_budget(config.max_turns)
+                    directive = resume_directive(summary, extra)
+                    limit = turn + 1 + extra
                     continue
                 final_message = _reply(context, summary)
                 await emit(MessageUpdateEvent(text_delta=summary))
-                context.messages.append(final_message)
+                await _keep(context, [final_message], record)
         break
 
-    _close_dangling_tool_calls(context.messages)
+    await _keep(context, close_open_tool_calls(context.messages, NOT_EXECUTED_RESULT), record)
 
     await emit(AgentEndEvent(
         session_id=context.session_id,
@@ -166,12 +186,27 @@ async def run_agent_loop(
     return final_message
 
 
-async def _deliver_queued(context: AgentContext, drain_queue: DrainQueue | None, emit: AgentEventSink) -> None:
+async def _charge(budget: TurnBudget | None, context: AgentContext, message: AssistantMessage) -> None:
+    if budget is not None and message.error_message is None:
+        await budget.charge(context.model.model, message.usage)
+
+
+async def _keep(context: AgentContext, messages: Sequence[Message], record: RecordMessage | None) -> None:
+    """메시지를 맥락에 붙이고 record 가 있으면 그 자리에서 남긴다. 기록이 실패하면 턴이 멈춘다."""
+    for message in messages:
+        context.messages.append(message)
+        if record is not None:
+            await record(message)
+
+
+async def _deliver_queued(
+    context: AgentContext, drain_queue: DrainQueue | None, emit: AgentEventSink, record: RecordMessage | None,
+) -> None:
     """도구 결과 뒤, 다음 호출 전. 그동안 사용자가 보낸 말을 사용자 메시지 하나로 붙여 모델이 이어서 읽게 한다."""
     items = drain_queue() if drain_queue is not None else []
     if not items:
         return
-    context.messages.append(UserMessage(content=join_queued(items)))
+    await _keep(context, [UserMessage(content=join_queued(items))], record)
     await emit(QueueDeliveredEvent(session_id=context.session_id, items=[item.to_dict() for item in items]))
 
 
@@ -227,32 +262,18 @@ def _empty_after_tools(message: AssistantMessage, history: list[Message]) -> boo
     )
 
 
-def _close_dangling_tool_calls(messages: list[Message]) -> None:
-    """마지막 assistant tool_use 중 결과가 없는 것에 에러 결과를 붙인다.
+def close_open_tool_calls(messages: list[Message], text: str) -> list[ToolResultMessage]:
+    """결과가 없는 tool_use 마다 text 를 담은 오류 결과를 만든다. 붙이지는 않는다. 순수 함수.
 
-    max_turns 소진·abort·executor 부재로 루프가 끊기면 tool_use만 남는데, 그 히스토리로
-    다음 호출을 하면 provider가 tool_result 누락으로 거부한다(Anthropic 400).
+    max_turns 소진, abort, executor 부재로 루프가 끊기거나 도구 실행 중 프로세스가 죽으면 tool_use 만 남는데,
+    그 히스토리로 다음 호출을 하면 provider 가 tool_result 누락으로 거부한다(Anthropic 400).
     """
-    last_assistant = next(
-        (i for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], AssistantMessage)),
-        None,
-    )
-    if last_assistant is None:
-        return
-    answered = {
-        m.tool_call_id for m in messages[last_assistant + 1 :] if isinstance(m, ToolResultMessage)
-    }
-    # 위 next() 가 AssistantMessage 인 위치만 골랐다
-    last = cast(AssistantMessage, messages[last_assistant])
-    for tc in last.tool_calls():
-        if tc.id in answered:
-            continue
-        messages.append(ToolResultMessage(
-            tool_call_id=tc.id,
-            tool_name=tc.name,
-            content=[TextContent(text="Tool was not executed (loop ended before execution)")],
-            is_error=True,
-        ))
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolResultMessage)}
+    return [
+        ToolResultMessage(tool_call_id=tc.id, tool_name=tc.name, content=[TextContent(text=text)], is_error=True)
+        for m in messages if isinstance(m, AssistantMessage)
+        for tc in m.tool_calls() if tc.id not in answered
+    ]
 
 
 def _system_suffix(context: AgentContext) -> str | None:

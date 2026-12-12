@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ash_industry.core.multi_agent.factory import AgentDefinition
     from ash_industry.core.procedures.learner import ProcedureLearner
     from ash_industry.app.extension_watcher import ExtensionWatcher
+    from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.notify.discord_voice import DiscordVoice
     from ash_industry.core.tools.tools_registry import ToolRegistry
     from ash_industry.app.extension_loader import ExtensionContext
@@ -83,11 +84,16 @@ class InfraBuilder:
         approval_rules = ApprovalRules(settings.security.approvals_path)
         # MCP 도구 정책 문도 앱에 하나. 로더가 도구를 색인하고 세션별 sandbox 가 같은 문에 묻는다
         self._mcp_gate = self.build_mcp_gate() if settings.mcp_servers else None
+        # 결정 기록도 앱에 하나. 모든 sandbox 와 성찰 세션이 같은 파일에 쓴다
+        from ash_industry.core.policy.decision_log import DecisionLog
+
+        self._decision_log = DecisionLog(path=settings.security.decision_log_path)
         sandbox = DefaultSandbox(
             dangerous_patterns=settings.security.dangerous_commands,
             require_approval_for=settings.security.require_approval_for,
             approval_rules=approval_rules,
             mcp_gate=self._mcp_gate,
+            decision_log=self._decision_log,
         )
         pipeline = SecurityPipeline(
             validator=DefaultInputValidator(max_length=settings.security.input_max_length),
@@ -102,7 +108,10 @@ class InfraBuilder:
         agent_defs = asyncio.run(
             self.load_extensions(session_repo, tool_registry, skill_registry, plugin_runner, procedure_store)
         )
-        scheduler = self.build_scheduler(session_repo, tool_registry, model_config, plugin_runner, skill_registry)
+        budget = self.build_budget()
+        scheduler = self.build_scheduler(
+            session_repo, tool_registry, model_config, plugin_runner, skill_registry, budget,
+        )
         if scheduler is not None:
             from ash_industry.core.slash.schedule_cmd import make_schedule_handler
             from ash_industry.core.scheduler.classify import make_llm_classifier
@@ -171,6 +180,8 @@ class InfraBuilder:
             openloop_store=openloop_store,
             user_model_store=user_model_store,
             external_inbox=external_inbox,
+            budget=budget,
+            decision_log=self._decision_log,
         )
         orchestration = self.build_subagents(ctx, services, agent_defs)
         self.register_commands(ctx, services, procedure_store, agent_defs, orchestration)
@@ -407,6 +418,7 @@ class InfraBuilder:
         model_config: "ModelConfig",
         plugin_runner: "PluginRunner",
         skill_registry: "SkillRegistry",
+        budget: "BudgetLedger | None" = None,
     ) -> "SchedulerService | None":
         """croniter 가 없으면 서비스의 루프가 조용히 건너뛴다."""
         scfg = self._settings.scheduler
@@ -425,7 +437,20 @@ class InfraBuilder:
             skill_registry=skill_registry,
             dangerous_patterns=self._settings.security.dangerous_commands,
             mcp_gate=self._mcp_gate,
+            budget=budget,
+            decision_log=self._decision_log,
         )
+
+    def build_budget(self) -> "BudgetLedger | None":
+        """하루 비용 상한이 0 이면 원장을 두지 않는다(적지도 막지도 않는다)."""
+        cfg = self._settings.budget
+        if cfg.daily_usd <= 0:
+            return None
+        from ash_industry.core.budget.budget_ledger import BudgetLedger
+
+        ledger = BudgetLedger(daily_usd=cfg.daily_usd, path=cfg.path)
+        logger.info(f"[Budget] daily limit ${cfg.daily_usd:.2f} per agent, ledger {cfg.path}")
+        return ledger
 
     def build_embedder(self) -> "Embedder | None":
         """메모리 의미 검색과 같은 약속 판정이 함께 쓰는 임베딩. ASH_MEMORY__EMBEDDING_* 설정 하나를 따른다."""
@@ -530,7 +555,7 @@ class InfraBuilder:
             seen = InMemorySeenStore(ttl_sec=cfg.seen_ttl_sec, max_keys=cfg.seen_max_keys)
         else:
             seen = JsonlSeenStore(path=cfg.seen_path, ttl_sec=cfg.seen_ttl_sec, max_keys=cfg.seen_max_keys)
-        inbox = ExternalEventInbox(maxlen=cfg.inbox_max_events)
+        inbox = ExternalEventInbox(maxlen=cfg.inbox_max_events, seen=seen)
         trigger = ExternalTrigger()
         poller = ExternalEventPoller(
             sources,  # type: ignore[arg-type]  # McpToolSource 목록을 ExternalSource 목록으로 넘긴다(list 불변성)

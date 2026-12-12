@@ -98,10 +98,10 @@ class DictSessionRepo(SessionRepo):
     async def get_meta(self, session_id: str) -> SessionMetadata | None:
         return self._metas.get(session_id)
 
-    async def get_messages(self, session_id: str) -> list[Message]:
+    async def get_messages(self, session_id: str, skip_turns: Collection[str] = ()) -> list[Message]:
         return list(self._messages.get(session_id, []))
 
-    async def append(self, session_id: str, message: Message) -> str:
+    async def append(self, session_id: str, message: Message, turn_id: str | None = None) -> str:
         self._messages.setdefault(session_id, []).append(message)
         return self._new_id()
 

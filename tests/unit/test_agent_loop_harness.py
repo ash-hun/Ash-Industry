@@ -1,6 +1,7 @@
 """agent_loop: AgentHarness 의 세션 영속, 작업 기억 변환, 이벤트 구독, 중단, 기억 강화를 검증한다."""
 
 import pytest
+import asyncio
 
 from ash_industry.agent_layer.agent_types import (
     AgentEndEvent,
@@ -10,6 +11,7 @@ from ash_industry.agent_layer.agent_types import (
     InnerThoughtEvent,
 )
 from ash_industry.model_layer.model_types import (
+    ImageContent,
     Message,
     TextContent,
     ToolResultMessage,
@@ -17,8 +19,9 @@ from ash_industry.model_layer.model_types import (
     UserMessage,
 )
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
+from ash_industry.agent_layer.harness import INTERRUPTED_RESULT, AgentHarness, without_images
 from ash_industry.agent_layer.loop_overflow import FALLBACK_HEADER
-from ash_industry.agent_layer.harness import AgentHarness
+from ash_industry.agent_layer.turn_channel import TurnChannel
 
 
 class SpyMemory:
@@ -35,11 +38,13 @@ class SpyMemory:
         return [UserMessage(content=self._prefix), *messages]
 
     async def reinforce(
-        self, answer: str, context: dict, *, tools=(), failed: bool = False, steps=(), overflow: bool = False
+        self, answer: str, context: dict, *, tools=(), failed: bool = False, steps=(), overflow: bool = False,
+        manifest=None,
     ) -> list[str]:
         self.reinforced = (answer, list(tools), failed)
         self.steps = list(steps)
         self.overflow = overflow
+        self.manifest = manifest
         return []
 
 
@@ -298,6 +303,100 @@ async def test_tool_turn_persists_tool_use_and_tool_result(faux_model_with_respo
     assert stored[1].tool_calls()[0].id == stored[2].tool_call_id
 
 
+async def _run_until_the_tool_starts_then_kill(harness: AgentHarness, text: str, stored: list[list[str]]) -> None:
+    """도구가 돌기 시작한 순간 턴을 끊는다. 프로세스 종료가 도구 실행 중인 턴을 취소하는 것과 같다."""
+    started = asyncio.Event()
+
+    async def hang(tool_call_id, tool_name, params):
+        stored.append([type(m).__name__ for m in await harness._session_repo.get_messages("s1")])
+        started.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(harness.run(text, tool_executor=hang))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_tool_call_is_recorded_before_the_tool_runs_and_survives_a_crash(faux_model_with_response, repo):
+    model = faux_model_with_response("", tool_calls=[{"id": "c1", "name": "bash", "arguments": {"command": "ls"}}])
+    stored_when_tool_ran: list[list[str]] = []
+
+    await _run_until_the_tool_starts_then_kill(_harness(model, repo), "목록 봐", stored_when_tool_ran)
+
+    assert stored_when_tool_ran == [["UserMessage", "AssistantMessage"]]
+    assert [type(m).__name__ for m in await repo.get_messages("s1")] == ["UserMessage", "AssistantMessage"]
+
+
+async def test_next_run_tells_the_model_an_unanswered_tool_call_was_interrupted(repo):
+    provider = ScriptedProvider([tool_turn(("c1", "bash", {"command": "ls"})), text_turn("확인했어요")])
+    model = register(provider)
+
+    await _run_until_the_tool_starts_then_kill(_harness(model, repo), "목록 봐", [])
+    ran: list[str] = []
+
+    async def executor(tool_call_id, tool_name, params):
+        ran.append(tool_name)
+        return ToolResultMessage(tool_call_id=tool_call_id, tool_name=tool_name, content=[TextContent(text="ok")])
+
+    result = await _harness(model, repo).run("어떻게 됐어?", tool_executor=executor)
+
+    assert result is not None and result.text() == "확인했어요"
+    assert ran == []
+    seen = provider.calls[-1].messages
+    interrupted = [m for m in seen if isinstance(m, ToolResultMessage)]
+    assert [(m.tool_call_id, m.is_error, m.content[0].text) for m in interrupted] == [("c1", True, INTERRUPTED_RESULT)]
+    # 중단 표시는 모델에만 보이고 기록에는 남지 않는다
+    assert [type(m).__name__ for m in await repo.get_messages("s1")] == [
+        "UserMessage", "AssistantMessage", "UserMessage", "AssistantMessage",
+    ]
+
+
+async def test_detached_turn_is_hidden_from_the_next_turn_until_it_finishes(repo):
+    provider = ScriptedProvider([tool_turn(("c1", "render", {})), text_turn("맑아요"), text_turn("렌더 끝")])
+    harness = _harness(register(provider), repo)
+    gate = asyncio.Event()
+
+    async def slow(tool_call_id, tool_name, params):
+        await gate.wait()
+        return ToolResultMessage(tool_call_id=tool_call_id, tool_name=tool_name, content=[TextContent(text="ok")])
+
+    async def sink(event: AgentEvent) -> None:
+        return None
+
+    channel = TurnChannel(sink)
+    background = asyncio.create_task(harness.run("영상 만들어", tool_executor=slow, channel=channel))
+    await asyncio.sleep(0)
+    while len(provider.calls) < 1 or not channel.tools:
+        await asyncio.sleep(0.01)
+    channel.detach()
+    harness.detach_foreground()
+    channel.recordable.set()  # 세션이 선응답을 남긴 뒤 푼다
+
+    reply = await harness.run("날씨?", tool_executor=slow)
+
+    assert reply is not None and reply.text() == "맑아요"
+    assert all(not isinstance(m, ToolResultMessage) for m in provider.calls[1].messages)
+    assert harness.background_turns == {channel.turn_id}
+    gate.set()
+    await background
+    assert harness.background_turns == set()
+    assert [type(m).__name__ for m in await repo.get_messages("s1")] == [
+        "UserMessage", "UserMessage", "AssistantMessage", "AssistantMessage", "ToolResultMessage", "AssistantMessage",
+    ]
+
+
+async def test_reinforce_gets_the_model_and_prompt_manifest(faux_model_with_response, repo):
+    memory = SpyMemory()
+    harness = _harness(faux_model_with_response("ok"), repo, memory, system_prompt="너는 집사다")
+
+    await harness.run("안녕")
+
+    assert memory.manifest["model"] == "faux-model" and memory.manifest["provider"] == "faux"
+    assert len(memory.manifest["prompt_sha"]) == 12 and len(memory.manifest["tools_sha"]) == 12
+
+
 async def test_provider_error_persists_only_the_user_message(repo):
     model = register(ScriptedProvider([[ErrorEvent(message="down", code="e")]]))
     harness = _harness(model, repo, SpyMemory())
@@ -366,3 +465,31 @@ def test_with_images_adds_pictures_to_the_last_user_message_only():
     assert out[0] is first and last.content == "이거 봐"
     assert out[1].content == [TextContent(text="이거 봐"), image]
     assert with_images([], [image]) == []
+
+
+def test_without_images_strips_pictures_from_tool_results_only():
+    image = ImageContent(data="QUJD", mime_type="image/jpeg")
+    with_picture = ToolResultMessage(tool_call_id="c1", tool_name="t", content=[TextContent(text="ok"), image])
+    plain = ToolResultMessage(tool_call_id="c2", tool_name="t", content=[TextContent(text="ok")])
+    user = UserMessage(content=[TextContent(text="hi"), image])
+
+    assert [c.type for c in without_images(with_picture).content] == ["text"]
+    assert without_images(plain) is plain and without_images(user) is user
+
+
+async def test_tool_result_images_reach_the_model_but_not_the_record(faux_model_with_response, repo):
+    model = faux_model_with_response(
+        "", tool_calls=[{"id": "c1", "name": "review_frames", "arguments": {}}]
+    )
+
+    async def executor(tool_call_id, tool_name, params):
+        return ToolResultMessage(
+            tool_call_id=tool_call_id, tool_name=tool_name,
+            content=[TextContent(text="2 frames"), ImageContent(data="QUJD", mime_type="image/jpeg")],
+        )
+
+    harness = _harness(model, repo, loop_config=AgentLoopConfig(max_turns=1))
+    await harness.run("프레임 보자", tool_executor=executor)
+
+    stored = [m for m in await repo.get_messages("s1") if isinstance(m, ToolResultMessage)]
+    assert stored and all(c.type == "text" for m in stored for c in m.content)

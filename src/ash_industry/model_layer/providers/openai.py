@@ -1,6 +1,7 @@
 """[model_layer] OpenAI Chat Completions 스트리밍을 공통 스트림 이벤트로 바꾸는 프로바이더."""
 
 import json
+import httpx
 from typing import Any
 import openai as openai_sdk
 from collections.abc import AsyncIterator
@@ -21,6 +22,9 @@ from ash_industry.model_layer.model_types import (
     Usage,
 )
 from ash_industry.model_layer.providers.provider_base import Provider
+
+# 도구 결과의 그림을 담은 user 메시지의 머리글. 모델이 사용자 첨부와 헷갈리지 않게 출처를 적는다
+TOOL_IMAGES_NOTE = "[도구 결과 그림. 바로 앞 도구 결과의 순서대로]"
 
 
 class OpenAIProvider(Provider):
@@ -113,7 +117,8 @@ class OpenAIProvider(Provider):
             if reason is not None:
                 yield StopEvent(reason=reason, usage=usage)
 
-        except openai_sdk.APIError as exc:
+        except (openai_sdk.APIError, httpx.HTTPError) as exc:
+            # 절전 복귀 직후 스트림이 끊기면(incomplete chunked read) SDK 오류가 아니라 전송 오류로 온다
             yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)))
 
 
@@ -122,8 +127,18 @@ def _convert_messages(context: LLMContext) -> list[dict[str, Any]]:
     system = context.full_system_prompt()
     if system:
         result.append({"role": "system", "content": system})
+    # tool 메시지에는 그림을 못 싣는다. 도구 결과의 그림은 그 턴의 tool 메시지들이 끝난 뒤 user 메시지 하나로 보낸다
+    # (tool 메시지 사이에 다른 역할이 끼면 tool_calls 응답 순서가 깨진다)
+    pending_images: list[dict[str, Any]] = []
+
+    def flush_images() -> None:
+        if pending_images:
+            result.append({"role": "user", "content": [{"type": "text", "text": TOOL_IMAGES_NOTE}, *pending_images]})
+            pending_images.clear()
 
     for msg in context.messages:
+        if msg.role != "tool_result":
+            flush_images()
         if msg.role == "user":
             content = msg.content if isinstance(msg.content, str) else _content_to_api(msg.content)
             result.append({"role": "user", "content": content})
@@ -151,7 +166,9 @@ def _convert_messages(context: LLMContext) -> list[dict[str, Any]]:
                 "tool_call_id": msg.tool_call_id,
                 "content": "\n".join(c.text for c in msg.content if hasattr(c, "text")),
             })
+            pending_images.extend(_content_to_api([c for c in msg.content if c.type == "image"]))
 
+    flush_images()
     return result
 
 

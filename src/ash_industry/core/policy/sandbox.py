@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from ash_industry.core.policy.pipeline import ApprovalResult, Decision, PolicyResult, SandboxBlocked, SandboxProtocol
 from ash_industry.core.policy.approval_rules import ApprovalRule, ApprovalRules, describe, suggest_pattern
 from ash_industry.ash_config import DEFAULT_DANGEROUS_COMMANDS
+from ash_industry.core.policy.decision_log import DecisionLog
 from ash_industry.core.policy.mcp_gate import McpGate
 from ash_industry.common.logger import get_logger
 
@@ -40,7 +41,10 @@ class DefaultSandbox(SandboxProtocol):
         mcp_gate: McpGate | None = None,
         agent_id: str = "main",
         auto_approve: Callable[[], bool] | None = None,
+        decision_log: DecisionLog | None = None,
     ) -> None:
+        # 모든 판정을 근거와 함께 남긴다. None 이면 남기지 않는다
+        self._decision_log = decision_log
         # None 이면 기본 목록, 빈 목록이면 차단을 끈다. 설정에서 []를 주면 그 뜻 그대로 따른다
         patterns = DEFAULT_DANGEROUS_COMMANDS if dangerous_patterns is None else dangerous_patterns
         self._patterns = [re.compile(p, re.IGNORECASE) for p in patterns]
@@ -84,24 +88,33 @@ class DefaultSandbox(SandboxProtocol):
         """이 호출을 실행해도 되는가. 위험 명령 → 승인 불필요 → 기억된 규칙 → 사용자에게 질문 순으로 결정한다.
 
         규칙은 사용자가 승인 화면에서 "항상 허용"을 골랐을 때만 생긴다. 코드가 먼저 넓히지 않는다.
+        판정과 그 근거(source)는 결정 기록에 남는다.
         """
+        decision, source, mcp = await self._decide(tool_name, params)
+        if self._decision_log is not None:
+            self._decision_log.tool(self._agent_id, tool_name, params, decision, source, mcp=mcp)
+        return decision
+
+    async def _decide(self, tool_name: str, params: dict[str, Any]) -> tuple[Decision, str, bool]:
+        """(판정, 근거, MCP 도구인가)."""
         command = params.get(COMMAND_PARAM)
         if isinstance(command, str) and self.dangerous_pattern(command) is not None:
             # 승인과 "항상 허용" 규칙보다 먼저 본다. 사람이 bash 를 늘 허용해도 rm -rf / 는 나가지 않는다
-            return "blocked"
+            return "blocked", "dangerous", False
         verdict = self._mcp_gate.evaluate(self._agent_id, tool_name, params) if self._mcp_gate else None
+        mcp = verdict is not None
         if verdict is not None and verdict.mode == "deny":
             self.policy_reason = verdict.reason
-            return "policy"
+            return "policy", "mcp_deny", mcp
         if verdict is None and not self.is_approval_required(tool_name):
-            return "allow"
+            return "allow", "no_approval_needed", mcp
         if verdict is not None and verdict.mode == "allow":
-            return "allow"
+            return "allow", "mcp_allow", mcp
         if self._rules is not None and self._rules.allows(tool_name, params):
-            return "allow"
+            return "allow", "rule", mcp
         if self.auto_mode():
             logger.info(f"[Sandbox] auto mode allowed '{tool_name}' for agent '{self._agent_id}'")
-            return "allow"
+            return "allow", "auto", mcp
         pattern = suggest_pattern(tool_name, params) if self._rules is not None else ""
         shown = describe(tool_name, params)
         if verdict is not None and self._mcp_gate is not None:
@@ -111,10 +124,10 @@ class DefaultSandbox(SandboxProtocol):
         if choice == ALWAYS:
             if self._rules is not None and pattern:
                 self._rules.add(ApprovalRule(tool=tool_name, pattern=pattern))
-            return "allow"
+            return "allow", "always", mcp
         if choice == TIMEOUT:
-            return "timeout"
-        return "allow" if choice is True else "deny"
+            return "timeout", "timeout", mcp
+        return ("allow", "approved", mcp) if choice is True else ("deny", "denied", mcp)
 
     def set_approval_callback(self, callback: ApprovalCallback) -> None:
         self._approval_callback = callback

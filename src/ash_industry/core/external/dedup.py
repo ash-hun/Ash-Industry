@@ -8,7 +8,7 @@ import hashlib
 import aiofiles
 from typing import Any
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from ash_industry.core.external.external_types import ExternalEvent
 
@@ -139,15 +139,33 @@ def _canonical_text(item: Any) -> str:
         return str(item)
 
 
+def _pick_unseen(events: list[ExternalEvent], seen: Mapping[str, float], limit: int | None) -> list[ExternalEvent]:
+    """seen 에 없는 이벤트를 앞에서부터 limit 개. 같은 키가 겹치면 처음 것만. 순수 함수."""
+    fresh: list[ExternalEvent] = []
+    keys: set[str] = set()
+    for event in events:
+        if limit is not None and len(fresh) >= limit:
+            break
+        if event.key in seen or event.key in keys:
+            continue
+        keys.add(event.key)
+        fresh.append(event)
+    return fresh
+
+
 class SeenStore:
     """이미 본 이벤트 키를 기억해 재발화를 막는 저장소의 기본 클래스.
 
     기본 구현은 아무것도 기억하지 않아 모든 이벤트를 새것으로 통과시킨다.
     """
 
-    async def filter_new(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
-        """처음 보는 이벤트를 limit 개까지 골라 본 것으로 적는다. limit 밖의 새 이벤트는 적지 않아 다음에 다시 온다."""
+    async def unseen(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+        """처음 보는 이벤트를 limit 개까지 고른다. 적지는 않는다. 전한 뒤 mark 로 적어야 다음 조회에서 빠진다."""
         return list(events)[:limit]
+
+    async def mark(self, events: list[ExternalEvent]) -> None:
+        """전한 이벤트를 본 것으로 적는다. 같은 이벤트를 두 번 적어도 하나다."""
+        return None
 
 
 class InMemorySeenStore(SeenStore):
@@ -164,19 +182,15 @@ class InMemorySeenStore(SeenStore):
         self._clock = clock
         self._seen: dict[str, float] = {}
 
-    async def filter_new(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+    async def unseen(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+        self._prune(self._clock())
+        return _pick_unseen(events, self._seen, limit)
+
+    async def mark(self, events: list[ExternalEvent]) -> None:
         now = self._clock()
-        self._prune(now)
-        fresh: list[ExternalEvent] = []
         for event in events:
-            if limit is not None and len(fresh) >= limit:
-                break
-            if event.key in self._seen:
-                continue
             self._seen[event.key] = now
-            fresh.append(event)
         self._prune(now)
-        return fresh
 
     def _prune(self, now: float) -> None:
         if self._ttl > 0:
@@ -236,21 +250,20 @@ class JsonlSeenStore(SeenStore):
             self._prune(self._clock())
             self._loaded = True
 
-    async def filter_new(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+    async def unseen(self, events: list[ExternalEvent], limit: int | None = None) -> list[ExternalEvent]:
+        await self._ensure_loaded()
+        self._prune(self._clock())
+        return _pick_unseen(events, self._seen, limit)
+
+    async def mark(self, events: list[ExternalEvent]) -> None:
         await self._ensure_loaded()
         now = self._clock()
-        fresh: list[ExternalEvent] = []
-        for event in events:
-            if limit is not None and len(fresh) >= limit:
-                break
-            if event.key in self._seen:
-                continue
+        fresh = [e for e in events if e.key not in self._seen]
+        for event in fresh:
             self._seen[event.key] = now
-            fresh.append(event)
         if fresh:
             await self._append(fresh, now)
         self._prune(now)
-        return fresh
 
     async def _append(self, events: list[ExternalEvent], now: float) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

@@ -5,9 +5,9 @@ from typing import Any
 from collections.abc import AsyncIterator
 
 from ash_industry.model_layer.model_types import LLMContext, ModelConfig, StreamEvent, StreamOptions, TextDeltaEvent
+from ash_industry.agent_layer.agent_types import ProactiveMessageEvent, QueueChangedEvent, QueueDeliveredEvent
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
 from ash_industry.model_layer.model_types import TextContent, ToolResultMessage, UserMessage
-from ash_industry.agent_layer.agent_types import QueueChangedEvent, QueueDeliveredEvent
 from ash_industry.agent_layer.thought.ack_writer import SEND_NOW_ACK
 from ash_industry.core.turn import DetachSettings, TurnDetach
 from ash_industry.core.session import AgentSession
@@ -154,6 +154,7 @@ async def test_send_now_during_tool_detaches_and_answers_queued_message(
         [tool_turn(("c1", "render", {})), text_turn("지금 날씨는 맑아요"), text_turn("렌더 마쳤어요")]
     )
     session = _session(provider, fx, tool)
+    events = _record(session)
 
     turn = asyncio.create_task(session.prompt("영상 만들어", detach=True))
     await tool.started.wait()
@@ -162,10 +163,15 @@ async def test_send_now_during_tool_detaches_and_answers_queued_message(
     acked = await asyncio.wait_for(turn, 2)
     assert acked is not None and acked.text() == SEND_NOW_ACK
     await _until(lambda: len(provider.calls) >= 2 and not session.is_running)
+    # 뒤에서 도는 턴의 도구 호출은 이미 기록에 있지만 대화 턴의 모델에는 보이지 않는다
+    assert all(not isinstance(m, ToolResultMessage) for m in provider.calls[1].messages)
 
-    history = await jsonl_repo.get_messages(SID)
-    assert _texts(history)[:4] == ["영상 만들어", SEND_NOW_ACK, "날씨 알려줘", "지금 날씨는 맑아요"]
     tool.gate.set()
+    await _until(lambda: any(isinstance(e, ProactiveMessageEvent) and e.kind == "answer" for e in events))
+    history = await jsonl_repo.get_messages(SID)
+    assert _texts(history) == [
+        "영상 만들어", SEND_NOW_ACK, "날씨 알려줘", "지금 날씨는 맑아요", "", "tool", "렌더 마쳤어요",
+    ]
 
 
 async def test_send_now_while_writing_stops_step_and_take_back_empties_queue(
@@ -221,7 +227,7 @@ def _detaching_session(provider: Any, fx: dict[str, Any], tool: Any, router: Any
 async def test_instruction_after_detach_reaches_background_turn(
     permissive_pipeline, plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo
 ) -> None:
-    from ash_industry.agent_layer.agent_types import BackgroundTaskEvent, ProactiveMessageEvent
+    from ash_industry.agent_layer.agent_types import BackgroundTaskEvent
 
     fx = _fx(permissive_pipeline, plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo)
     await jsonl_repo.create(session_id=SID)

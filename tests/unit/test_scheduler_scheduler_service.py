@@ -10,12 +10,13 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from ash_industry.core.scheduler.scheduler_service import SchedulerService, TaskAgent, job_outcome
+from ash_industry.core.scheduler.scheduler_service import SchedulerService, TaskAgent, finished_run, job_outcome
 from tests.fixtures.goal_helpers import REPLY, SAID, TEXT, goal_scheduler, goal_setup, registry
 from ash_industry.model_layer.model_types import ModelConfig, TextContent, ToolResultMessage
 from ash_industry.core.tools.tools_registry import AshTool, ToolRegistry
 from ash_industry.core.scheduler.scheduler_loader import load_tasks
 from ash_industry.core.skills.skills_registry import SkillRegistry
+from ash_industry.core.workflow.workflow_types import JobRecord
 from tests.fixtures.agent_registry_helpers import app_tools
 from ash_industry.core.scheduler.task import ScheduledTask
 from ash_industry.core.plugins.runner import PluginRunner
@@ -50,7 +51,7 @@ async def _settle() -> None:
 
 @contextmanager
 def _fake_session(prompt: AsyncMock | None = None):
-    session = MagicMock(prompt=prompt or AsyncMock(return_value=MagicMock()))
+    session = MagicMock(prompt=prompt or AsyncMock(return_value=MagicMock(error_message=None)))
     with patch("ash_industry.core.session.AgentSession", return_value=session) as ctor, \
             patch("ash_industry.core.policy.pipeline.SecurityPipeline"):
         yield ctor
@@ -278,7 +279,7 @@ async def test_task_session_gets_plugin_runner_and_skill_registry(given, expecte
 async def test_task_runs_prompt_in_new_session_and_delivers_answer(task, once):
     svc = _service()
     notify = _collect(svc)
-    prompt = AsyncMock(return_value=MagicMock(text=lambda: "오늘의 요약"))
+    prompt = AsyncMock(return_value=MagicMock(error_message=None, text=lambda: "오늘의 요약"))
 
     with _fake_session(prompt):
         svc.run_soon(task)
@@ -361,7 +362,7 @@ async def test_cron_slot_fires_once_across_ticks():
     svc = _service([ScheduledTask(name="brief", schedule="0 9 * * *", prompt="브리핑")])
     notify = _collect(svc)
 
-    with _fake_session(AsyncMock(return_value=MagicMock(text=lambda: "x"))):
+    with _fake_session(AsyncMock(return_value=MagicMock(error_message=None, text=lambda: "x"))):
         for seconds in (5, 15, 70):
             await asyncio.gather(*svc._tick(slot + timedelta(seconds=seconds), croniter))
 
@@ -374,7 +375,7 @@ async def test_missed_cron_slots_are_caught_up_once_after_a_pause():
     svc = _service([ScheduledTask(name="hourly", schedule="0 * * * *", prompt="x")])
     notify = _collect(svc)
 
-    with _fake_session(AsyncMock(return_value=MagicMock(text=lambda: "x"))):
+    with _fake_session(AsyncMock(return_value=MagicMock(error_message=None, text=lambda: "x"))):
         await asyncio.gather(*svc._tick(first + timedelta(seconds=5), croniter))
         # 호스트가 절전에 들어가 16, 17, 18시 정각이 지나간 뒤 18:03 에 첫 tick
         awake = first + timedelta(hours=3, minutes=3)
@@ -382,6 +383,63 @@ async def test_missed_cron_slots_are_caught_up_once_after_a_pause():
         await asyncio.gather(*svc._tick(awake + timedelta(seconds=10), croniter))
 
     assert notify.await_count == 2
+
+
+async def test_provider_error_is_retried_once_in_the_same_session_then_reported():
+    svc = _service()
+    notify = _collect(svc)
+    broken = MagicMock(error_message="incomplete chunked read", text=lambda: "")
+    prompt = AsyncMock(side_effect=[broken, MagicMock(error_message=None, text=lambda: "이어서 한 요약")])
+
+    with _fake_session(prompt):
+        svc.run_soon(ScheduledTask(name="news", prompt="뉴스 요약", kind="task"))
+        await _settle()
+
+    assert prompt.await_count == 2
+    assert notify.await_args[0][0]["text"] == "이어서 한 요약"
+
+    always_broken = AsyncMock(return_value=broken)
+    with _fake_session(always_broken):
+        svc.run_soon(ScheduledTask(name="news2", prompt="뉴스 요약", kind="task"))
+        await _settle()
+
+    assert always_broken.await_count == 2 and notify.await_args[0][0]["error"] is True
+
+
+def _record(name: str, started: datetime, ended: datetime | None) -> JobRecord:
+    return JobRecord(
+        job_id=f"schedule:{name}", kind="schedule", label=name, runs=1, running=False,
+        last_started_ms=int(started.timestamp() * 1000),
+        last_ended_ms=None if ended is None else int(ended.timestamp() * 1000),
+    )
+
+
+def test_finished_run_needs_an_end_after_the_start():
+    start = datetime(2026, 11, 11, 15, 0, 5)
+    assert finished_run(_record("h", start, start + timedelta(seconds=30))) is True
+    assert finished_run(_record("h", start, None)) is False
+    assert finished_run(_record("h", start, start - timedelta(hours=1))) is False
+
+
+def test_restart_restores_the_last_finished_slot_and_skips_interrupted_runs():
+    croniter = pytest.importorskip("croniter").croniter
+    start = datetime(2026, 11, 11, 15, 0, 5)
+    svc = _service([
+        ScheduledTask(name="hourly", schedule="0 * * * *", prompt="x"),
+        ScheduledTask(name="broken", schedule="0 * * * *", prompt="x"),
+    ])
+    board = JobBoard(clock=lambda: 0)
+    board.load([_record("hourly", start, start + timedelta(seconds=40)), _record("broken", start, None)])
+    svc.set_job_board(board)
+
+    svc._restore_last_runs(croniter)
+    svc._restore_last_runs(croniter)
+
+    assert svc._last_run == {"hourly": datetime(2026, 11, 11, 15, 0, 0)}
+    # 같은 슬롯은 다시 돌지 않고, 다음 슬롯은 켠 지 60초가 지나도 하나 따라잡는다
+    assert svc._due("hourly", datetime(2026, 11, 11, 15, 0, 0), start + timedelta(seconds=20)) is False
+    assert svc._due("hourly", datetime(2026, 11, 11, 16, 0, 0), datetime(2026, 11, 11, 16, 7, 0)) is True
+    assert svc._due("broken", datetime(2026, 11, 11, 16, 0, 0), datetime(2026, 11, 11, 16, 7, 0)) is False
 
 
 def test_cron_slot_missed_before_the_first_run_is_not_caught_up():
