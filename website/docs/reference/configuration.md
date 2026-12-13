@@ -148,6 +148,12 @@ ASH_SECURITY__AUTO_APPROVE_PATH=~/.ash/auto_approve.yaml   # 에이전트별 aut
 ASH_SECURITY__DECISION_LOG_PATH=~/.ash/decisions.jsonl      # 도구 승인 판정과 성찰의 말할지 판정 기록
 ASH_SECURITY__REQUIRE_APPROVAL_FOR=["bash","write_file","edit_file"]  # 실행 전 승인을 묻는 도구
 ASH_SECURITY__DANGEROUS_COMMANDS=[...]                          # 위험 명령 정규식. bash 의 command 에 걸리면 승인 없이 막는다. [] 이면 끈다
+# 도구 실행 사이드카. docker compose 는 셸과 파일 도구를 ash-effector 컨테이너에서 돌린다(모델 키와 승인 파일이 없는 곳).
+# `python -m ash_industry.effector keygen` 이 아래 두 키를 함께 찍는다. 승인된 호출마다 서명한 token 이 맞는 인자만 돈다
+ASH_EFFECTOR__SIGNING_KEY=                 # 백엔드만. 비우면 docker compose 가 기동하지 않는다(로컬 실행은 임시 키)
+ASH_EFFECTOR__VERIFY_KEY=                  # effector 만
+ASH_EFFECTOR__URL=http://ash-effector:7790 # compose 가 준다. 비우면 같은 도구를 백엔드 안에서 같은 검사로 돌린다
+ASH_EFFECTOR__TOKEN_TTL_SEC=300            # 승인 뒤 이 안에 실행해야 한다
 ```
 
 `API_KEYS` 를 비우면 Web 인증이 꺼진다. 키를 두면 `/api/*` 와 `/ws` 가 키를 요구하고, HUD 는 처음 거절될 때 접근 키 창을 띄운다([접근 키 넣기](../start/web-hud.md#접근-키-넣기)). `/api/health` 와 정적 화면 파일은 키 없이 열려 있다. 인증을 켜고 끄는 다른 스위치는 없다. `REQUIRE_AUTH` 와 `ALLOWED_ROLES` 는 설정에 있지만 읽는 코드가 없다. 실행 전 안전장치는 `REQUIRE_APPROVAL_FOR` 의 승인과 승인 규칙이다. 키가 곧 사용자 식별자이므로 길고 무작위인 값을 쓴다.

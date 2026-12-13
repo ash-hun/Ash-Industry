@@ -1,5 +1,6 @@
 """[core] 에이전트 세션. 보안, 플러그인, 스킬, 사고, proactive 를 묶어 한 턴과 자율 성찰을 실행한다."""
 
+import copy
 import time
 import uuid
 import asyncio
@@ -77,6 +78,7 @@ from ash_industry.core.turn import Detached, RunningTask, TurnDetach
 from ash_industry.agent_layer.thought.reply import ReplyClassifier
 from ash_industry.core.skills.skills_registry import SkillRegistry
 from ash_industry.agent_layer.openloop.judge import OpenLoopJudge
+from ash_industry.core.policy.capability import CapabilityIssuer
 from ash_industry.core.budget.budget_ledger import BudgetLedger
 from ash_industry.agent_layer.turn_channel import TurnChannel
 from ash_industry.agent_layer.usermodel import UserModelStore
@@ -214,8 +216,11 @@ class AgentSession:
         steer_router: SteerRouter | None = None,
         budget: BudgetLedger | None = None,
         decision_log: DecisionLog | None = None,
+        capability: CapabilityIssuer | None = None,
     ) -> None:
         self._security = security_pipeline
+        # 승인된 호출에 서명한다. 없으면(테스트, 옛 조립) token 없이 부르고 묶인 도구는 거부한다
+        self._capability = capability
         # 성찰의 말할지 판정을 남긴다. 사고 실패와 코드가 거른 것(되풀이, 바뀐 것 없음)도 한 줄이다
         self._decision_log = decision_log
         # 오래 걸리는 턴을 선응답과 함께 뒤로 넘긴다. None 이면 턴은 늘 끝날 때까지 이 자리에서 돈다
@@ -869,17 +874,21 @@ class AgentSession:
                 continue
 
             call_id = uuid.uuid4().hex[:12]
+            args = copy.deepcopy(action.args)
             await self._harness.emit_event(
                 ToolExecutionStartEvent(
-                    tool_call_id=call_id, tool_name=action.tool_name, args=action.args
+                    tool_call_id=call_id, tool_name=action.tool_name, args=args
                 )
             )
             is_error = True
             try:
                 from ash_industry.core.tools.tools_registry import ToolContext
 
-                context = ToolContext(scope=self.memory_scope, session_id=self._session_id, user_id=self._last_user_id)
-                result = await self._tool_registry.execute(call_id, action.tool_name, action.args, context=context)
+                context = ToolContext(
+                    scope=self.memory_scope, session_id=self._session_id, user_id=self._last_user_id,
+                    capability=self._issue(action.tool_name, args, call_id),
+                )
+                result = await self._tool_registry.execute(call_id, action.tool_name, args, context=context)
                 is_error = bool(getattr(result, "is_error", False))
             except Exception:
                 is_error = True
@@ -1308,6 +1317,8 @@ class AgentSession:
                     is_error=True,
                 )
 
+            # 판정부터 실행까지 같은 인자. 승인을 기다리는 동안 원본 dict 는 플러그인과 병렬 도구가 들고 있다
+            params = copy.deepcopy(params)
             decision = await self._security.sandbox.decide(tool_name, params)
             if decision != "allow":
                 from ash_industry.model_layer.model_types import TextContent
@@ -1326,13 +1337,20 @@ class AgentSession:
             from ash_industry.core.tools.tools_registry import ToolContext
 
             context = ToolContext(
-                scope=self.memory_scope, session_id=self._session_id, user_id=self._last_user_id, call=executor
+                scope=self.memory_scope, session_id=self._session_id, user_id=self._last_user_id, call=executor,
+                capability=self._issue(tool_name, params, tool_call_id),
             )
             result = await self._tool_registry.execute(tool_call_id, tool_name, params, context=context)
             await self._plugins.emit_after_tool_call(tool_name, params, {"is_error": result.is_error})
             return result
 
         return executor
+
+    def _issue(self, tool_name: str, params: dict[str, Any], tool_call_id: str) -> str | None:
+        if self._capability is None:
+            return None
+        agent = self._harness._memory_agent or self._harness._agent_name or MAIN_AGENT
+        return self._capability.issue(tool_name, params, tool_call_id, agent)
 
 
 def _loop_line(loop: OpenLoop, now_ms: int | None = None) -> str:

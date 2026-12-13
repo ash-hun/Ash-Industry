@@ -553,7 +553,8 @@ async def test_tool_task_settles_the_tool_with_the_delivery_result():
     await _run(svc, task)
 
     assert tool.later == [True, True]
-    assert tool.settled == [("sched-watch", False), ("sched-watch", True)]
+    settled = [(call.startswith("sched-watch-"), delivered) for call, delivered in tool.settled]
+    assert settled == [(True, False), (True, True)]
 
 
 async def test_tool_error_or_unknown_tool_is_a_failed_notice():

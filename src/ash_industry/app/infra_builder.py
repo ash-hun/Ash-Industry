@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ash_industry.core.skills.skills_registry import SkillRegistry
     from ash_industry.core.multi_agent.factory import AgentDefinition
     from ash_industry.core.procedures.learner import ProcedureLearner
+    from ash_industry.core.policy.capability import CapabilityIssuer
     from ash_industry.app.extension_watcher import ExtensionWatcher
     from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.notify.discord_voice import DiscordVoice
@@ -58,7 +59,8 @@ class InfraBuilder:
     def build(self) -> AppAssembly:
         """기동 순서: 도구, 모델, 메모리, 세션 저장소, 보안, 절차, 확장, 스케줄러, 앱 상태, 에이전트, 명령."""
         settings = self._settings
-        tool_registry = self.build_tool_registry()
+        capability = self.build_capability()
+        tool_registry = self.build_tool_registry(capability)
         model_config = self.build_model_config()
         from ash_industry.core.skills.skills_registry import SkillRegistry
 
@@ -114,6 +116,7 @@ class InfraBuilder:
         auto_approve = AutoApproveStore(settings.security.auto_approve_path)
         scheduler = self.build_scheduler(
             session_repo, tool_registry, model_config, plugin_runner, skill_registry, budget, auto_approve.enabled,
+            capability,
         )
         if scheduler is not None:
             from ash_industry.core.slash.schedule_cmd import make_schedule_handler
@@ -185,6 +188,7 @@ class InfraBuilder:
             external_inbox=external_inbox,
             budget=budget,
             decision_log=self._decision_log,
+            capability=capability,
         )
         orchestration = self.build_subagents(ctx, services, agent_defs)
         self.register_commands(ctx, services, procedure_store, agent_defs, orchestration)
@@ -201,23 +205,47 @@ class InfraBuilder:
             ctx=ctx, services=services, profile=profile, sessions=agents.builder(MAIN_AGENT_ID), agents=agents
         )
 
-    def build_tool_registry(self) -> "ToolRegistry":
+    def build_capability(self) -> "CapabilityIssuer":
+        """승인된 호출에 서명할 발급기. effector 를 쓰면 설정의 서명키가 필요하고, 아니면 기동 때 만든 키로 충분하다."""
+        from ash_industry.core.policy.capability import CapabilityIssuer, generate_keys
+
+        cfg = self._settings.effector
+        if cfg.signing_key is not None and cfg.signing_key.get_secret_value():
+            return CapabilityIssuer(cfg.signing_key.get_secret_value(), ttl_sec=cfg.token_ttl_sec)
+        if cfg.url:
+            raise RuntimeError(
+                "ASH_EFFECTOR__URL 이 있으면 ASH_EFFECTOR__SIGNING_KEY 가 필요하다. "
+                "`python -m ash_industry.effector keygen` 으로 만든다"
+            )
+        signing, _ = generate_keys()
+        return CapabilityIssuer(signing, ttl_sec=cfg.token_ttl_sec)
+
+    def build_tool_registry(self, capability: "CapabilityIssuer | None" = None) -> "ToolRegistry":
+        """셸과 파일 도구 일곱은 effector(url 이 있으면 원격) 아니면 capability 에 묶인 로컬 도구.
+
+        발급기가 없으면(테스트, 옛 조립) 묶지 않는다.
+        """
+        from ash_industry.core.tools.tools_registry import AshTool, ToolRegistry
         from ash_industry.core.tools.builtin.web_search import WebSearchTool
-        from ash_industry.core.tools.builtin.write_file import WriteFileTool
-        from ash_industry.core.tools.builtin.edit_file import EditFileTool
-        from ash_industry.core.tools.builtin.read_file import ReadFileTool
         from ash_industry.core.tools.builtin.web_fetch import WebFetchTool
-        from ash_industry.core.tools.builtin.list_dir import ListDirTool
-        from ash_industry.core.tools.tools_registry import ToolRegistry
-        from ash_industry.core.tools.builtin.bash import BashTool
-        from ash_industry.core.tools.builtin.glob import GlobTool
-        from ash_industry.core.tools.builtin.grep import GrepTool
+        from ash_industry.effector.effector_cli import build_registry
 
         registry = ToolRegistry()
-        for tool in (
-            BashTool(), ReadFileTool(), WriteFileTool(), EditFileTool(), GlobTool(), GrepTool(),
-            ListDirTool(), WebSearchTool(), WebFetchTool(),
-        ):
+        cfg = self._settings.effector
+        tools: list[AshTool] = []
+        if cfg.url and capability is not None:
+            from ash_industry.effector.effector_client import EffectorClient, remote_tools
+
+            tools.extend(asyncio.run(remote_tools(EffectorClient(cfg.url, timeout_sec=cfg.timeout_sec))))
+            logger.info(f"[Effector] {len(tools)} tools from {cfg.url}")
+        else:
+            from ash_industry.core.policy.capability import CapabilityVerifier
+            from ash_industry.core.tools.bound_tool import BoundTool
+
+            verifier = CapabilityVerifier(capability.verify_key) if capability is not None else None
+            tools.extend(BoundTool(t, verifier) if verifier is not None else t for t in build_registry().list_all())
+        tools.extend((WebSearchTool(), WebFetchTool()))
+        for tool in tools:
             registry.register(tool)
         return registry
 
@@ -423,6 +451,7 @@ class InfraBuilder:
         skill_registry: "SkillRegistry",
         budget: "BudgetLedger | None" = None,
         auto_approve: "Callable[[str], bool] | None" = None,
+        capability: "CapabilityIssuer | None" = None,
     ) -> "SchedulerService | None":
         """croniter 가 없으면 서비스의 루프가 조용히 건너뛴다."""
         scfg = self._settings.scheduler
@@ -444,6 +473,7 @@ class InfraBuilder:
             budget=budget,
             decision_log=self._decision_log,
             auto_approve=auto_approve,
+            capability=capability,
         )
 
     def build_budget(self) -> "BudgetLedger | None":

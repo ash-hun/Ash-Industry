@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| Last Updated | 2026-11-03 |
+| Last Updated | 2026-12-13 |
 | Base URL | `http://localhost:7777` (Docker `web` 프로파일, nginx 가 `/api/`, `/ws`, `/brand.js`, `/manifest.json` 을 백엔드로 프록시하고 `/m/` 에서 모바일 앱 빌드 결과를 서빙. 포트는 127.0.0.1 에만 열리고 밖에서는 `tailscale serve` 로 들어온다) |
 | 데이터 포맷 | JSON (UTF-8) |
 | 인증 | 기본 없음. `ASH_SECURITY__API_KEYS` 가 비어 있지 않으면 `/api/*` 와 `/ws` 가 키를 요구한다 |
@@ -31,6 +31,7 @@
    - [GET /ion/incidents](#get-ionincidents)
    - [GET /ion/logs](#get-ionlogs)
    - [GET /ion/events](#get-ionevents)
+   - [Effector: GET /tools, POST /run, DELETE /run/{call_id}](#effector-get-tools-post-run-delete-runcall_id)
    - [GET /api/push/vapid](#get-apipushvapid)
    - [PUT /api/push/subscriptions](#put-apipushsubscriptions)
    - [DELETE /api/push/subscriptions](#delete-apipushsubscriptions)
@@ -903,6 +904,66 @@ $ curl -s -X POST http://localhost:7777/api/openloops/x
 **재호출**: 멱등. 같은 id 에 같은 status 를 다시 보내도 결과가 같고 `updated_at` 만 갱신된다. 이미 `done` 인 것을 `dismissed` 로 바꾸는 것도 허용된다(마지막 호출이 이긴다). `open` 도 같다. 이미 열린 것을 다시 열어도 그대로 열려 있다. 되살린 약속은 기한과 생성 시각을 그대로 두므로 만료 규칙도 원래 기한 기준이다.
 
 jsonl 저장소는 append-only 라 호출마다 한 줄이 붙고 읽을 때 마지막 줄이 이긴다.
+
+---
+
+### Effector: GET /tools, POST /run, DELETE /run/{call_id}
+
+도구 실행 사이드카 `ash-effector`(`src/ash_industry/effector/effector_server.py`)의 내부 API. 백엔드만 부르고 nginx 로는 열리지 않는다. 기본 주소는 compose 네트워크의 `http://ash-effector:7790`.
+
+#### Endpoint
+
+```
+GET    /health
+GET    /tools
+POST   /run
+DELETE /run/{call_id}
+```
+
+#### 호출 규약
+
+| 항목 | 값 |
+|---|---|
+| 인증 | 없음. `POST /run` 의 `capability`(백엔드 서명키로 서명한 token)가 곧 권한이다 |
+| 요청 Content-Type | `POST /run` 만 `application/json` |
+| 응답 Content-Type | `application/json` |
+
+#### Request Body (`POST /run`)
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `call_id` | string(1..128) | 예 | 이 호출의 id. 같은 id 의 token 은 한 번만 쓰인다 |
+| `tool` | string | 예 | `bash`, `read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep` |
+| `params` | object | 예 | 도구 인자. token 의 지문과 canonical JSON 의 sha256 이 같아야 한다 |
+| `capability` | string | 예 | `<base64url(token json)>.<base64url(ed25519 서명)>`. token 은 `{tool, digest, call_id, agent, exp}` |
+
+#### Response Body
+
+| 엔드포인트 | 본문 |
+|---|---|
+| `GET /tools` | `{name, description, parameters, execution_mode}[]` |
+| `POST /run` | `ToolResultMessage`(`tool_call_id`, `tool_name`, `content[]`, `is_error`, ...) |
+| `DELETE /run/{call_id}` | `{"cancelled": call_id}` |
+
+#### 응답 코드
+
+| 코드 | 의미 | 본문 |
+|---|---|---|
+| `200` | 정상(도구 오류도 200 에 `is_error: true`) | 위 스키마 |
+| `403` | token 거부: 서명, 도구 이름, 지문, 만료, 재사용 | `{"error": "승인한 인자와 다름"}` 등 |
+| `404` | `DELETE` 대상이 돌고 있지 않음 | `{"error": "not running"}` |
+| `422` | 본문 모양이 틀림 | FastAPI 기본 |
+
+#### 호출 예시
+
+```bash
+$ curl -s http://ash-effector:7790/tools | head -c 120
+[{"name":"bash","description":"Execute a bash command and return stdout/stderr. Use with caution.","parameters":{...
+```
+
+#### 특이사항
+
+**재호출**: 같은 `capability` 로 `POST /run` 을 다시 부르면 `403 이미 쓴 capability`. 새 승인이 새 token 을 만든다. `DELETE` 는 돌고 있는 호출의 signal 을 세워 bash 는 프로세스 그룹째 죽고 결과는 원래 `POST` 의 응답(`Command cancelled`)으로 돌아간다.
 
 ---
 

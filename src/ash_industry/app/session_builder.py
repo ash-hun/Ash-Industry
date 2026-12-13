@@ -79,6 +79,7 @@ class SessionBuilder:
             openloop_expiry=self.openloop_expiry(),
             activity_clock=svc.activity_clock,
             budget=svc.budget,
+            capability=svc.capability,
             decision_log=svc.decision_log,
             feedback_learner=self._profile.feedback_learner,
             reply_classifier=self._profile.reply_classifier(),

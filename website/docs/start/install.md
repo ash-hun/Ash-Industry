@@ -94,7 +94,13 @@ ASH_LLM__MODEL=gemma4:e4b
    cp .env.example .env
    ```
 
-2. `web` 프로파일로 띄운다. 끌 때는 `down` 을 쓴다.
+2. 도구 실행 사이드카의 키 쌍을 만들어 `.env` 에 넣는다. 셸과 파일 도구는 모델 키가 없는 별도 컨테이너(`ash-effector`)에서 돌고, 백엔드가 승인된 호출마다 서명한 token 이 맞는 인자만 돈다.
+
+   ```bash
+   uv run python -m ash_industry.effector keygen >> .env   # ASH_EFFECTOR__SIGNING_KEY, ASH_EFFECTOR__VERIFY_KEY
+   ```
+
+3. `web` 프로파일로 띄운다. 끌 때는 `down` 을 쓴다.
 
    ```bash
    docker compose --profile web up -d  # nginx + 백엔드 + Postgres, http://localhost:7777
@@ -103,7 +109,7 @@ ASH_LLM__MODEL=gemma4:e4b
 
 | 프로파일 | 서비스 | 접속 |
 |---|---|---|
-| `web` | nginx, ash-backend, postgres | http://localhost:7777 |
+| `web` | nginx, ash-backend, ash-effector, ash-mcp, ash-ion, postgres | http://localhost:7777 |
 
 `web` 백엔드 이미지는 `web`, `scheduler`, `voice`, `piper`, `wake`, `discord` extra 와 ffmpeg 를 넣어 빌드하므로 따로 설치할 것이 없다. 저장소의 `team/`(팀 에이전트 정의)과 `models/`(음성 모델)는 읽기 전용으로 마운트한다. 둘 다 git 에 들어 있지 않으니 필요하면 직접 만든다. 예시 정의는 `examples/team/` 에 있다.
 

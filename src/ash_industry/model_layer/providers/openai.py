@@ -64,9 +64,10 @@ class OpenAIProvider(Provider):
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
 
+        # 사용량은 마지막 조각에만 온다. 중간에 끊기면 0 이라 그 호출의 비용은 예산에 들어가지 않는다
+        usage = Usage()
         try:
             tool_buffers: dict[int, dict[str, Any]] = {}
-            usage = Usage()
             reason: StopReason | None = None
 
             async with await client.chat.completions.create(**kwargs) as stream_ctx:
@@ -119,7 +120,7 @@ class OpenAIProvider(Provider):
 
         except (openai_sdk.APIError, httpx.HTTPError) as exc:
             # 절전 복귀 직후 스트림이 끊기면(incomplete chunked read) SDK 오류가 아니라 전송 오류로 온다
-            yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)))
+            yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)), usage=usage)
 
 
 def _convert_messages(context: LLMContext) -> list[dict[str, Any]]:

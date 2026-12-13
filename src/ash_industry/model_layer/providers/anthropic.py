@@ -61,6 +61,8 @@ class AnthropicProvider(Provider):
         if opts.enable_thinking:
             kwargs["thinking"] = {"type": "enabled", "budget_tokens": opts.thinking_budget}
 
+        # 끊기기 전까지 본 사용량. message_start 가 입력을, message_delta 가 누적 출력을 준다
+        seen = Usage()
         try:
             async with client.messages.stream(**kwargs) as stream_ctx:
                 tool_buffers: dict[int, dict[str, Any]] = {}
@@ -70,7 +72,17 @@ class AnthropicProvider(Provider):
                     event: Any = sdk_event
                     event_type = type(event).__name__
 
-                    if event_type == "RawContentBlockStartEvent":
+                    if event_type == "RawMessageStartEvent":
+                        started = getattr(event.message, "usage", None)
+                        seen = Usage(
+                            input=getattr(started, "input_tokens", 0) or 0,
+                            cache_read=getattr(started, "cache_read_input_tokens", 0) or 0,
+                            cache_write=getattr(started, "cache_creation_input_tokens", 0) or 0,
+                        )
+                    elif event_type == "RawMessageDeltaEvent":
+                        seen = seen.model_copy(update={"output": getattr(event.usage, "output_tokens", 0) or 0})
+
+                    elif event_type == "RawContentBlockStartEvent":
                         block = event.content_block
                         if hasattr(block, "type") and block.type == "tool_use":
                             tool_buffers[event.index] = {
@@ -117,7 +129,7 @@ class AnthropicProvider(Provider):
 
         except (anthropic.APIError, httpx.HTTPError) as exc:
             # 절전 복귀 직후 스트림이 끊기면(incomplete chunked read) SDK 오류가 아니라 전송 오류로 온다
-            yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)))
+            yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)), usage=seen)
 
 
 def _system_blocks(context: LLMContext) -> list[dict[str, Any]]:

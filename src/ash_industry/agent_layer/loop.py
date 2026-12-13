@@ -187,7 +187,10 @@ async def run_agent_loop(
 
 
 async def _charge(budget: TurnBudget | None, context: AgentContext, message: AssistantMessage) -> None:
-    if budget is not None and message.error_message is None:
+    """오류로 끝난 호출도 프로바이더가 알려 준 만큼은 적는다. 과금됐는데 답이 없는 구간도 예산에 든다."""
+    if budget is None:
+        return
+    if message.error_message is None or message.usage.input or message.usage.output:
         await budget.charge(context.model.model, message.usage)
 
 
@@ -342,7 +345,7 @@ async def _stream_assistant(
                 content=[],
                 provider=context.model.provider,
                 model=context.model.model,
-                usage=Usage(),
+                usage=event.usage,
                 stop_reason="stop",
                 error_message=event.message,
             )

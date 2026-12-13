@@ -205,7 +205,8 @@ class PostgresSessionRepo(SessionRepo):
         entry_id = self._new_id()
         now = self._now_ms()
         content = self._message_content(message)
-        async with pool.acquire() as conn:
+        # 항목과 세션의 수를 한 트랜잭션에. 둘 사이에서 죽으면 message_count 가 항목 수와 어긋난 채 남는다
+        async with pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 """
                 INSERT INTO ash_entries (id, session_id, parent_id, timestamp, type, content, turn_id)

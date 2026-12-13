@@ -22,6 +22,9 @@ class ToolContext:
     # 부른 쪽이 결과를 전한 뒤 도구의 settle(tool_call_id, delivered) 를 부른다(스케줄러).
     # 알린 것으로 적는 도구는 그때 적어, 전달이 실패하면 다음 차례에 같은 것을 다시 낸다
     settle_later: bool = False
+    # 승인 직후 발급한 capability token(core/policy/capability). 묶인 도구(bound_tool, effector)는 이것이 받은 인자와
+    # 맞을 때만 돈다. 승인을 기다리는 동안 인자가 바뀌어도 바뀐 것은 돌지 않는다
+    capability: str | None = None
 
 
 # 기반을 상속하지 않은 덕 타이핑 도구(사용자 디렉터리 도구, 테스트 더블)도 받으므로 Any

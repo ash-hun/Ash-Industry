@@ -70,6 +70,36 @@ async def test_broken_stream_becomes_an_error_event(monkeypatch: pytest.MonkeyPa
     assert "complete message body" in events[0].message
 
 
+class RawMessageStartEvent:
+    def __init__(self, input_tokens: int) -> None:
+        self.message = SimpleNamespace(usage=SimpleNamespace(input_tokens=input_tokens, cache_read_input_tokens=3))
+
+
+class RawMessageDeltaEvent:
+    def __init__(self, output_tokens: int) -> None:
+        self.usage = SimpleNamespace(output_tokens=output_tokens)
+
+
+async def test_stream_broken_after_it_started_reports_the_usage_seen_so_far(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _BreaksLater(_FakeStream):
+        def __init__(self) -> None:
+            self._events: list[Any] = [RawMessageStartEvent(40), RawMessageDeltaEvent(9)]
+
+        async def __anext__(self) -> Any:
+            if self._events:
+                return self._events.pop(0)
+            raise httpx.RemoteProtocolError("peer closed connection")
+
+    client = SimpleNamespace(messages=SimpleNamespace(stream=lambda **_kw: _BreaksLater()))
+    monkeypatch.setattr(anthropic_mod.anthropic, "AsyncAnthropic", lambda **_kw: client)
+    model = ModelConfig(provider="anthropic", model="claude", api_key="k")
+
+    events = [ev async for ev in AnthropicProvider().stream(model, LLMContext(messages=[UserMessage(content="hi")]))]
+
+    [error] = [e for e in events if isinstance(e, ErrorEvent)]
+    assert (error.usage.input, error.usage.output, error.usage.cache_read) == (40, 9, 3)
+
+
 def _text(text: str, cache: bool = False) -> dict[str, Any]:
     return {"type": "text", "text": text, **({"cache_control": CACHE} if cache else {})}
 

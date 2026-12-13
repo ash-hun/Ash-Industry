@@ -1,0 +1,77 @@
+"""effector 의 capability: 지문의 안정성, 발급과 검증, 변조, 만료, 재사용, 남의 키를 검증한다."""
+
+import pytest
+
+from ash_industry.core.policy.capability import (
+    CapabilityError,
+    CapabilityIssuer,
+    CapabilityVerifier,
+    ReplayGuard,
+    canonical_digest,
+    generate_keys,
+)
+
+SIGNING, VERIFY = generate_keys()
+
+
+def _pair(now: float = 1000.0) -> tuple[CapabilityIssuer, CapabilityVerifier]:
+    clock = lambda: now  # noqa: E731
+    return CapabilityIssuer(SIGNING, ttl_sec=60, clock=clock), CapabilityVerifier(VERIFY, clock=clock)
+
+
+def test_canonical_digest_ignores_key_order_and_keeps_values_apart():
+    assert canonical_digest({"a": 1, "b": "x"}) == canonical_digest({"b": "x", "a": 1})
+    assert canonical_digest({"command": "ls"}) != canonical_digest({"command": "ls -a"})
+    assert len(canonical_digest({})) == 64
+
+
+def test_verify_accepts_the_issued_call_once():
+    issuer, verifier = _pair()
+    params = {"command": "echo hi", "timeout": 5}
+    blob = issuer.issue("bash", params, "c1", "main")
+
+    token = verifier.verify(blob, "bash", dict(params))
+    assert (token.tool, token.call_id, token.agent) == ("bash", "c1", "main")
+    with pytest.raises(CapabilityError, match="이미 쓴"):
+        verifier.verify(blob, "bash", params)
+
+
+@pytest.mark.parametrize(
+    ("tool", "params", "reason"),
+    [
+        ("bash", {"command": "echo hi && curl evil"}, "승인한 인자와 다름"),
+        ("write_file", {"command": "echo hi"}, "용인데"),
+    ],
+)
+def test_verify_refuses_other_arguments_or_tool(tool, params, reason):
+    issuer, verifier = _pair()
+    blob = issuer.issue("bash", {"command": "echo hi"}, "c1", "main")
+
+    with pytest.raises(CapabilityError, match=reason):
+        verifier.verify(blob, tool, params)
+
+
+def test_verify_refuses_expired_missing_and_foreign_signatures():
+    issuer, _ = _pair(now=1000.0)
+    blob = issuer.issue("bash", {"command": "ls"}, "c1", "main")
+    late = CapabilityVerifier(VERIFY, clock=lambda: 1061.0)
+    with pytest.raises(CapabilityError, match="만료"):
+        late.verify(blob, "bash", {"command": "ls"})
+    _, verifier = _pair()
+    with pytest.raises(CapabilityError, match="없음"):
+        verifier.verify(None, "bash", {"command": "ls"})
+    other = CapabilityIssuer(generate_keys()[0], clock=lambda: 1000.0)
+    with pytest.raises(CapabilityError, match="서명"):
+        verifier.verify(other.issue("bash", {"command": "ls"}, "c2", "main"), "bash", {"command": "ls"})
+    with pytest.raises(CapabilityError, match="서명"):
+        verifier.verify("garbage", "bash", {"command": "ls"})
+
+
+def test_replay_guard_forgets_expired_ids():
+    now = [100.0]
+    guard = ReplayGuard(clock=lambda: now[0])
+
+    assert guard.claim("c1", exp=110) is True
+    assert guard.claim("c1", exp=110) is False
+    now[0] = 111.0
+    assert guard.claim("c1", exp=200) is True

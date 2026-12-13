@@ -1,5 +1,6 @@
 """[core] 스케줄 루프. 때가 된 cron 작업과 한 번 실행 작업을 새 세션에서 돌리고 결과를 알린다."""
 
+import copy
 import uuid
 import asyncio
 from datetime import datetime
@@ -18,6 +19,7 @@ from ash_industry.common.logger import get_logger
 if TYPE_CHECKING:
     from ash_industry.agent_layer.session.session_protocol import SessionRepo
     from ash_industry.core.skills.skills_registry import SkillRegistry
+    from ash_industry.core.policy.capability import CapabilityIssuer
     from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.tools.tools_registry import ToolRegistry
     from ash_industry.core.workflow.workflow_types import JobRecord
@@ -119,8 +121,10 @@ class SchedulerService:
         budget: "BudgetLedger | None" = None,
         decision_log: "DecisionLog | None" = None,
         auto_approve: AutoApprove | None = None,
+        capability: "CapabilityIssuer | None" = None,
     ) -> None:
         self._budget = budget
+        self._capability = capability
         self._tasks = tasks
         self._dangerous_patterns = dangerous_patterns
         self._mcp_gate = mcp_gate
@@ -633,7 +637,9 @@ class SchedulerService:
         from ash_industry.core.tools.tools_registry import ToolContext
         from ash_industry.model_layer.model_types import TextContent
 
-        call_id = f"sched-{task.name}"
+        # 결정부터 실행까지 같은 인자. 판정이 본 것과 도구가 받는 것이 다를 수 없게 먼저 복사한다
+        params = copy.deepcopy(params)
+        call_id = f"sched-{task.name}-{uuid.uuid4().hex[:8]}"
         decision = await self._sandbox_for(task.agent).decide(name, params)
         if decision != "allow":
             # blocked: 위험 명령, policy: MCP 정책, deny: 승인이 필요한 MCP 도구(물을 사람이 없고 auto mode 도 꺼짐)
@@ -644,8 +650,10 @@ class SchedulerService:
         settle = getattr(registry.get(name), "settle", None) if settles is not None else None
         later = callable(settle)
         # 스케줄은 사람이 없는 실행이라 로컬 사용자의 범위로 부른다(대화 세션의 memory_scope 와 같은 기본값)
+        capability = self._capability.issue(name, params, call_id, task.agent) if self._capability is not None else None
         context = ToolContext(
-            scope=MemoryScope(user_id=LOCAL_USER, agent_id=task.agent), session_id=call_id, settle_later=later
+            scope=MemoryScope(user_id=LOCAL_USER, agent_id=task.agent), session_id=call_id, settle_later=later,
+            capability=capability,
         )
         # 도구의 예외는 레지스트리가 오류 결과로 바꿔 준다
         result = await registry.execute(call_id, name, params, None, context)

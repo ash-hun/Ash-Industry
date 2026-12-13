@@ -133,6 +133,8 @@ class ErrorEvent(BaseModel):
     type: Literal["error"] = "error"
     message: str
     code: str | None = None
+    # 끊기기 전까지 프로바이더가 알려 준 사용량. 과금은 됐는데 답은 없는 구간을 예산에 넣는다
+    usage: Usage = Field(default_factory=Usage)
 
 
 StreamEvent = TextDeltaEvent | ThinkingDeltaEvent | ToolCallDeltaEvent | StopEvent | ErrorEvent

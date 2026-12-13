@@ -531,6 +531,26 @@ async def test_budget_is_charged_per_call_and_stops_the_turn_when_exhausted():
     assert [type(m).__name__ for m in context.messages] == ["AssistantMessage", "ToolResultMessage", "AssistantMessage"]
 
 
+async def test_failed_call_is_charged_for_the_usage_the_provider_reported():
+    provider = ScriptedProvider([[ErrorEvent(message="peer closed", usage=Usage(input=50, output=7))]])
+    budget = _Budget(limit=5)
+
+    context = _context(register(provider))
+    result = await run_agent_loop(context, AgentLoopConfig(), Recorder(), _ok_executor, budget=budget)
+
+    assert result is not None and result.error_message == "peer closed"
+    assert budget.charged == [("scripted-model", 50, 7)]
+
+
+async def test_failed_call_without_usage_is_not_charged():
+    provider = ScriptedProvider([[ErrorEvent(message="refused")]])
+    budget = _Budget(limit=5)
+
+    await run_agent_loop(_context(register(provider)), AgentLoopConfig(), Recorder(), _ok_executor, budget=budget)
+
+    assert budget.charged == []
+
+
 async def test_exhausted_budget_refuses_before_the_first_call():
     provider = ScriptedProvider([text_turn("답")])
     rec = Recorder()

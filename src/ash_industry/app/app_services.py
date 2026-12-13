@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from ash_industry.core.skills.skills_registry import SkillRegistry
     from ash_industry.core.policy.approval_rules import ApprovalRules
     from ash_industry.core.procedures.learner import ProcedureLearner
+    from ash_industry.core.policy.capability import CapabilityIssuer
     from ash_industry.core.budget.budget_ledger import BudgetLedger
     from ash_industry.core.external.inbox import ExternalEventInbox
     from ash_industry.core.policy.pipeline import SecurityPipeline
@@ -38,6 +39,8 @@ class AppServices:
     external_inbox: "ExternalEventInbox | None" = None
     budget: "BudgetLedger | None" = None
     decision_log: "DecisionLog | None" = None
+    # 승인된 도구 호출마다 capability token 을 만든다. 묶인 도구(bound_tool, effector)는 이것 없이는 돌지 않는다
+    capability: "CapabilityIssuer | None" = None
 
     def with_security(self, pipeline: "SecurityPipeline", sandbox: "DefaultSandbox") -> "AppServices":
         """같은 서비스에 세션 전용 파이프라인과 sandbox 만 바꾼 사본. 원본은 그대로 둔다."""

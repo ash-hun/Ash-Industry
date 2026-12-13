@@ -210,6 +210,23 @@ class BudgetConfig(BaseModel):
     path: str = "~/.ash/budget_spent.jsonl"
 
 
+class EffectorConfig(BaseModel):
+    """도구 실행 사이드카(ash-effector). url 이 있으면 셸과 파일 도구를 거기서 돌린다.
+
+    서명키는 승인된 호출마다 capability token 을 만든다. url 이 없어도 서명키가 있으면 그 키로, 없으면 기동 때
+    만든 임시 키로 백엔드 안에서 같은 바인딩(인자 지문 대조)을 한다.
+    `python -m ash_industry.effector keygen` 이 키 쌍을 찍는다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    url: str | None = None
+    signing_key: SecretStr | None = None
+    token_ttl_sec: int = 300
+    # 도구의 timeout 상한(bash 600초)보다 길게. 그 안에 effector 가 시간 초과 결과를 돌려준다
+    timeout_sec: float = 660.0
+
+
 class WorkflowConfig(BaseModel):
     """Workflow 화면의 위임 간선과 작업 실행 기록 저장. postgres 면 재시작해도 그래프와 runs 가 이어진다."""
 
@@ -547,6 +564,7 @@ class AshSettings(BaseSettings):
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     workflow: WorkflowConfig = Field(default_factory=WorkflowConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    effector: EffectorConfig = Field(default_factory=EffectorConfig)
     agents: AgentConfig = Field(default_factory=AgentConfig)
     team: TeamConfig = Field(default_factory=TeamConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)

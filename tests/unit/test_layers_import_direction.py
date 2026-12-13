@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2] / "src" / "ash_industry"
 # 위에서 아래로. 같은 숫자끼리는 서로 불러도 된다(기능 패키지)
 RANK = {
     "ui": 5, "app": 4,
-    "core": 3, "agent_layer": 3, "memory": 3, "voice": 3, "ion": 3,
+    "core": 3, "agent_layer": 3, "memory": 3, "voice": 3, "ion": 3, "effector": 3,
     "model_layer": 2, "common": 1, "ash_config": 1,
 }
 

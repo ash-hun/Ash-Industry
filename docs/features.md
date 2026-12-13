@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| Last Updated | 2026-12-12 |
+| Last Updated | 2026-12-13 |
 
 > `Last Updated` 는 문서 내용이 실제로 바뀐 날만 적는다. 시각은 적지 않는다.
 
@@ -33,6 +33,7 @@
 | `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림, 공개 Release 자동 업데이트를 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
 | `docparse` | 행정문서(DOCX, XLSX, HWPX, PPTX, HWP 읽기, PDF 는 폼 필드만 쓰기)를 id 가 붙은 구조로 읽고, 서식을 유지한 채 지정한 곳만 고치거나 양식 템플릿을 채우고, 렌더하는 독립 파서 패키지 | `packages/docparse`(`docparse.inspect`, `apply`, `fill`, `render`) | 구현 중 |
 | `docs_mcp` | 행정문서 MCP 서버. 문서 폴더의 문서를 읽고 편집 계획을 보인 뒤 승인된 계획만 새 파일로 저장하고, 등록한 양식 템플릿을 값으로 채운다. 어느 에이전트가 쓸지는 MCP 정책이 정한다 | docs MCP 서버의 `list_documents`, `inspect_document`, `plan_edit`, `apply_edit`, `render_document`, `list_templates`, `get_template_schema`, `register_template`, `fill_template`, `detect_fields`, `create_document`, `make_placeholder_copy` | 구현 중 |
+| `effector` | 셸과 파일 도구를 백엔드 밖 프로세스(`ash-effector`)에서 돌린다. 승인된 호출마다 서명한 capability token(도구, 인자 지문, 만료)이 맞는 인자만 돈다 | `python -m ash_industry.effector serve`, `ASH_EFFECTOR__URL`, `keygen` | 구현됨 |
 | `extension` | 확장 디렉터리의 파이썬 패키지가 에이전트 전용 도구와 슬래시 명령을 등록한다. 개인 도구를 플랫폼 밖에 둔다 | `~/.ash/extensions/<이름>/__init__.py` 의 `register(ctx)`, `ASH_PLUGIN__EXTENSIONS_DIR` | 구현됨 |
 | `external` | 캘린더, 메일 같은 외부 변화를 주기적으로 읽어 성찰에 먹인다 | `~/.ash/external_sources/*.yaml` | 구현됨 |
 | `focus` | 한 작업을 네 sub-agent 의 도움으로 끝까지 수행하는 모드 | `/focus <작업>` (Web HUD) | 구현됨 |
@@ -157,6 +158,7 @@
 | 단위 | `tests/unit/test_agent_loop_stream.py` |
 | 단위 | `tests/unit/test_agent_loop_vllm.py` |
 | 통합 | `tests/integ/test_agent_loop.py`(넘친 턴이 이어가서 답하고 턴 일화에 `overflow` 를 남김. 도구 실행 중 끊긴 턴을 새 하네스로 재개하면 모델이 중단을 듣고 도구 부작용은 한 번만 난다). ws 턴 루프는 `tests/integ/test_web_hud.py` 시나리오가 함께 돈다 |
+| 통합 | `tests/integ/test_crash_recovery.py`(기록 경계에서 죽었다 치고 다시 돌림. 호출을 적기 전에 죽으면 도구가 0번, 적은 뒤 결과 전에 죽으면 1번 돌고 다음 턴이 중단을 듣는다) |
 | 실험 | `scripts/experiments/loop_overflow.py`(KramaBench archeology, legal 과제로 이어가기 전후 비교) |
 | 실험 | `scripts/experiments/tau2_bench.py`, `tau2_score.py`, `tau2_tools.py`(τ²-bench 꼭짓점). 단위 테스트 `tests/unit/test_scorecard_tau2.py` |
 
@@ -229,7 +231,7 @@
 | 승인 필요 도구 | `security.require_approval_for`, MCP 정책 ask 도구. 프로필 `boundaries.ask` 는 무인 실행(목표 차례, 스케줄, 먼저 해 두기)에서만 본다. 대화로 시킨 일은 이미 물은 것으로 본다. 그 에이전트의 auto mode 가 켜져 있으면 무인 실행도 `boundaries.ask` 도구를 빼지 않고 MCP ask 도구를 허용한다 |
 | 입력 독 AUTO, SET 의 AUTO MODE, `PUT /api/auto-approve/{agent}` | 그 에이전트의 auto mode 를 `~/.ash/auto_approve.yaml`(`ASH_SECURITY__AUTO_APPROVE_PATH`)에 저장. 켜지면 물을 호출을 묻지 않고 허용한다(위험 명령, MCP deny, `never` 는 그 앞에서 막힌다). 열린 세션도 다음 호출부터 따른다. 프롬프트의 승인 규칙 안내도 빠진다 |
 
-**처리 흐름**: 도구 실행기에서 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장, 판정과 근거를 `decision_log` 에 기록 순. 대화 세션, 스케줄 작업, 목표 차례의 sandbox 가 같은 기록을 쓴다.
+**처리 흐름**: 도구 실행기에서 인자를 복사해 고정하고 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장, 판정과 근거를 `decision_log` 에 기록, allow 면 그 인자에 capability token 서명(effector 기능) 순. 대화 세션, 스케줄 작업, 목표 차례의 sandbox 가 같은 기록을 쓴다. 승인을 기다리는 사이 원본 인자가 바뀌어도 판정한 사본이 돈다.
 
 **구현 파일**
 
@@ -272,7 +274,7 @@
 | 입력 | 결과 |
 |---|---|
 | `ASH_BUDGET__DAILY_USD`(기본 0, 끔), `ASH_BUDGET__PATH`(기본 `~/.ash/budget_spent.jsonl`) | 0 보다 크면 원장을 만든다. 호출마다 `{ts, agent, usd}` 한 줄 |
-| 모델 호출 | `estimate_cost`(`/cost` 와 같은 단가표)로 입력과 출력 토큰의 비용을 그 에이전트의 오늘 합에 더한다. 프로바이더 오류 호출은 더하지 않는다 |
+| 모델 호출 | `estimate_cost`(`/cost` 와 같은 단가표)로 입력과 출력 토큰의 비용을 그 에이전트의 오늘 합에 더한다. 오류로 끝난 호출도 끊기기 전까지 프로바이더가 알려 준 만큼(`ErrorEvent.usage`. Anthropic 은 `message_start` 의 입력과 `message_delta` 의 누적 출력)은 더한다. 스케줄 작업의 재시도와 빈 답 재호출도 각각 센다 |
 | 오늘 합이 상한 이상인 에이전트의 모델 호출 | 부르지 않는다. 턴 처음이면 답 없이, 도구 결과 뒤면 거기까지 하고 닫는 말이 답이 된다. 로그 `[Budget] blocked` |
 | 날짜가 바뀜(컨테이너 로컬 시각) | 합이 0 부터 |
 
@@ -292,12 +294,13 @@
 | 종류 | 파일 |
 |---|---|
 | 단위 | `tests/unit/test_budget_budget_ledger.py` |
-| 단위 | `tests/unit/test_agent_loop_loop.py`(호출마다 적고 닿으면 턴을 닫음) |
+| 단위 | `tests/unit/test_agent_loop_loop.py`(호출마다 적고 닿으면 턴을 닫음. 오류 호출은 알려 준 사용량만큼) |
+| 단위 | `tests/unit/test_agent_loop_anthropic.py`(끊긴 스트림의 `ErrorEvent.usage`) |
 | 통합 | `tests/integ/test_budget.py` |
 
 **멱등**: 같은 호출은 한 번만 적힌다(루프가 호출마다 한 번 부른다). 원장 파일을 두 번 읽어도 오늘 합은 같다. 상한 0 이면 적지도 막지도 않는다.
 
-**제약과 미구현**: 추정 비용이다(`/cost` 단가표, 캐시 읽기는 빼고 센다). 사고 모델(inner thought, 선응답, 성찰), 임베딩, 정리 호출(`_summarize`)은 세지 않는다(`# ponytail`). 막힌 뒤에는 그 에이전트의 스케줄 작업과 목표 차례도 "멈춥니다" 답으로 끝난다. 원장은 파일 하나라 백엔드 프로세스가 둘이면 서로의 합을 모른다.
+**제약과 미구현**: 추정 비용이다(`/cost` 단가표, 캐시 읽기는 빼고 센다). 사고 모델(inner thought, 선응답, 성찰), 임베딩, 정리 호출(`_summarize`)은 세지 않는다(`# ponytail`). 취소된 호출(signal)과 OpenAI 의 중간 끊김은 프로바이더가 사용량을 안 줘 0 이다. `parent` 가 없는 정의(최상위 팀 에이전트, 부모 없는 sub-agent)는 제 이름으로 제 상한을 쓴다. 막힌 뒤에는 그 에이전트의 스케줄 작업과 목표 차례도 "멈춥니다" 답으로 끝난다. 원장은 파일 하나라 백엔드 프로세스가 둘이면 서로의 합을 모른다.
 
 ---
 
@@ -529,6 +532,59 @@
 
 ---
 
+### effector: 도구 실행 사이드카
+
+**설명**: `bash`, `read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep` 를 백엔드 프로세스가 아니라 별도 컨테이너 `ash-effector` 가 돌린다. effector 는 `.env` 를 받지 않고 검증키 하나만 받으며 `/root/.ash`(승인 규칙, auto mode, 결정 기록, 예산 원장)를 마운트하지 않는다. 모델이 시킨 셸이 백엔드의 모델 키, 접근 키, DSN 을 읽거나 승인 파일을 고칠 길이 없다. 백엔드는 sandbox 판정이 allow 로 끝난 직후 인자를 복사해 고정하고 canonical JSON 의 sha256 으로 지문을 만들어 capability token(`tool`, `digest`, `call_id`, `agent`, `exp`)에 Ed25519 로 서명한다. effector 는 받은 인자로 지문을 다시 만들어 token 과 맞추고, 서명, 도구 이름, 지문, 만료, 같은 `call_id` 재사용 가운데 하나라도 어긋나면 돌리지 않는다. 승인 화면이 본 인자와 실제로 도는 인자가 같다는 것을 코드가 아니라 서명이 보장한다. `web_fetch`, `web_search`(Brave 키가 필요하다), MCP, 사용자 도구는 그대로 백엔드다.
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| `python -m ash_industry.effector keygen` | `ASH_EFFECTOR__SIGNING_KEY`(백엔드), `ASH_EFFECTOR__VERIFY_KEY`(effector) 한 쌍 |
+| `ASH_EFFECTOR__URL`(compose 기본 `http://ash-effector:7790`) | 기동 때 `GET /tools` 로 스키마를 받아 같은 이름의 원격 도구를 등록한다. url 이 있는데 서명키가 없으면 기동하지 않는다. effector 가 안 떠 있으면 compose 의 `depends_on` 이 기다린다 |
+| url 없음(로컬 실행, 테스트) | 같은 일곱 도구를 백엔드 안에서 돌리되 `BoundTool` 이 같은 검증을 한다. 서명키가 없으면 기동 때 만든 임시 키 |
+| 승인(allow, always, auto, 승인 불필요)된 호출 | `ToolContext.capability` 에 token 을 실어 `POST /run {call_id, tool, params, capability}`. 결과는 `ToolResultMessage` 그대로 |
+| token 이 어긋남 | `403 {error}`. 백엔드는 "실행하지 않음: <이유>" 오류 결과를 모델에 준다. 결정 기록의 지문과 대조할 수 있다 |
+| 턴 취소(signal) | `DELETE /run/{call_id}`. bash 는 새 세션으로 띄워 셸과 자식을 프로세스 그룹째 죽인다(시간 초과도 같다). timeout 상한 600초 |
+| effector 불통 | "effector 에 닿지 않아 실행하지 못함" 오류 결과. 도구를 백엔드 안에서 대신 돌리지 않는다 |
+| 스케줄 작업, 목표 차례, 자율 행동 | 같은 길. 스케줄은 실행마다 새 `call_id` 를 만든다(같은 id 는 재사용으로 거부된다) |
+
+**처리 흐름**: 세션 실행기(`session._make_tool_executor`)와 스케줄러(`_call_tool`), 자율 행동(`_execute_autonomous`)이 인자를 `deepcopy` 로 고정하고 `sandbox.decide` 를 거친 뒤 `CapabilityIssuer.issue` 로 token 을 만들어 `ToolContext` 에 싣는다. `RemoteTool`(effector 모드) 또는 `BoundTool`(로컬 모드)이 `CapabilityVerifier.verify` 로 검사하고 안의 도구를 돌린다. effector 는 `EffectorService` 가 같은 검증기와 `ReplayGuard` 로 거른 뒤 제 `ToolRegistry` 에서 돌린다.
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `src/ash_industry/core/policy/capability.py` | core | 순수 규칙: `canonical_digest`, `CapabilityToken`, `CapabilityIssuer`(서명), `CapabilityVerifier`(검증), `ReplayGuard`, `generate_keys` |
+| `src/ash_industry/core/tools/bound_tool.py` | core | 로컬 모드의 래퍼. token 이 맞을 때만 안의 도구 실행 |
+| `src/ash_industry/core/tools/tools_registry.py` | core | `ToolContext.capability` |
+| `src/ash_industry/core/tools/builtin/bash.py` | core | 새 세션으로 띄워 그룹째 죽임, signal 취소, timeout 상한 |
+| `src/ash_industry/effector/effector_server.py` | effector | FastAPI `GET /health`, `GET /tools`, `POST /run`, `DELETE /run/{call_id}` 와 `EffectorService` |
+| `src/ash_industry/effector/effector_client.py` | effector | 백엔드 쪽 `EffectorClient`, `RemoteTool`, `remote_tools` |
+| `src/ash_industry/effector/effector_cli.py` | effector | `serve`, `keygen`, effector 가 맡는 도구 일곱의 레지스트리 |
+| `src/ash_industry/effector/effector_config.py` | effector | `ASH_EFFECTOR__VERIFY_KEY`, host, port |
+| `src/ash_industry/ash_config.py` | ash_config | `EffectorConfig`(url, signing_key, token_ttl_sec, timeout_sec) |
+| `src/ash_industry/app/infra_builder.py` | app | `build_capability`, `build_tool_registry`(원격 또는 묶인 로컬), 스케줄러와 `AppServices` 에 발급기 |
+| `src/ash_industry/core/session.py`, `core/scheduler/scheduler_service.py` | core | 인자 고정과 token 발급 |
+| `docker-compose.yml` | infra | `ash-effector` 서비스(env_file 없음, 검증키만, 작업 디렉터리만 마운트) |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `tests/unit/test_policy_capability.py` |
+| 단위 | `tests/unit/test_tools_bound_tool.py` |
+| 단위 | `tests/unit/test_effector_effector_server.py` |
+| 단위 | `tests/unit/test_effector_effector_client.py` |
+| 단위 | `tests/unit/test_tools_bash.py`(취소와 그룹 종료) |
+| 통합 | `tests/integ/test_effector.py`(승인을 기다리는 사이 바뀐 인자는 돌지 않음, 서명 없는 세션은 거부) |
+
+**멱등**: 같은 token 은 한 번만 돈다(`ReplayGuard`, ttl 300초). 같은 호출을 다시 돌리려면 새 승인과 새 token 이 필요하다. `keygen` 을 다시 돌리면 다른 쌍이 나오므로 둘을 함께 바꾼다.
+
+**제약과 미구현**: effector 는 백엔드와 같은 이미지라 셸이 보는 파일은 같은 작업 디렉터리(`./src`, creative, docs, uploads, profile)다. 컨테이너 안 환경변수에는 검증키뿐이지만 그 키로는 token 을 만들 수 없다. `ReplayGuard` 는 프로세스 메모리라 effector 가 재시작하면 ttl 안의 token 을 다시 받는다(`# ponytail`). 승인 화면은 지금처럼 `command` 와 `path` 만 보이고 `content`, `timeout` 은 보이지 않는다. effector 의 HTTP 에는 인증이 없다(compose 네트워크 안, token 이 곧 권한). stdio MCP 와 사용자 `.py` 도구는 백엔드 안에서 돈다.
+
+---
+
 ### extension: 확장
 
 **설명**: 에이전트 전용 도구와 슬래시 명령을 플랫폼 밖 패키지로 둔다. `ASH_PLUGIN__EXTENSIONS_DIR`(기본 `~/.ash/extensions`, Docker 는 프로필 디렉터리의 `extensions/`) 아래 `<이름>/__init__.py` 마다 `register(ctx)` 를 이름순으로 부른다. 확장이 등록한 도구는 에이전트 전용 풀(`AppContext.agent_tools`)에 들어가 팀 정의의 `tools` 에 이름을 적은 에이전트만 쓰고 main 의 레지스트리에는 없다. 명령은 디스패처를 만든 뒤 에이전트 범위 명령으로 붙는다.
@@ -605,6 +661,7 @@
 | 단위 | `tests/unit/test_external_mcp_source.py` |
 | 단위 | `tests/unit/test_external_poller.py` |
 | 통합 | `tests/integ/test_external.py` |
+| 통합 | `tests/integ/test_crash_recovery.py`(전한 뒤 본 것으로 적기 전에 죽은 이벤트는 다음 조회에 정확히 한 번 더 온다) |
 
 **제약과 미구현**: 상한을 넘은 항목은 소스가 다음 조회 때 다시 줄 때만 들어온다. inbox 가 200건을 넘으면 오래된 것부터 버린다. inbox 는 메모리라 전하기 전에 죽으면 비지만, 본 것으로 적히지 않았으므로 소스가 다시 주는 한 다시 들어온다. 성찰이 꺼낸 뒤 사고가 실패하거나 게이트에 막힌 이벤트는 inbox 앞에 되돌려 전할 때까지 성찰마다 다시 오른다(`# ponytail`).
 
@@ -686,6 +743,7 @@
 | 단위 | `tests/unit/test_goal_runner.py` |
 | 단위 | `tests/unit/test_goal_tool.py` |
 | 통합 | `tests/integ/test_goal.py`(정각 차례부터 대화 전달과 정산, 같은 결과면 침묵, 지나친 정각 따라잡기, 못 건넨 항목 재시도) |
+| 통합 | `tests/integ/test_crash_recovery.py`(건넨 뒤 정산 전에 죽은 항목은 다음 차례에 한 번 더 건네고 한 번만 적힌다) |
 
 **제약과 미구현**: 알린 직후 정산 전에 죽으면 다음 차례에 같은 항목을 한 번 더 알린다(`# idempotent`). 결과가 바뀐 차례는 도구를 두 번 부른다(`# ponytail`).
 
@@ -1167,6 +1225,7 @@
 | 단위 | `tests/unit/test_notify_slack.py` |
 | 단위 | `tests/unit/test_notify_webpush.py` |
 | 통합 | `tests/integ/test_notify.py` |
+| 통합 | `tests/integ/test_crash_recovery.py`(보낸 뒤 키를 적기 전에 죽으면 한 번 더 보내고 그 뒤는 건너뛴다) |
 
 **멱등**: 같은 payload 를 같은 채널에 두 번 보내도 한 번만 간다(키는 내용의 해시, 보낸 키는 jsonl). 재시도 중 프로세스가 죽어도 성공한 전송은 그 직후 적혀 다시 가지 않고, 못 보낸 전송은 적히지 않아 다음 호출이 다시 보낸다. 시계와 sleep 은 `Delivery` 생성자로 주입한다.
 
@@ -1602,6 +1661,7 @@
 | 단위 | `tests/unit/test_scheduler_task.py` |
 | 단위 | `tests/unit/test_scheduler_tool.py` |
 | 통합 | `tests/integ/test_scheduler.py` |
+| 통합 | `tests/integ/test_crash_recovery.py`(돌다 죽은 슬롯은 되돌리지 않고 다음 슬롯이 한 번만 돈다) |
 
 **제약과 미구현**: `schedule` 도구를 같은 요청으로 두 번 부르면 알림도 두 개다(`# idempotent`). 돌다 죽은 실행은 다시 돌리지 않는다(알림이 두 번 가는 것보다 한 번 빠지는 쪽을 골랐다). `workflow.backend` 가 기본(`in_memory`)이면 재시작 때 기록이 없어 60초 규칙으로 돌아간다. `reminder` 보류 큐는 기본(`in_memory`)이면 재시작할 때 사라지고, postgres 백엔드에서도 상한 20건을 넘는 오래된 알림은 버린다. 화면에서는 켜고 끄기만 되고 만들기와 지우기는 `/schedule` 로 한다(`docs/api_spec.md`, `docs/view_spec.md`).
 
@@ -1690,7 +1750,7 @@
 |---|---|---|
 | `src/ash_industry/agent_layer/session/session_protocol.py` | agent_layer | 저장소 기본 클래스, 세션 엔트리, 메타 모델, 턴 되모으기(`order_by_turn`, 순수 함수) |
 | `src/ash_industry/agent_layer/session/jsonl.py` | agent_layer | 세션별 JSONL 저장소 |
-| `src/ash_industry/agent_layer/session/postgres.py` | agent_layer | PostgreSQL 세션 저장소 |
+| `src/ash_industry/agent_layer/session/postgres.py` | agent_layer | PostgreSQL 세션 저장소. `append` 는 항목 삽입과 `message_count` 갱신을 한 트랜잭션에 |
 | `src/ash_industry/ui/web/router/session_router.py` | ui | 세션 REST |
 | `src/ash_industry/core/slash/export_cmd.py` | core | `/export` 핸들러 |
 | `src/ash_industry/core/slash/cost_cmd.py` | core | `/cost` 핸들러 |
@@ -1709,6 +1769,7 @@
 | 단위 | `tests/unit/test_session_jsonl.py` |
 | 단위 | `tests/unit/test_session_session_protocol.py` |
 | 단위 | `tests/unit/test_session_session_registry.py` |
+| 단위 | `tests/unit/test_session_postgres.py`(가짜 asyncpg 위에서 append 가 항목과 수를 한 트랜잭션에) |
 | 통합 | `tests/integ/test_session.py` |
 
 **제약과 미구현**: Web HUD 세션 목록은 프로세스가 띄운 것만 보인다. Postgres 저장소에서 분기는 히스토리가 복사되지 않은 빈 새 세션이다(`docs/view_spec.md`).
@@ -1965,13 +2026,13 @@
 | `GET /api/tools?session_id=`, `/tools` | 도구 목록(`approval` 표시) |
 | `uv run python -m scripts.experiments.gaia_bench --model M [--limit N] [--seed S] [--concurrency C]` | GAIA validation 점수(스코어카드 Tool Use 꼭짓점). 첨부 없는 Level 1, 2 문항을 `web_search`, `web_fetch` 만 준 운영 루프(`max_turns` 20, 넘침 이어가기)로 풀고 공식 scorer 로 채점한다. `run_vertex()` 가 `{score, n, raw, detail, errors}` 를 돌려주고 CLI 는 점수만 출력한다(문항과 정답은 찍지 않는다). 같은 (모델, 문항, 설정)은 `~/.ash/benchmarks/gaia/cache/` 를 읽어 다시 부르지 않는다 |
 
-**처리 흐름**: `InfraBuilder` 에서 내장 도구와 `tools_loader` 로 `ToolRegistry` 등록, 세션 에이전트 경계로 거르기, 도구 실행기 순.
+**처리 흐름**: `InfraBuilder` 에서 내장 도구(셸과 파일 도구 일곱은 `ASH_EFFECTOR__URL` 이 있으면 원격 도구, 없으면 capability 에 묶인 로컬 도구. effector 기능)와 `tools_loader` 로 `ToolRegistry` 등록, 세션 에이전트 경계로 거르기, 도구 실행기 순.
 
 **구현 파일**
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/tools/builtin/bash.py` | core | `bash`. 셸에는 허용 목록(`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `TZ`, `LANG`, `LC_ALL`, `TMPDIR`)의 환경변수만 넘긴다. 백엔드의 모델 키, 접근 키, DSN 은 모델이 시킨 명령에 보이지 않는다 |
+| `src/ash_industry/core/tools/builtin/bash.py` | core | `bash`. 셸에는 허용 목록(`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `TZ`, `LANG`, `LC_ALL`, `TMPDIR`)의 환경변수만 넘긴다. 새 세션으로 띄워 시간 초과(상한 600초)와 취소 때 자식까지 그룹째 죽인다. compose 에서는 `ash-effector` 안에서 돈다(effector 기능) |
 | `src/ash_industry/core/tools/builtin/read_file.py` | core | `read_file` |
 | `src/ash_industry/core/tools/builtin/write_file.py` | core | `write_file` |
 | `src/ash_industry/core/tools/builtin/edit_file.py` | core | `edit_file` |

@@ -24,6 +24,17 @@ class FakeConn:
         rows = await self.fetch(sql, *args)
         return rows[0] if rows else None
 
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        """핸들러가 BEGIN, 그리고 COMMIT 또는 ROLLBACK 을 SQL 처럼 본다. 안에서 던지면 ROLLBACK 뒤 그대로 올린다."""
+        self._handler("BEGIN", ())
+        try:
+            yield
+        except BaseException:
+            self._handler("ROLLBACK", ())
+            raise
+        self._handler("COMMIT", ())
+
 
 class FakePool:
     def __init__(self, handler: Handler) -> None:

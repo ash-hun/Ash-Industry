@@ -91,6 +91,10 @@ services:
       ASH_MCP_SERVERS: ${ASH_MCP_SERVERS:-[{"name":"google","transport":"streamable-http","url":"http://ash-mcp:8000/mcp","timeout":60},{"name":"docs","transport":"streamable-http","url":"http://ash-mcp:8001/mcp","timeout":180}]}
       # 내장 도구의 실행 전 승인. MCP 도구(Google 쓰기 계열 등)의 승인은 MCP 정책(~/.ash/mcp_policy.yaml)이 정한다
       ASH_SECURITY__REQUIRE_APPROVAL_FOR: ${ASH_SECURITY__REQUIRE_APPROVAL_FOR:-["bash","write_file","edit_file"]}
+      # 셸과 파일 도구는 ash-effector 가 돌린다. 승인된 호출마다 서명키로 capability token 을 만들어 보낸다.
+      # 키 쌍은 `python -m ash_industry.effector keygen` 으로 만들어 .env 에 둔다(둘 다 없으면 기동하지 않는다)
+      ASH_EFFECTOR__URL: http://ash-effector:7790
+      ASH_EFFECTOR__SIGNING_KEY: ${ASH_EFFECTOR__SIGNING_KEY:-}
     volumes:
       - ash_data:/root/.ash
       # 성찰이 주기적으로 훑는 외부 소스 선언(MCP 도구 호출). 개인 값(라벨, 계정)이 들어가 *.yaml 은 git 밖이다. 예시는 *.yaml.example
@@ -114,6 +118,9 @@ services:
         condition: service_healthy
       # MCP 도구는 기동 때 한 번 열거한다. 먼저 떠 있어야 첫 기동부터 도구가 붙는다
       ash-mcp:
+        condition: service_healthy
+      # 도구 목록도 기동 때 한 번 받는다
+      ash-effector:
         condition: service_healthy
     restart: unless-stopped
     profiles: ["web"]
@@ -184,6 +191,35 @@ services:
       timeout: 3s
       retries: 6
       start_period: 20s
+
+  # ── 도구 실행 사이드카 ──────────────────────────────────────────────────────
+  # 셸과 파일 도구(bash, read_file, write_file, edit_file, list_dir, glob, grep)를 백엔드 밖에서 돌린다.
+  # .env 를 받지 않고 검증키 하나만 받는다. 모델 키, 접근 키, DSN 과 /root/.ash(승인 규칙, 결정 기록)는 이 컨테이너에 없다.
+  # 백엔드가 승인 직후 서명한 capability token(도구, 인자 지문, 만료)이 맞는 호출만 돈다
+  ash-effector:
+    build:
+      context: .
+      target: runtime-web
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      PYTHONUNBUFFERED: "1"
+      ASH_EFFECTOR__VERIFY_KEY: ${ASH_EFFECTOR__VERIFY_KEY:-}
+    command: ["python", "-m", "ash_industry.effector", "serve"]
+    volumes:
+      # 백엔드와 같은 작업 디렉터리. 에이전트가 읽고 쓰는 곳만 붙이고 ash_data 는 붙이지 않는다
+      - ./src:/app/src
+      - ${ASH_CREATIVE_DIR:-~/Creative/ash}:/data/creative
+      - ${ASH_DOCS_DIR:-~/Documents/ash}:/data/documents:ro
+      - ${ASH_UPLOAD_DIR:-/tmp/ash-uploads}:/data/documents/uploads
+      - ${ASH_PROFILE_DIR:-./examples}:/app/profile:ro
+    restart: unless-stopped
+    profiles: ["web"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('localhost', 7790), timeout=2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
 
   ash-ion:
     build:
