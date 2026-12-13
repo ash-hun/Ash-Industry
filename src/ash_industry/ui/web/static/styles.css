@@ -1950,10 +1950,11 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 .wf-jobs .st-off { color: var(--text-faint); }
 
 /* 왼쪽 열에 SYSTEM, (데스크톱 앱이면) DESKTOP, AUTO MODE 가 위에서부터 붙고, 오른쪽에 편집 폼, 아래 줄 전체에 MCP 와 적용값.
- * 왼쪽 열의 셋째 줄만 늘어나(1fr) 폼이 길어도 왼쪽 카드 사이가 벌어지지 않는다 */
+ * 폼이 세 줄에 걸치는데 패널 높이가 정해져 있어 1fr 은 남은 화면 높이로 굳는다. 폼이 그보다 길면 잘리고 MCP 카드가 덮었다(12-13, SECURITY 절 뒤).
+ * 셋째 줄만 auto 로 두고 첫째, 둘째 줄을 minmax(max-content, 0)(최소는 내용 높이, 최대는 고정)으로 두면 폼의 남는 높이가 셋째 줄에만 가서 왼쪽 카드 사이가 벌어지지 않는다 */
 #view-settings {
   grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
-  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-rows: minmax(max-content, 0) minmax(max-content, 0) auto auto auto;
   grid-template-areas: "system settings" "desktop settings" "auto settings" "mcp mcp" "effective effective";
   align-content: start;
   align-items: start;
@@ -1962,6 +1963,7 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 #view-settings .system-card { grid-area: system; min-height: auto; }
 #settings-form { grid-area: settings; }
 #desktop-card { grid-area: desktop; }
+/* `auto` 는 이름이 아니라 자동 배치 키워드다. 왼쪽 열의 첫 빈 칸에 들어가므로 DESKTOP 이 숨은 웹에서는 둘째 줄, 데스크톱 앱에서는 셋째 줄에 놓인다 */
 #auto-card { grid-area: auto; }
 .settings-card { gap: 12px; min-height: auto; }
 .effective-card { grid-area: effective; }
