@@ -35,9 +35,9 @@ TOOL_PARAMETERS: dict[str, Any] = {
 
 
 class ScheduleTool(AshTool):
-    """# idempotent: 같은 요청을 두 번 부르면 알림도 두 개다, 사용자가 같은 말을 두 번 하면 두 번 원한 것으로 본다
+    """/schedule 과 같은 핸들러를 쓴다. 일정은 부른 세션의 에이전트가 맡는다.
 
-    /schedule 과 같은 핸들러를 쓴다. 일정은 부른 세션의 에이전트가 맡는다.
+    같은 에이전트의 같은 시각, 같은 문구는 같은 이름이라(schedule_cmd.task_name) 두 번 불러도 작업은 하나다.
     """
 
     name = SCHEDULE_TOOL

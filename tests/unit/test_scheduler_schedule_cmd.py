@@ -59,17 +59,18 @@ def test_infer_schedule_runs_more_often_as_deadline_nears(left, cron):
     assert infer_schedule(datetime.now() + left) == cron
 
 
-def test_build_schedule_task_sets_deadline_and_unique_slash_name():
+def test_build_schedule_task_sets_deadline_and_a_name_that_follows_the_request():
     deadline = datetime(2026, 6, 1, 9, 0)
 
-    task = build_schedule_task(deadline, "웹 검색해줘")
-    other = build_schedule_task(deadline, "웹 검색해줘")
+    task = build_schedule_task(deadline, "웹 검색해줘", "scribe")
+    same = build_schedule_task(deadline, "웹 검색해줘", "scribe")
+    other = build_schedule_task(deadline, "웹 검색해줘", "main")
 
     assert task.run_until == deadline
-    assert task.prompt == "웹 검색해줘"
+    assert task.prompt == "웹 검색해줘" and task.agent == "scribe"
     assert task.enabled is True
     assert task.name.startswith("slash-")
-    assert task.name != other.name
+    assert task.name == same.name and task.name != other.name
 
 
 @pytest.mark.parametrize(

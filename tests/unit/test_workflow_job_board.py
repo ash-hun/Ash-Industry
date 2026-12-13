@@ -115,3 +115,14 @@ async def test_load_does_not_overwrite_a_job_already_seen():
     board.load([JobRecord("schedule:x", "schedule", "x", runs=9, running=False)])
 
     assert board.records()[0].runs == 1
+
+
+async def test_finish_keeps_whether_the_result_was_delivered():
+    board = JobBoard(clock=lambda: 1)
+    await board.start("schedule:x", "schedule", "x")
+    made_not_sent = await board.finish("schedule:x", False, "결과를 건네지 못했다", delivered=False)
+    await board.start("schedule:x", "schedule", "x")
+    nothing_made = await board.finish("schedule:x", False, "결과를 만들지 못했다")
+
+    assert made_not_sent is not None and made_not_sent.delivered is False
+    assert nothing_made is not None and nothing_made.delivered is None

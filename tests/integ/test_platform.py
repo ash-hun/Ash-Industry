@@ -11,7 +11,7 @@ from ash_industry.core.scheduler.task import ScheduledTask  # noqa: E402
 def test_metrics_fold_schedule_runs_into_their_agent(monkeypatch, tmp_path):
     assembly, scheduler = agenda_assembly(monkeypatch, tmp_path)
     ping = ScheduledTask(name="ping", schedule="0 22 * * *", prompt="물 마시기", kind="reminder", agent="main")
-    scheduler.ensure_task(ping)
+    scheduler.add_task(ping)
 
     with web_client(assembly) as client:
         client.portal.call(scheduler._run_and_deliver, ping)

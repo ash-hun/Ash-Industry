@@ -1,6 +1,7 @@
 """[core] 보안 파이프라인 Step 4 의 샌드박스 구현체(위험 명령 차단과 승인 흐름, 전부 허용)를 제공한다."""
 
 import re
+import fnmatch
 from typing import Any
 from collections.abc import Awaitable, Callable
 
@@ -22,6 +23,14 @@ TIMEOUT = "timeout"
 DEFAULT_APPROVAL_TOOLS = ("bash", "write_file")
 # 위험 패턴을 보는 인자. 셸 도구(bash)가 받는 명령이다. 파일 내용(write_file 의 content)은 보지 않는다
 COMMAND_PARAM = "command"
+# "항상 허용" 을 줄 수 없는 MCP 도구 종류. 저장되는 규칙이 "어떤 인자든" 이라 한 번의 승인이 영구 허용이 된다
+NO_ALWAYS_MCP_KINDS = frozenset({"write", "unknown"})
+HARD_BLOCKED_REASON = "설정(security.hard_blocked_tools)이 막은 도구. 승인으로도 열리지 않는다"
+
+
+def matches_any(name: str, patterns: list[str]) -> bool:
+    """도구 이름이 glob 목록 중 하나에 걸리는가. 순수 함수."""
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
 
 
 class DefaultSandbox(SandboxProtocol):
@@ -42,9 +51,14 @@ class DefaultSandbox(SandboxProtocol):
         agent_id: str = "main",
         auto_approve: Callable[[], bool] | None = None,
         decision_log: DecisionLog | None = None,
+        no_always_tools: list[str] | None = None,
+        hard_blocked_tools: list[str] | None = None,
     ) -> None:
         # 모든 판정을 근거와 함께 남긴다. None 이면 남기지 않는다
         self._decision_log = decision_log
+        # 결제, 발송, 삭제처럼 한 번의 승인이 규칙이 되면 안 되는 도구와, 승인으로도 열리지 않는 도구
+        self._no_always = list(no_always_tools or [])
+        self._hard_blocked = list(hard_blocked_tools or [])
         # None 이면 기본 목록, 빈 목록이면 차단을 끈다. 설정에서 []를 주면 그 뜻 그대로 따른다
         patterns = DEFAULT_DANGEROUS_COMMANDS if dangerous_patterns is None else dangerous_patterns
         self._patterns = [re.compile(p, re.IGNORECASE) for p in patterns]
@@ -97,6 +111,10 @@ class DefaultSandbox(SandboxProtocol):
 
     async def _decide(self, tool_name: str, params: dict[str, Any]) -> tuple[Decision, str, bool]:
         """(판정, 근거, MCP 도구인가)."""
+        if self.hard_blocked(tool_name):
+            # 규칙, auto mode, 승인 어느 것보다 먼저. 사람이 허용해도 열리지 않는다
+            self.policy_reason = HARD_BLOCKED_REASON
+            return "blocked", "hard_blocked", False
         command = params.get(COMMAND_PARAM)
         if isinstance(command, str) and self.dangerous_pattern(command) is not None:
             # 승인과 "항상 허용" 규칙보다 먼저 본다. 사람이 bash 를 늘 허용해도 rm -rf / 는 나가지 않는다
@@ -117,19 +135,33 @@ class DefaultSandbox(SandboxProtocol):
             if verdict is not None and self._mcp_gate is not None:
                 self._mcp_gate.record_auto(self._agent_id, tool_name)
             return "allow", "auto", mcp
-        pattern = suggest_pattern(tool_name, params) if self._rules is not None else ""
+        offer = self._rules is not None and self.allows_always(tool_name)
+        pattern = suggest_pattern(tool_name, params) if offer else ""
         shown = describe(tool_name, params)
         if verdict is not None and self._mcp_gate is not None:
             shown = self._mcp_gate.describe(tool_name, params)
         reason = f"MCP 도구 · {verdict.reason}" if verdict is not None else f"Tool '{tool_name}' requires approval"
         choice = await self.request_approval(command=shown, reason=reason, always_pattern=pattern)
         if choice == ALWAYS:
-            if self._rules is not None and pattern:
+            if not pattern:
+                # 카드에 버튼이 없어도 답은 올 수 있다(음성, 옛 화면). 규칙 없이 이번 한 번만 허용한다
+                return "allow", "approved", mcp
+            if self._rules is not None:
                 self._rules.add(ApprovalRule(tool=tool_name, pattern=pattern))
             return "allow", "always", mcp
         if choice == TIMEOUT:
             return "timeout", "timeout", mcp
         return ("allow", "approved", mcp) if choice is True else ("deny", "denied", mcp)
+
+    def hard_blocked(self, tool_name: str) -> bool:
+        return matches_any(tool_name, self._hard_blocked)
+
+    def allows_always(self, tool_name: str) -> bool:
+        """"항상 허용" 을 제안해도 되는 도구인가. MCP 의 write, unknown 과 설정의 glob 에 걸리면 아니다."""
+        if matches_any(tool_name, self._no_always):
+            return False
+        info = self._mcp_gate.info(tool_name) if self._mcp_gate is not None else None
+        return info is None or info.kind not in NO_ALWAYS_MCP_KINDS
 
     def set_approval_callback(self, callback: ApprovalCallback) -> None:
         self._approval_callback = callback

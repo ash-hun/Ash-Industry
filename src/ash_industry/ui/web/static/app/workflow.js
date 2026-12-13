@@ -741,7 +741,8 @@ new ResizeObserver(() => { if (currentView() === 'workflow') drawMapLinks(); }).
 function jobState(job) {
   if (job.running) return ['실행 중', 'st-run'];
   if (job.enabled === false) return ['꺼짐', 'st-off'];
-  if (job.last_ok === false) return ['실패', 'st-err'];
+  // 결과는 만들었는데 못 건넨 차례와 만들지 못한 차례를 가른다
+  if (job.last_ok === false) return [job.delivered === false ? '전달 실패' : '실패', 'st-err'];
   if (job.last_ok === true) return ['성공', 'st-ok'];
   return ['대기', 'st-off'];
 }

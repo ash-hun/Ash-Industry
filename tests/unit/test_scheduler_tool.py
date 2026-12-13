@@ -36,3 +36,14 @@ async def test_invalid_request_is_an_error_and_registers_nothing(request_text, c
 
     assert out.is_error is True
     scheduler.add_task.assert_not_called()
+
+
+async def test_same_spoken_request_twice_registers_the_same_task_name():
+    scheduler = MagicMock()
+    tool = ScheduleTool(make_schedule_handler(scheduler))
+
+    await tool.execute("c1", {"request": "1분 뒤에 푸시 테스트"}, None, SimpleNamespace(scope=SCOPE))
+    await tool.execute("c2", {"request": "1분 뒤에 푸시 테스트"}, None, SimpleNamespace(scope=SCOPE))
+
+    names = {call.args[0].name for call in scheduler.add_task.call_args_list}
+    assert len(scheduler.add_task.call_args_list) == 2 and len(names) == 1

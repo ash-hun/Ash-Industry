@@ -106,7 +106,15 @@ class SessionBuilder:
         agent = self._profile.agent_id
         # MCP 정책이 이 에이전트에게 막은 도구는 목록에서도 뺀다. 보이면 부르려다 막히고, 담당에게 맡기지 않는다
         gate = self._ctx.mcp_gate
-        never = (*self._profile.never_tools, *(gate.hidden_tools(agent) if gate is not None else ()))
+        from ash_industry.core.policy.sandbox import matches_any
+
+        blocked = self._ctx.settings.security.hard_blocked_tools
+        never = (
+            *self._profile.never_tools,
+            *(gate.hidden_tools(agent) if gate is not None else ()),
+            # 승인으로도 열리지 않는 도구는 보이지도 않는다. 보이면 부르려다 막힌다
+            *(t.name for t in registry.list_all() if blocked and matches_any(t.name, blocked)),
+        )
         if not self._profile.tools and not never:
             return registry.for_agent(agent)
         from ash_industry.core.tools.tools_registry import PickedToolRegistry
@@ -143,7 +151,7 @@ class SessionBuilder:
             ThoughtPromptTemplate,
             WorkingNotesSink,
         )
-        from ash_industry.agent_layer.thought.prompt import DEFAULT_REFLECTION_TEMPLATE
+        from ash_industry.agent_layer.thought.prompt import DEFAULT_REFLECTION_TEMPLATE, read_preferences
 
         engine: ThoughtEngine = InnerThoughtEngine(
             model=self._profile.thought_model(),
@@ -157,6 +165,7 @@ class SessionBuilder:
             history_window=tcfg.history_turns,
             history_chars=tcfg.history_chars,
             persona=self._profile.brand.persona,
+            preferences=lambda: read_preferences(self._profile.proactive.preferences_path),
         )
         decision_name = self._profile.proactive.decision_model
         if decision_name:

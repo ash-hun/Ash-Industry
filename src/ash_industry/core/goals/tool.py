@@ -111,7 +111,7 @@ class GoalTool(AshTool):
                     created_at=now_ms, updated_at=now_ms)
         goal, created = self._store.ensure(goal)
         task = goal_task(goal)
-        self._scheduler.ensure_task(task)
+        self._scheduler.add_task(task)
         if not created:
             return (
                 f"이미 맡은 목표다(진행 {goal.runs}차례): {goal.text}."

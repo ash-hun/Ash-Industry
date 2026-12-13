@@ -10,6 +10,8 @@ from collections.abc import Callable, Mapping
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from ash_industry.core.policy.run_rules import NOTIFY_EXCLUDED, NOTIFY_REFUSAL, RunKind
+
 DEFAULT_TTL_SEC = 300
 KEY_BYTES = 32
 
@@ -30,6 +32,8 @@ class CapabilityToken(BaseModel, frozen=True):
     call_id: str
     agent: str
     exp: int
+    # 발급한 run 의 종류. notify 로는 쓰기 도구(NOTIFY_EXCLUDED)를 돌릴 수 없다. 옛 token 은 act 로 읽힌다
+    run_kind: RunKind = "act"
 
 
 def canonical_digest(params: Mapping[str, Any]) -> str:
@@ -106,10 +110,12 @@ class CapabilityIssuer:
         self._clock = clock
         self.verify_key = verify_key_of(signing_key)
 
-    def issue(self, tool: str, params: Mapping[str, Any], call_id: str, agent: str) -> str:
+    def issue(
+        self, tool: str, params: Mapping[str, Any], call_id: str, agent: str, run_kind: RunKind = "act",
+    ) -> str:
         token = CapabilityToken(
             tool=tool, digest=canonical_digest(params), call_id=call_id, agent=agent,
-            exp=int(self._clock()) + self._ttl,
+            exp=int(self._clock()) + self._ttl, run_kind=run_kind,
         )
         body = token.model_dump_json().encode("utf-8")
         return f"{_b64(body)}.{_b64(self._key.sign(body))}"
@@ -139,6 +145,8 @@ class CapabilityVerifier:
             raise CapabilityError(f"capability 는 '{token.tool}' 용인데 '{tool}' 을 부름")
         if token.digest != canonical_digest(params):
             raise CapabilityError("승인한 인자와 다름")
+        if token.run_kind != "act" and tool in NOTIFY_EXCLUDED:
+            raise CapabilityError(NOTIFY_REFUSAL)
         if token.exp <= self._clock():
             raise CapabilityError("capability 만료")
         if not self._replay.claim(token.call_id, token.exp):

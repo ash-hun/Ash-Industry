@@ -40,6 +40,10 @@ class ScheduledTask(BaseModel):
     # notice: 스케줄 알림(reminder 이벤트)으로 보낸다. conversation: 그 에이전트와 최근 대화한 세션에 에이전트의 말로
     # 건넨다(대화 기록에 남아 이어 물을 수 있다). 그런 세션이 없거나 건넬 수 없으면 notice 로 보낸다
     deliver: Literal["notice", "conversation"] = "notice"
+    # notify: 읽고 알리기만(기본. 브리핑 run 이 행동 권한을 가지면 사고가 난다).
+    # act: bash, 파일 쓰기, MCP 쓰기 도구까지.
+    # 비우면 kind 가 tool(사용자가 도구와 인자를 직접 적음)일 때만 act, 나머지는 notify
+    run_kind: Literal["notify", "act"] | None = None
 
     # 이 작업을 읽어 온(또는 저장한) YAML 파일. 토글을 원본 파일에 되쓰는 데 쓴다.
     # 직렬화 대상이 아니다. None 이면 아직 파일이 없는 메모리 전용 작업.
@@ -66,3 +70,10 @@ def task_label(task: ScheduledTask) -> str:
     if task.kind == "goal":
         return task.description or task.prompt[:80]
     return task.prompt.strip().splitlines()[0][:80] if task.prompt.strip() else REMINDER_LABEL
+
+
+def run_kind_for(task: ScheduledTask) -> Literal["notify", "act"]:
+    """작업의 run 종류. 적지 않으면 tool 작업만 act 다. 순수 함수."""
+    if task.run_kind is not None:
+        return task.run_kind
+    return "act" if task.kind == "tool" else "notify"

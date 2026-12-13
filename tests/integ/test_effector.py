@@ -101,3 +101,35 @@ async def test_remote_tools_refuse_a_session_that_cannot_sign(
 
     [result] = [m for m in provider.calls[1].messages if getattr(m, "role", "") == "tool_result"]
     assert result.is_error is True and "capability 없음" in result.content[0].text
+
+
+async def test_notify_session_can_read_but_the_effector_refuses_its_writes(
+    plugin_runner, session_memory, skill_registry, jsonl_repo, tmp_path
+):
+    await jsonl_repo.create(session_id=SID)
+    target = tmp_path / "a.txt"
+    target.write_text("x")
+    provider = ScriptedProvider([
+        tool_turn(
+            ("c1", "read_file", {"path": str(target)}),
+            ("c2", "write_file", {"path": str(tmp_path / "b"), "content": "y"}),
+        ),
+        text_turn("끝"),
+    ])
+
+    async def approve(command: str, reason: str, pattern: str) -> bool:
+        return True
+
+    session = AgentSession(
+        model=register(provider), session_id=SID, security_pipeline=_pipeline(approve, []),
+        plugin_runner=plugin_runner, memory=session_memory, tool_registry=await _remote_registry(),
+        skill_registry=skill_registry, session_repo=jsonl_repo, capability=CapabilityIssuer(SIGNING),
+        run_kind="notify",
+    )
+
+    await session.prompt("읽고 써")
+
+    results = {m.tool_name: m for m in provider.calls[1].messages if getattr(m, "role", "") == "tool_result"}
+    assert results["read_file"].is_error is False
+    assert results["write_file"].is_error is True and "notify" in results["write_file"].content[0].text
+    assert not (tmp_path / "b").exists()

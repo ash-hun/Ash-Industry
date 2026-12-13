@@ -64,7 +64,7 @@ def test_jobs_list_schedules_before_and_after_a_run(monkeypatch, tmp_path):
 
     assembly, scheduler = agenda_assembly(monkeypatch, tmp_path)
     ping = ScheduledTask(name="ping", schedule="0 22 * * *", prompt="물 마시기", kind="reminder")
-    scheduler.ensure_task(ping)
+    scheduler.add_task(ping)
 
     with web_client(assembly) as client:
         before = client.get("/api/jobs").json()
@@ -84,7 +84,7 @@ def test_job_runs_continue_across_a_restart(monkeypatch, tmp_path):
 
     assembly, scheduler = agenda_assembly(monkeypatch, tmp_path)
     ping = ScheduledTask(name="ping", schedule="0 22 * * *", prompt="물 마시기", kind="reminder")
-    scheduler.ensure_task(ping)
+    scheduler.add_task(ping)
     with web_client(assembly) as client:
         client.portal.call(scheduler._run_and_deliver, ping)
 

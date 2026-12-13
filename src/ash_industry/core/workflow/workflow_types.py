@@ -42,6 +42,8 @@ class JobRecord:
     last_ok: bool | None = None
     last_error: str = ""
     fail_streak: int = 0  # 마지막 성공 뒤 연속 실패 수. 성공하면 0
+    # 만든 결과를 건넸는가. 건넬 것이 없었으면(실행 실패, 알릴 것 없음) None. 실행은 됐는데 전달만 실패한 차례를 가른다
+    delivered: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

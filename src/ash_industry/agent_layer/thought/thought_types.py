@@ -35,6 +35,8 @@ class ThoughtFrame(BaseModel):
     options: list[str] = Field(default_factory=list)  # 가능한 대응 후보
     proactive_actions: list[ProactiveAction] = Field(default_factory=list)
     decision: Literal["act", "ask", "silent"] = "silent"  # 확신 없으면 silent
+    # 성찰이 본 약속과 맡긴 일의 상태. silent 로 넘겨도 blocked 와 needs_attention 은 결정 기록과 AGENDA 에 남는다
+    outcome: Literal["no_change", "progress", "done", "blocked", "needs_attention"] = "no_change"
     confidence: float = 0.0  # 0.0–1.0
     rationale: str = ""  # 결정 근거(관찰 가능성)
     # 사용자에게 실제로 건넬 말. interpretation 은 사용자를 분석한 3인칭 문장이라 그대로 내보내면 안 된다.

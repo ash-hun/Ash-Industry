@@ -76,6 +76,8 @@ class SessionRegistry:
             agent_id=agent_id,
             auto_approve=(lambda: auto.enabled(agent_id)) if auto is not None else None,
             decision_log=self._services.decision_log,
+            no_always_tools=s.security.no_always_tools,
+            hard_blocked_tools=s.security.hard_blocked_tools,
         )
         # 접근 키가 있으면 키 → (이름, roles) 로 사용자를 식별한다. AuthContext.user_id 가 이름이 되어
         # rate limit 과 tool executor 의 사용자별 정책에 그대로 흐른다

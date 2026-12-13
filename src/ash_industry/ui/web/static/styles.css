@@ -383,6 +383,8 @@ body.sessions-collapsed .sessions-card .chev { transform: rotate(-90deg); }
   border-bottom: 1px dashed var(--hairline);
 }
 .agenda-item:last-child { border-bottom: 0; }
+/* Attention 줄. 오른쪽 라벨(막힘, 확인 필요)을 강조색으로 */
+.agenda-item.attention .when { color: var(--accent); }
 .agenda-item .txt {
   min-width: 0; color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

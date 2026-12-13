@@ -43,14 +43,16 @@ class JobBoard:
         await self._notify(record)
         return record
 
-    async def finish(self, job_id: str, ok: bool, error: str = "") -> JobRecord | None:
+    async def finish(
+        self, job_id: str, ok: bool, error: str = "", delivered: bool | None = None
+    ) -> JobRecord | None:
         """끝을 적는다. 시작하지 않았거나 이미 끝난 작업이면 None 이고 아무것도 바꾸지 않는다."""
         prev = self._records.get(job_id)
         if prev is None or not prev.running:
             return None
         record = replace(
             prev, running=False, last_ended_ms=self._clock(), last_ok=ok, last_error=error[:ERROR_CHARS],
-            fail_streak=0 if ok else prev.fail_streak + 1,
+            fail_streak=0 if ok else prev.fail_streak + 1, delivered=delivered,
         )
         self._records[job_id] = record
         await self._notify(record)

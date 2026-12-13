@@ -97,6 +97,8 @@ class InfraBuilder:
             approval_rules=approval_rules,
             mcp_gate=self._mcp_gate,
             decision_log=self._decision_log,
+            no_always_tools=settings.security.no_always_tools,
+            hard_blocked_tools=settings.security.hard_blocked_tools,
         )
         pipeline = SecurityPipeline(
             validator=DefaultInputValidator(max_length=settings.security.input_max_length),
@@ -474,6 +476,7 @@ class InfraBuilder:
             decision_log=self._decision_log,
             auto_approve=auto_approve,
             capability=capability,
+            hard_blocked_tools=self._settings.security.hard_blocked_tools,
         )
 
     def build_budget(self) -> "BudgetLedger | None":

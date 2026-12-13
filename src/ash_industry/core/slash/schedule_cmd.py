@@ -1,12 +1,13 @@
 """[core] 한국어 시각 표현을 해석해 한 번 실행 또는 반복 작업으로 스케줄러에 등록하는 /schedule 핸들러 factory."""
 
 import re
-import uuid
+import hashlib
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 from collections.abc import Awaitable, Callable
 
 from ash_industry.core.scheduler.task import ONCE_PREFIX, SLASH_PREFIX
+from ash_industry.memory.scope import MAIN_AGENT
 
 if TYPE_CHECKING:
     from ash_industry.core.scheduler.scheduler_service import SchedulerService
@@ -154,32 +155,41 @@ _FREQ_LABELS: dict[str, str] = {
 }
 
 
-def build_schedule_task(deadline: datetime, prompt: str) -> "ScheduledTask":
+def task_name(prefix: str, *parts: str) -> str:
+    """요청에서 나온 이름. 같은 에이전트의 같은 시각, 같은 문구는 같은 이름이라 두 번 등록해도 하나다. 순수 함수."""
+    digest = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:8]
+    return f"{prefix}{digest}"
+
+
+def build_schedule_task(deadline: datetime, prompt: str, agent: str = MAIN_AGENT) -> "ScheduledTask":
     """파싱된 마감/프롬프트로 ScheduledTask를 생성한다."""
     from ash_industry.core.scheduler.task import ScheduledTask
 
     schedule = infer_schedule(deadline)
-    name = f"{SLASH_PREFIX}{uuid.uuid4().hex[:8]}"
     return ScheduledTask(
-        name=name,
+        name=task_name(SLASH_PREFIX, agent, deadline.isoformat(), prompt),
         schedule=schedule,
         prompt=prompt,
         run_until=deadline,
         enabled=True,
+        agent=agent,
         description=f"슬래시 명령 생성 | 마감: {deadline.strftime('%Y.%m.%d %H:%M')}",
     )
 
 
-def build_once_task(run_at: datetime, prompt: str, kind: Literal["reminder", "task"]) -> "ScheduledTask":
+def build_once_task(
+    run_at: datetime, prompt: str, kind: Literal["reminder", "task"], agent: str = MAIN_AGENT
+) -> "ScheduledTask":
     """정한 시각에 한 번 실행되는 작업을 만든다."""
     from ash_industry.core.scheduler.task import ScheduledTask
 
     return ScheduledTask(
-        name=f"{ONCE_PREFIX}{uuid.uuid4().hex[:8]}",
+        name=task_name(ONCE_PREFIX, agent, run_at.isoformat(), prompt),
         prompt=prompt,
         run_at=run_at,
         kind=kind,
         enabled=True,
+        agent=agent,
         description=f"슬래시 명령 생성 | {run_at.strftime('%Y.%m.%d %H:%M')} 한 번",
     )
 
@@ -256,7 +266,7 @@ def make_schedule_handler(
                 kind = await classify(prompt)
             except Exception:
                 kind = "reminder"
-        task = build_once_task(run_at, prompt, kind).model_copy(update={"agent": agent})
+        task = build_once_task(run_at, prompt, kind, agent)
         scheduler.add_task(task)
         return format_once_confirmation(task, now)
 
@@ -282,7 +292,7 @@ def make_schedule_handler(
         if scheduler is None:
             return "[Schedule] 스케줄러가 비활성화 상태입니다. (ASH_SCHEDULER__ENABLED=true 필요)"
 
-        task = build_schedule_task(deadline, prompt).model_copy(update={"agent": scope.agent_id})
+        task = build_schedule_task(deadline, prompt, scope.agent_id)
         scheduler.add_task(task)
         return format_confirmation(task, deadline)
 

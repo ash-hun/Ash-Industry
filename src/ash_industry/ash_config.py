@@ -89,6 +89,11 @@ class SecurityConfig(BaseModel):
     auto_approve_path: str = "~/.ash/auto_approve.yaml"
     # 도구 승인 판정과 성찰의 말할지 판정 기록. 평가와 사후 분석이 읽는다
     decision_log_path: str = "~/.ash/decisions.jsonl"
+    # 승인 카드에 "항상 허용" 을 주지 않는 도구(이름 glob). MCP 의 write, unknown 도구는 적지 않아도 늘 없다
+    # (저장되는 규칙이 "어떤 인자든" 이라서). 예: ["send_*", "*pay*", "delete_*"]
+    no_always_tools: list[str] = Field(default_factory=list)
+    # 승인으로도 열리지 않는 도구(이름 glob). 목록에서도 빠지고 불러도 blocked. 예: ["*transfer*", "trade_*"]
+    hard_blocked_tools: list[str] = Field(default_factory=list)
 
 
     @field_validator("dangerous_commands")
@@ -330,6 +335,12 @@ class ProactiveConfig(BaseModel):
     # 답을 끝내 못 받은 🔔 의 대기를 이만큼 지나면 푼다. 풀지 않으면 그 세션은 메일, 일정 알림을 영영 못 받는다
     awaiting_expire_sec: int = 1800
     daemon_enabled: bool = True  # B3 백그라운드 성찰 루프 (기본 on, false로 끔)
+    # 사용자가 글로 쓰는 "먼저 말할 때의 기준"(알려 줄 주제, 말라는 주제, 시간대, 표현). 성찰 프롬프트가 매번 읽는다
+    preferences_path: str = "~/.ash/proactive_preferences.md"
+    # 조용한 시간 "22:00-08:00"(로컬 시각, 자정 넘김 가능). 비우면 없다. 그동안 꺼낸 외부 이벤트는 inbox 에 되돌린다
+    quiet_hours: str = ""
+    # 에이전트별 하루 먼저 말하기 상한. 0 이면 없다. 모델이 아니라 정책이 센다
+    daily_cap: int = 0
     daemon_interval_sec: int = 120  # 성찰 주기(초) — interval 트리거용. 로컬과 배포 모두 이 값
     # 성찰 트리거: interval(주기) | idle(조용해지면) | both(둘 중 먼저)
     daemon_trigger: Literal["interval", "idle", "both"] = "interval"
@@ -351,6 +362,15 @@ class ProactiveConfig(BaseModel):
     def effective_threshold(self) -> float:
         """정책과 피드백 학습이 출발할 임계치. decision model 을 쓰면 그 모델의 임계치다."""
         return self.decision_threshold if self.decision_model else self.confidence_threshold
+
+    @field_validator("quiet_hours")
+    @classmethod
+    def _quiet_hours_shape(cls, text: str) -> str:
+        # 틀린 창은 첫 성찰이 아니라 기동 때 알린다. 해석은 core/proactive/quiet_rules 가 한다.
+        # 설정은 아래 층이라 모양만 본다
+        if text and not re.fullmatch(r"\s*([01]?\d|2[0-3])(:[0-5]\d)?\s*-\s*([01]?\d|2[0-3])(:[0-5]\d)?\s*", text):
+            raise ValueError(f"quiet_hours 는 'HH:MM-HH:MM' 꼴이다: {text!r}")
+        return text
 
 
 class ExternalTriggerConfig(BaseModel):

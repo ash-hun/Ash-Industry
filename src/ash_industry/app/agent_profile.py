@@ -146,6 +146,10 @@ class AgentProfile:
         from ash_industry.core.proactive import DefaultProactivityCore, DefaultProactivityPolicy
 
         learner = self.feedback_learner
+        from ash_industry.core.proactive.quiet_rules import DailyCap
+
+        # 하루 상한은 에이전트에 하나. 이 프로필의 세션이 모두 같은 수를 센다
+        cap = DailyCap(pcfg.daily_cap)
 
         def factory(emit: "EmitProactive") -> "ProactivityCore":
             policy = DefaultProactivityPolicy(
@@ -155,6 +159,8 @@ class AgentProfile:
                 awaiting_expire_sec=pcfg.awaiting_expire_sec,
                 threshold_provider=learner.threshold,
                 cooldown_provider=lambda: pcfg.cooldown_sec,
+                quiet_hours=pcfg.quiet_hours,
+                daily_cap=cap,
             )
             return DefaultProactivityCore(emit_proactive=emit, policy=policy)
 

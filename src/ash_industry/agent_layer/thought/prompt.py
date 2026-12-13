@@ -50,6 +50,7 @@ DEFAULT_REFLECTION_TEMPLATE = """\
 [말투] {{persona}}
 [지금] {{now}}
 {{user_model}}
+[사용자 선호] {{preferences}}
 [열린 약속] {{open_loops}}
 [회상된 기억] {{recalled_memories}}
 [외부 이벤트] {{external_events}}
@@ -57,6 +58,7 @@ DEFAULT_REFLECTION_TEMPLATE = """\
 [최근 대화] {{history}}
 
 판단 기준:
+[사용자 선호]가 아래 기준보다 앞선다. 말하지 말라고 한 주제는 silent, 꼭 알리라고 한 것은 act 또는 ask.
 먼저 말할 가치가 있다(하나라도 해당하면 act 또는 ask):
 - 열린 약속의 기한이 곧 다가오거나 이미 지났다
 - 사용자가 챙기겠다고 한 일의 시각이 되었다
@@ -83,6 +85,9 @@ silent 로 정했으면 confidence 는 "침묵이 맞다" 는 확신이 아니�
 - proactive_actions (object[]): 지금 먼저 해두면 좋은 행동.
     각 항목: {kind: "suggest"|"tool"|"remember"|"schedule", description, tool_name?, args?, risk: "low"|"high"}
 - decision (string): "act" | "ask" | "silent"
+- outcome (string): 약속과 맡긴 일의 상태. "no_change"(변화 없음) | "progress"(진전) | "done"(끝남) |
+    "blocked"(막힘. 사용자나 남의 답이 있어야 나아간다) | "needs_attention"(사용자가 봐야 할 것이 있다).
+    silent 로 정해도 blocked 와 needs_attention 은 화면에 남으니 사실대로 적는다
 - confidence (number): 0.0 ~ 1.0
 - rationale (string): 위 결정의 이유. 어느 기준에 해당하는지 적는다
 - utterance (string): decision 이 act/ask 일 때 사용자에게 직접 건넬 한두 문장. 사용자를
@@ -98,6 +103,7 @@ ANCHOR_LINE = "[먼저 꺼낼 항목] {anchor}\n건넬 말은 이 항목을 구�
 PLACEHOLDERS = (
     "persona",
     "now",
+    "preferences",
     "open_loops",
     "external_events",
     "recent_proactive",
@@ -145,3 +151,15 @@ class ThoughtPromptTemplate:
         for key in PLACEHOLDERS:
             out = out.replace("{{" + key + "}}", values.get(key, "") or "")
         return out
+
+
+# 선호 파일의 상한. 이보다 길면 앞만 쓴다. 성찰마다 프롬프트에 그대로 들어간다
+PREFERENCES_MAX_CHARS = 4000
+
+
+def read_preferences(path: str) -> str:
+    """사용자가 쓴 선호 파일. 없거나 못 읽으면 빈 문자열. 성찰마다 다시 읽어 고친 것이 바로 반영된다."""
+    try:
+        return Path(path).expanduser().read_text(encoding="utf-8").strip()[:PREFERENCES_MAX_CHARS]
+    except OSError:
+        return ""

@@ -281,6 +281,7 @@ GET /api/agenda
 | `schedules` | `Schedule[]` | 아니오 | 스케줄러가 없으면 빈 배열. 다음 실행이 가까운 순, 다음 실행이 없는 것(꺼짐, 만료)은 뒤 |
 | `open_loops` | `OpenLoop[]` | 아니오 | 상태가 `open` 인 것만, 최신순 최대 20개. 기한이 지난 것은 응답 전에 닫혀 빠진다 |
 | `closed_loops` | `ClosedLoop[]` | 아니오 | 상태가 `done`, `dismissed`, `expired` 인 것, 마지막으로 바뀐 순 최대 10개. 항목은 `id`, `description`, `status`, `updated_at`(epoch ms), `due_ms`, `agent`. 저장소가 꺼져 있으면 빈 배열 |
+| `attention` | `{agent, session, outcome, reason, ts}[]` | 아니오 | 성찰이 조용히 넘겼지만 사용자가 봐야 할 것. 결정 기록(`decisions.jsonl`)의 최근 200줄에서 `outcome` 이 `blocked` 나 `needs_attention` 인 줄을 에이전트마다 최신 것 하나씩, 최대 10개. 말의 내용은 없다(결정 기록이 내용을 남기지 않는다) |
 
 #### 응답 코드
 
@@ -407,7 +408,7 @@ GET /api/jobs
 
 ```bash
 $ curl -s http://localhost:7777/api/jobs
-{"jobs":[{"job_id":"schedule:morning","kind":"schedule","label":"아침 브리핑","runs":3,"running":false,"last_started_ms":1791613276663,"last_ended_ms":1791613281000,"last_ok":true,"last_error":"","enabled":true,"next_run":"2026-11-04T09:00:00+09:00","agent":"main"}],"daemon":{"enabled":true,"trigger":"interval","interval_sec":120,"idle_sec":180}}
+{"jobs":[{"job_id":"schedule:morning","kind":"schedule","label":"아침 브리핑","runs":3,"running":false,"last_started_ms":1791613276663,"last_ended_ms":1791613281000,"last_ok":true,"last_error":"","fail_streak":0,"delivered":true,"enabled":true,"next_run":"2026-11-04T09:00:00+09:00","agent":"main"}],"daemon":{"enabled":true,"trigger":"interval","interval_sec":120,"idle_sec":180}}
 ```
 
 #### 특이사항
@@ -2818,4 +2819,6 @@ Focus 동안 매 턴 앞에서 분석 sub-agent 가, 뒤에서 기록과 진행 
 | `last_started_ms`, `last_ended_ms` | integer | 예 | 마지막 시작과 끝(epoch ms) |
 | `last_ok` | boolean | 예 | 마지막 실행이 성공했는지. 스케줄은 결과를 만들어 건넸는지 |
 | `last_error` | string | 아니오 | 실패 이유 앞 200자 |
+| `fail_streak` | integer | 아니오 | 마지막 성공 뒤 연속 실패 수 |
+| `delivered` | boolean | 예 | 만든 결과를 건넸는지. 건넬 것이 없었으면(실행 실패, 알릴 것 없음, 스케줄이 아닌 작업) null. `last_ok: false` 에 `delivered: false` 면 실행은 됐는데 전달만 실패한 것 |
 | `enabled`, `next_run`, `agent` | | | 스케줄만. [Schedule](#schedule) 의 같은 필드 |

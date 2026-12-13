@@ -69,6 +69,7 @@ class PostgresWorkflowStore(WorkflowStore):
                     fail_streak      INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            await conn.execute(f"ALTER TABLE {JOBS_TABLE} ADD COLUMN IF NOT EXISTS delivered BOOLEAN")
 
     async def save_edge(self, edge: DelegationEdge) -> None:
         pool = await self._get_pool()
@@ -109,16 +110,17 @@ class PostgresWorkflowStore(WorkflowStore):
                 f"""
                 INSERT INTO {JOBS_TABLE}
                     (job_id, kind, label, runs, running, last_started_ms, last_ended_ms, last_ok, last_error,
-                     fail_streak)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                     fail_streak, delivered)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                 ON CONFLICT (job_id) DO UPDATE SET
                     kind = EXCLUDED.kind, label = EXCLUDED.label, runs = EXCLUDED.runs,
                     running = EXCLUDED.running, last_started_ms = EXCLUDED.last_started_ms,
                     last_ended_ms = EXCLUDED.last_ended_ms, last_ok = EXCLUDED.last_ok,
-                    last_error = EXCLUDED.last_error, fail_streak = EXCLUDED.fail_streak
+                    last_error = EXCLUDED.last_error, fail_streak = EXCLUDED.fail_streak,
+                    delivered = EXCLUDED.delivered
                 """,
                 record.job_id, record.kind, record.label, record.runs, record.running, record.last_started_ms,
-                record.last_ended_ms, record.last_ok, record.last_error, record.fail_streak,
+                record.last_ended_ms, record.last_ok, record.last_error, record.fail_streak, record.delivered,
             )
 
     async def jobs(self) -> list[JobRecord]:
@@ -161,4 +163,5 @@ def _row_to_job(row: Any) -> JobRecord:
         last_ok=row["last_ok"],
         last_error=row["last_error"],
         fail_streak=row["fail_streak"],
+        delivered=row.get("delivered") if hasattr(row, "get") else row["delivered"],
     )

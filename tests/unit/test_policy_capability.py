@@ -75,3 +75,15 @@ def test_replay_guard_forgets_expired_ids():
     assert guard.claim("c1", exp=110) is False
     now[0] = 111.0
     assert guard.claim("c1", exp=200) is True
+
+
+def test_notify_token_runs_read_tools_but_never_write_tools():
+    issuer, verifier = _pair()
+    read = issuer.issue("read_file", {"path": "a"}, "c1", "main", run_kind="notify")
+    write = issuer.issue("bash", {"command": "ls"}, "c2", "main", run_kind="notify")
+
+    assert verifier.verify(read, "read_file", {"path": "a"}).run_kind == "notify"
+    with pytest.raises(CapabilityError, match="notify"):
+        verifier.verify(write, "bash", {"command": "ls"})
+    acting = issuer.issue("bash", {"command": "ls"}, "c3", "main")
+    assert verifier.verify(acting, "bash", {"command": "ls"}).run_kind == "act"

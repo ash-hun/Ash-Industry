@@ -1,8 +1,10 @@
 """[core] proactive 게이팅 정책. 요청 시점 Dual-Channel 계획과 자율 발화의 말할지 말지를 판정한다."""
 
 import time
+from datetime import datetime
 from collections.abc import Callable
 
+from ash_industry.core.proactive.quiet_rules import DailyCap, parse_quiet_hours, quiet_now
 from ash_industry.core.proactive.proactive_types import ProactiveDecision, ResponsePlan
 from ash_industry.agent_layer.thought.thought_types import ThoughtFrame
 
@@ -73,8 +75,15 @@ class DefaultProactivityPolicy(ProactivityPolicy):
         ignore_after_sec: int = DEFAULT_IGNORE_AFTER_SEC,
         cooldown_provider: Callable[[], int] | None = None,
         awaiting_expire_sec: int = DEFAULT_AWAITING_EXPIRE_SEC,
+        quiet_hours: str = "",
+        daily_cap: DailyCap | None = None,
+        now_local: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._threshold = confidence_threshold
+        # 모델 밖 상한. 조용한 시간 창과 에이전트별 하루 발화 수(cap 은 그 에이전트의 세션들이 함께 쓴다)
+        self._quiet = parse_quiet_hours(quiet_hours)
+        self._daily_cap = daily_cap
+        self._now_local = now_local
         # 동적 임계치(피드백 학습, C3). 없으면 고정 confidence_threshold 사용.
         self._threshold_provider = threshold_provider
         self._cooldown = cooldown_sec
@@ -153,6 +162,8 @@ class DefaultProactivityPolicy(ProactivityPolicy):
             self._last_spoke[session_id] = before
         # 내보내지 않은 말은 답을 기다릴 것도, 무시로 셀 것도 없다
         self._awaiting.pop(session_id, None)
+        if self._daily_cap is not None:
+            self._daily_cap.unnote()
 
     # ── daemon 자율 발화 게이팅 ────────────────────────────────────────────────
 
@@ -164,7 +175,7 @@ class DefaultProactivityPolicy(ProactivityPolicy):
         if awaiting is not None:
             return awaiting
         threshold = self._current_threshold()
-        seen = {"confidence": frame.confidence, "threshold": threshold}
+        seen = {"confidence": frame.confidence, "threshold": threshold, "outcome": frame.outcome}
         if frame.decision not in ("act", "ask"):
             return ProactiveDecision(speak=False, reason=f"decision={frame.decision}", **seen)
         if frame.confidence < threshold:
@@ -178,6 +189,10 @@ class DefaultProactivityPolicy(ProactivityPolicy):
         utterance = frame.utterance.strip()
         if not utterance:
             return ProactiveDecision(speak=False, reason="empty utterance", **seen)
+        if quiet_now(self._now_local(), self._quiet):
+            return ProactiveDecision(speak=False, reason="quiet hours", **seen)
+        if self._daily_cap is not None and not self._daily_cap.allow():
+            return ProactiveDecision(speak=False, reason="daily cap", **seen)
 
         last = self._last_spoke.get(session_id)
         if last is not None and (t - last) < self._current_cooldown():
@@ -185,6 +200,8 @@ class DefaultProactivityPolicy(ProactivityPolicy):
         self._before_pass[session_id] = last
         self._last_spoke[session_id] = t
         self._awaiting[session_id] = (t, False)
+        if self._daily_cap is not None:
+            self._daily_cap.note()
 
         low = [a for a in frame.proactive_actions if a.risk == "low"]
         high = [a for a in frame.proactive_actions if a.risk == "high"]

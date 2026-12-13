@@ -13,6 +13,10 @@ const $openloopList = document.getElementById('openloop-list');
 const $agendaCount  = document.getElementById('agenda-count');
 const $closedBox    = document.getElementById('closedloop-box');
 const $closedList   = document.getElementById('closedloop-list');
+const $attentionSub  = document.getElementById('attention-sub');
+const $attentionList = document.getElementById('attention-list');
+// 성찰 결과의 라벨. 결정 기록에는 말의 내용이 없어 상태와 에이전트만 보인다
+const ATTENTION_LABEL = { blocked: '막힘', needs_attention: '확인 필요' };
 const $closedCount  = document.getElementById('closedloop-count');
 
 const REFRESH_MS = 60000;
@@ -100,6 +104,15 @@ function renderAgenda(body) {
     li.querySelector('.acts').appendChild(sw);
     $scheduleList.appendChild(li);
   }
+
+  const attention = (body.attention || []).filter(a => mine({ agent: a.agent }));
+  $attentionList.innerHTML = '';
+  for (const a of attention) {
+    const when = a.ts ? fmtPast(a.ts) : '';
+    const li = agendaItem(`${a.agent} · ${a.reason || ''}`, ATTENTION_LABEL[a.outcome] || a.outcome, 'attention', when);
+    $attentionList.appendChild(li);
+  }
+  $attentionSub.hidden = $attentionList.hidden = attention.length === 0;
 
   $openloopList.innerHTML = '';
   for (const lp of open_loops) {

@@ -366,3 +366,17 @@ async def test_agenda_changed_only_when_loops_change(fx):
     await say(session, "보고서 보내기 잊지 마")
 
     assert len([e for e in events if isinstance(e, AgendaChangedEvent)]) == 1
+
+
+def test_agenda_lists_attention_from_the_decision_log(monkeypatch, tmp_path):
+    assembly, _ = agenda_assembly(monkeypatch, tmp_path)
+    log = assembly.services.decision_log
+    assert log is not None
+    log.proactive("main", "default", False, "decision=silent", 0.3, 0.85, 1, outcome="needs_attention")
+    log.proactive("main", "default", False, "cooldown", 0.9, 0.85, 1, outcome="no_change")
+    with web_client(assembly) as client:
+        body = client.get("/api/agenda").json()
+
+    assert [(a["agent"], a["outcome"], a["reason"]) for a in body["attention"]] == [
+        ("main", "needs_attention", "decision=silent"),
+    ]

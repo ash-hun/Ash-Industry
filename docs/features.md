@@ -229,6 +229,8 @@
 | 요청 때 붙은 연결이 없음 | 화면이 한 번이라도 붙었던 세션(다른 에이전트로 옮겨 감)이면 기다리고, 돌아온 연결에 요청을 보낸다. 다른 세션을 보는 HUD 에는 `approval_waiting` 으로 "승인 대기 · 이동" 띠를 띄운다. 화면이 붙은 적 없는 세션(스케줄, 헤드리스)은 바로 거부 |
 | `command` 가 `security.dangerous_commands` 에 걸리는 호출 | 묻지 않고 막는다. "항상 허용" 규칙보다 먼저 본다. 스케줄 작업과 목표 차례도 같다 |
 | 승인 필요 도구 | `security.require_approval_for`, MCP 정책 ask 도구. 프로필 `boundaries.ask` 는 무인 실행(목표 차례, 스케줄, 먼저 해 두기)에서만 본다. 대화로 시킨 일은 이미 물은 것으로 본다. 그 에이전트의 auto mode 가 켜져 있으면 무인 실행도 `boundaries.ask` 도구를 빼지 않고 MCP ask 도구를 허용한다 |
+| MCP `write`, `unknown` 도구와 `security.no_always_tools`(glob)에 걸리는 도구 | 승인 카드에 ALWAYS 가 없다(`always_pattern` 이 빈 문자열). MCP 는 저장되는 규칙이 `*`(어떤 인자든)라 한 번의 승인이 영구 허용이 되기 때문이다. 음성이나 옛 화면이 "항상" 으로 답해도 규칙 없이 이번 한 번만 허용(`source=approved`) |
+| `security.hard_blocked_tools`(glob)에 걸리는 도구 | 규칙, auto mode, 승인보다 먼저 `blocked`(`source=hard_blocked`). 에이전트의 도구 목록에서도 빠진다(`SessionBuilder.tool_registry`). 스케줄 작업의 sandbox 도 같다 |
 | 입력 독 AUTO, SET 의 AUTO MODE, `PUT /api/auto-approve/{agent}` | 그 에이전트의 auto mode 를 `~/.ash/auto_approve.yaml`(`ASH_SECURITY__AUTO_APPROVE_PATH`)에 저장. 켜지면 물을 호출을 묻지 않고 허용한다(위험 명령, MCP deny, `never` 는 그 앞에서 막힌다). 열린 세션도 다음 호출부터 따른다. 프롬프트의 승인 규칙 안내도 빠진다 |
 
 **처리 흐름**: 도구 실행기에서 인자를 복사해 고정하고 `sandbox.decide` 로, 위험 명령 검사, MCP deny, 승인 필요 여부, `approval_rules` 대조, auto mode 확인, `SessionApprovals` 가 연결 전부에 요청, 첫 답 채택, `approval_rules` 저장, 판정과 근거를 `decision_log` 에 기록, allow 면 그 인자에 capability token 서명(effector 기능) 순. 대화 세션, 스케줄 작업, 목표 차례의 sandbox 가 같은 기록을 쓴다. 승인을 기다리는 사이 원본 인자가 바뀌어도 판정한 사본이 돈다.
@@ -240,7 +242,7 @@
 | `src/ash_industry/core/policy/approval_rules.py` | core | "항상 허용" 규칙 YAML 저장과 대조 |
 | `src/ash_industry/core/policy/decision_log.py` | core | 결정 기록(`~/.ash/decisions.jsonl`, `security.decision_log_path`). sandbox 의 모든 판정을 에이전트, 도구, 인자 지문(값 없이 sha256 앞 16자), 판정, 근거(`dangerous`, `mcp_deny`, `no_approval_needed`, `mcp_allow`, `rule`, `auto`, `approved`, `always`, `denied`, `timeout`)로 한 줄씩. 성찰의 말할지 판정도 같은 파일(`proactive` 기능) |
 | `src/ash_industry/core/policy/auto_approve.py` | core | 에이전트별 auto mode 저장소(깨진 파일이면 모두 꺼짐) |
-| `src/ash_industry/core/policy/sandbox.py` | core | `decide` 의 auto mode 허용, `approval_tools` 는 auto mode 면 빈 목록 |
+| `src/ash_industry/core/policy/sandbox.py` | core | `decide` 의 auto mode 허용, `approval_tools` 는 auto mode 면 빈 목록, 하드 블록(`hard_blocked`), ALWAYS 제외(`allows_always`), `matches_any`(glob, 순수 함수) |
 | `src/ash_industry/ui/web/session_registry.py` | ui | 세션 sandbox 에 그 에이전트의 auto mode 읽기 함수를 넣는다 |
 | `src/ash_industry/ui/web/router/auto_approve_router.py` | ui | `GET /api/auto-approve`, `PUT /api/auto-approve/{agent}` |
 | `src/ash_industry/ui/web/static/app/auto-mode.js` | ui | 입력 독 AUTO 토글과 SET 의 AUTO MODE 목록 |
@@ -256,7 +258,7 @@
 | 단위 | `tests/unit/test_approval_approval_rules.py` |
 | 단위 | `tests/unit/test_policy_decision_log.py` |
 | 단위 | `tests/unit/test_approval_approvals.py` |
-| 단위 | `tests/unit/test_policy_sandbox.py` |
+| 단위 | `tests/unit/test_policy_sandbox.py`(하드 블록이 규칙과 auto mode 보다 앞, MCP 쓰기 도구와 glob 도구는 ALWAYS 없음) |
 | 단위 | `tests/unit/test_policy_auto_approve.py` |
 | 통합 | `tests/integ/test_approval.py` |
 | 통합 | `tests/integ/test_auto_approve.py` |
@@ -547,7 +549,7 @@
 | token 이 어긋남 | `403 {error}`. 백엔드는 "실행하지 않음: <이유>" 오류 결과를 모델에 준다. 결정 기록의 지문과 대조할 수 있다 |
 | 턴 취소(signal) | `DELETE /run/{call_id}`. bash 는 새 세션으로 띄워 셸과 자식을 프로세스 그룹째 죽인다(시간 초과도 같다). timeout 상한 600초 |
 | effector 불통 | "effector 에 닿지 않아 실행하지 못함" 오류 결과. 도구를 백엔드 안에서 대신 돌리지 않는다 |
-| 스케줄 작업, 목표 차례, 자율 행동 | 같은 길. 스케줄은 실행마다 새 `call_id` 를 만든다(같은 id 는 재사용으로 거부된다) |
+| 스케줄 작업, 목표 차례, 자율 행동 | 같은 길. 스케줄은 실행마다 새 `call_id` 를 만든다(같은 id 는 재사용으로 거부된다). token 에는 run 종류(`run_kind`: 대화는 `act`, 작업은 정의의 `run_kind`, 성찰의 자율 행동은 `notify`)가 실리고 `notify` token 으로는 `bash`, `write_file`, `edit_file` 을 돌리지 않는다(`core/policy/run_rules.py`) |
 
 **처리 흐름**: 세션 실행기(`session._make_tool_executor`)와 스케줄러(`_call_tool`), 자율 행동(`_execute_autonomous`)이 인자를 `deepcopy` 로 고정하고 `sandbox.decide` 를 거친 뒤 `CapabilityIssuer.issue` 로 token 을 만들어 `ToolContext` 에 싣는다. `RemoteTool`(effector 모드) 또는 `BoundTool`(로컬 모드)이 `CapabilityVerifier.verify` 로 검사하고 안의 도구를 돌린다. effector 는 `EffectorService` 가 같은 검증기와 `ReplayGuard` 로 거른 뒤 제 `ToolRegistry` 에서 돌린다.
 
@@ -555,7 +557,8 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/policy/capability.py` | core | 순수 규칙: `canonical_digest`, `CapabilityToken`, `CapabilityIssuer`(서명), `CapabilityVerifier`(검증), `ReplayGuard`, `generate_keys` |
+| `src/ash_industry/core/policy/capability.py` | core | 순수 규칙: `canonical_digest`, `CapabilityToken`(`run_kind` 포함), `CapabilityIssuer`(서명), `CapabilityVerifier`(검증. notify token 의 쓰기 도구 거부), `ReplayGuard`, `generate_keys` |
+| `src/ash_industry/core/policy/run_rules.py` | core | 순수 규칙: run 종류(`notify`, `act`), notify run 이 못 보는 도구(`NOTIFY_EXCLUDED` 와 MCP write, unknown), `notify_registry` |
 | `src/ash_industry/core/tools/bound_tool.py` | core | 로컬 모드의 래퍼. token 이 맞을 때만 안의 도구 실행 |
 | `src/ash_industry/core/tools/tools_registry.py` | core | `ToolContext.capability` |
 | `src/ash_industry/core/tools/builtin/bash.py` | core | 새 세션으로 띄워 그룹째 죽임, signal 취소, timeout 상한 |
@@ -573,11 +576,12 @@
 | 종류 | 파일 |
 |---|---|
 | 단위 | `tests/unit/test_policy_capability.py` |
+| 단위 | `tests/unit/test_policy_run_rules.py` |
 | 단위 | `tests/unit/test_tools_bound_tool.py` |
 | 단위 | `tests/unit/test_effector_effector_server.py` |
 | 단위 | `tests/unit/test_effector_effector_client.py` |
 | 단위 | `tests/unit/test_tools_bash.py`(취소와 그룹 종료) |
-| 통합 | `tests/integ/test_effector.py`(승인을 기다리는 사이 바뀐 인자는 돌지 않음, 서명 없는 세션은 거부) |
+| 통합 | `tests/integ/test_effector.py`(승인을 기다리는 사이 바뀐 인자는 돌지 않음, 서명 없는 세션은 거부, notify 세션의 쓰기는 effector 가 거부) |
 
 **멱등**: 같은 token 은 한 번만 돈다(`ReplayGuard`, ttl 300초). 같은 호출을 다시 돌리려면 새 승인과 새 token 이 필요하다. `keygen` 을 다시 돌리면 다른 쌍이 나오므로 둘을 함께 바꾼다.
 
@@ -1433,6 +1437,9 @@
 | 먼저 건넨 말 뒤의 첫 `user_message` | accept, dismiss, 약한 무시로 학습 |
 | 먼저 건넨 말에 답 없이 `ASH_PROACTIVE__AWAITING_EXPIRE_SEC`(기본 1800초) 경과 | 답 대기를 풀어 그 세션이 다시 먼저 말할 수 있다(그동안의 외부 이벤트가 막히지 않게) |
 | ws `proactive_feedback{id, accepted}` | 수락, 무시 학습(연결당 같은 `id` 한 번) |
+| `~/.ash/proactive_preferences.md`(`proactive.preferences_path`) | 사용자가 글로 쓰는 먼저 말하기 기준(알려 줄 주제, 말라는 주제, 시간대, 표현). 성찰마다 다시 읽어(4000자까지) 프롬프트 `[사용자 선호]` 에 넣고 판단 기준보다 앞선다. 템플릿을 고쳐 자리가 없으면 끝에 덧붙인다 |
+| 성찰의 `outcome`(`no_change`, `progress`, `done`, `blocked`, `needs_attention`) | 약속과 맡긴 일의 상태. 말하지 않아도(silent, 임계치 미달, 되풀이) 결정 기록에 남고, `blocked` 와 `needs_attention` 은 AGENDA 의 Attention 에 에이전트마다 최신 하나씩 보인다(`GET /api/agenda` 의 `attention`) |
+| `proactive.quiet_hours`(`"22:00-08:00"`, 기본 없음), `proactive.daily_cap`(에이전트별, 기본 0 없음) | 모델 밖에서 정책이 센다. 조용한 시간이나 상한에 걸리면 `quiet hours`, `daily cap` 으로 침묵하고 꺼낸 외부 이벤트는 inbox 에 되돌려 뒤에 다시 본다. 화면에 못 나간 말은 하루 수에서 뺀다. 상한은 그 에이전트의 세션이 함께 센다 |
 
 **처리 흐름**: `daemon` 이 `triggers` 를 기다려 `AgentSession.reflect` 로, `situation_facts` 가 약속과 외부 이벤트마다 남은 시간과 처리 신호를 계산해 요청에 붙이고, 성찰 사고, `ProactivityCore` 의 `policy` 게이팅, `_emit_proactive`, `feedback` 학습 순. `_emit_proactive` 가 답하는 중이나 Focus 중이라 🔔 를 버리면 `policy.withdraw` 가 쿨다운과 응답 대기를 통과 전으로 되돌려, 버린 말은 무시로 세지 않는다. 요청 시점에는 `ProactivityCore.plan_request` 가 사고가 미리 본 계획만 알려 주고, 실행은 `TurnDetach` 가 한다.
 
@@ -1447,6 +1454,9 @@
 | `src/ash_industry/core/proactive/proactive_types.py` | core | 발화 메시지, 응답 계획, 게이팅 판정(판정 때 본 확신도와 임계치 포함) |
 | `src/ash_industry/core/session.py` | core | 성찰마다 판정 한 줄을 결정 기록(`decision_log`)에 남긴다: 말했는가, 이유(사고 실패, 되풀이, 바뀐 것 없음, 임계치 미달, 쿨다운, 통과), 확신도, 임계치, 꺼낸 외부 이벤트 수 |
 | `src/ash_industry/core/proactive/feedback.py` | core | 수락, 무시, 무응답 누적과 임계치 조정 |
+| `src/ash_industry/core/proactive/quiet_rules.py` | core | 순수 규칙: 조용한 시간 창 해석과 판정, 에이전트별 하루 발화 상한(`DailyCap`) |
+| `src/ash_industry/agent_layer/thought/prompt.py` | agent_layer | 성찰 템플릿의 `{{preferences}}` 와 `outcome` 설명, `read_preferences` |
+| `src/ash_industry/ui/web/router/agenda_router.py`, `static/app/agenda.js` | ui | `attention_items`(순수 함수)와 AGENDA 의 Attention 목록 |
 | `src/ash_industry/core/proactive/situation_facts.py` | core | 약속과 이벤트 글에서 남은 시간, 처리 신호 계산(정규식, 순수 함수) |
 
 **테스트**
@@ -1455,7 +1465,9 @@
 |---|---|
 | 단위 | `tests/unit/test_proactive_daemon.py` |
 | 단위 | `tests/unit/test_proactive_feedback.py` |
-| 단위 | `tests/unit/test_proactive_policy.py` |
+| 단위 | `tests/unit/test_proactive_policy.py`(조용한 시간, 하루 상한, 되돌린 말은 세지 않음 포함) |
+| 단위 | `tests/unit/test_proactive_quiet_rules.py` |
+| 단위 | `tests/unit/test_openloop_agenda_router.py` |
 | 단위 | `tests/unit/test_proactive_proactive_core.py` |
 | 단위 | `tests/unit/test_proactive_situation_facts.py` |
 | 단위 | `tests/unit/test_proactive_triggers.py` |
@@ -1627,8 +1639,8 @@
 |---|---|
 | `/schedule <시각>에 <내용>` | 한 번 실행 작업 등록. LLM 이 알림(reminder)과 작업(task)을 가른다 |
 | `/schedule YYYY.MM.DD 오전/오후 N시까지 <프롬프트>` | 반복 작업 등록 |
-| `schedule` 도구 | 대화 중 "1분 뒤에 알려줘" 를 같은 규칙으로 등록 |
-| `~/.ash/schedules/*.yaml` | cron 작업 정의. `kind` 는 `reminder`(문구 그대로), `task`(에이전트 실행), `tool`(도구를 `args` 로 바로 부르기), `goal`(목표 한 차례) 중 하나이고, `agent` 가 작업을 돌릴 최상위 에이전트다 |
+| `schedule` 도구 | 대화 중 "1분 뒤에 알려줘" 를 같은 규칙으로 등록. 이름은 요청에서 나온다(`slash-`, `once-` 뒤에 에이전트, 시각, 문구의 sha1 앞 8자). 같은 요청을 두 번 하면 작업은 하나다 |
+| `~/.ash/schedules/*.yaml` | cron 작업 정의. `kind` 는 `reminder`(문구 그대로), `task`(에이전트 실행), `tool`(도구를 `args` 로 바로 부르기), `goal`(목표 한 차례) 중 하나이고, `agent` 가 작업을 돌릴 최상위 에이전트다. `run_kind` 는 `notify`(읽고 알리기만. `task` 와 `goal` 의 기본) 또는 `act`(`bash`, `write_file`, `edit_file`, MCP 쓰기 도구까지. `tool` 의 기본). notify run 은 그 도구를 보지 못하고, 혹시 불러도 token 의 `run_kind` 로 effector 가 거부한다 |
 | `POST /api/schedules/{name}` `{enabled}` | 켜기, 끄기 |
 | 실행 시각 | ws `reminder`, 열린 화면이 없으면 최근 20건을 보류 큐에 두고 다음 접속 때 `missed:true` 로. `scheduler.notice_backend=postgres` 면 보류 큐가 `ash_pending_notices` 테이블에 있어 재시작해도 이어진다(알림 `id` 로 upsert). `deliver: conversation` 이면 최근 대화 세션에 `proactive_message` |
 
@@ -1638,7 +1650,7 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/scheduler/scheduler_service.py` | core | 스케줄 루프와 실행, 알림 |
+| `src/ash_industry/core/scheduler/scheduler_service.py` | core | 스케줄 루프와 실행, 알림. `add_task` 는 이름 upsert(같은 이름이면 바꿔 끼움) |
 | `src/ash_industry/core/scheduler/scheduler_loader.py` | core | YAML 읽기, 저장, enabled 토글, 끝난 작업 정리 |
 | `src/ash_industry/core/scheduler/task.py` | core | 작업 정의 |
 | `src/ash_industry/core/scheduler/classify.py` | core | reminder, task 분류 |
@@ -1662,8 +1674,9 @@
 | 단위 | `tests/unit/test_scheduler_tool.py` |
 | 통합 | `tests/integ/test_scheduler.py` |
 | 통합 | `tests/integ/test_crash_recovery.py`(돌다 죽은 슬롯은 되돌리지 않고 다음 슬롯이 한 번만 돈다) |
+| 단위 | `tests/unit/test_scheduler_scheduler_service.py`(notify 작업은 쓰기 도구를 못 보고, 작업 세션에 발급기와 run 종류가 간다) |
 
-**제약과 미구현**: `schedule` 도구를 같은 요청으로 두 번 부르면 알림도 두 개다(`# idempotent`). 돌다 죽은 실행은 다시 돌리지 않는다(알림이 두 번 가는 것보다 한 번 빠지는 쪽을 골랐다). `workflow.backend` 가 기본(`in_memory`)이면 재시작 때 기록이 없어 60초 규칙으로 돌아간다. `reminder` 보류 큐는 기본(`in_memory`)이면 재시작할 때 사라지고, postgres 백엔드에서도 상한 20건을 넘는 오래된 알림은 버린다. 화면에서는 켜고 끄기만 되고 만들기와 지우기는 `/schedule` 로 한다(`docs/api_spec.md`, `docs/view_spec.md`).
+**제약과 미구현**: 돌다 죽은 실행은 다시 돌리지 않는다(알림이 두 번 가는 것보다 한 번 빠지는 쪽을 골랐다). `workflow.backend` 가 기본(`in_memory`)이면 재시작 때 기록이 없어 60초 규칙으로 돌아간다. `reminder` 보류 큐는 기본(`in_memory`)이면 재시작할 때 사라지고, postgres 백엔드에서도 상한 20건을 넘는 오래된 알림은 버린다. 화면에서는 켜고 끄기만 되고 만들기와 지우기는 `/schedule` 로 한다(`docs/api_spec.md`, `docs/view_spec.md`).
 
 ---
 
@@ -2321,7 +2334,7 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/workflow/workflow_types.py` | core | `DelegationEdge`, `JobRecord` |
+| `src/ash_industry/core/workflow/workflow_types.py` | core | `DelegationEdge`, `JobRecord`(`delivered`: 만든 결과를 건넸는가. 건넬 것이 없었으면 None) |
 | `src/ash_industry/core/workflow/workflow_store.py` | core | 간선과 작업 기록 저장소 기본 클래스(메모리) |
 | `src/ash_industry/core/workflow/workflow_postgres_store.py` | core | PostgreSQL 저장소(`ash_workflow_edges`, `ash_workflow_jobs`) |
 | `src/ash_industry/core/workflow/workflow_tracker.py` | core | 세션 이벤트를 위임 간선으로 |

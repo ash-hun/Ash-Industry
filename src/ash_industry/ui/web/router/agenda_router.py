@@ -1,6 +1,7 @@
 """[ui] AGENDA REST: 스케줄과 약속 조회, 약속 닫기와 되살리기, 스케줄 켜고 끄기."""
 
 import time
+from typing import Any
 from datetime import datetime
 from fastapi import APIRouter, Path
 from fastapi.responses import JSONResponse
@@ -17,6 +18,30 @@ AGENDA_CLOSED_LIMIT = 10
 LOOP_UPDATE_STATUSES = ("done", "dismissed", "open")
 BAD_STATUS = "status must be 'done', 'dismissed' or 'open'"
 PROMPT_PREVIEW_CHARS = 160
+# 성찰이 조용히 넘겼어도 사용자가 봐야 할 것. 결정 기록의 최근 줄에서 에이전트마다 마지막 것 하나
+ATTENTION_OUTCOMES = frozenset({"blocked", "needs_attention"})
+ATTENTION_SCAN = 200
+ATTENTION_LIMIT = 10
+
+
+def attention_items(recent: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """최신이 앞인 결정 기록에서 막힘과 확인 필요를 에이전트마다 하나씩. 순수 함수."""
+    picked: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in recent:
+        if entry.get("type") != "proactive" or entry.get("outcome") not in ATTENTION_OUTCOMES:
+            continue
+        agent = str(entry.get("agent", ""))
+        if agent in seen:
+            continue
+        seen.add(agent)
+        picked.append({
+            "agent": agent, "session": entry.get("session", ""), "outcome": entry["outcome"],
+            "reason": entry.get("reason", ""), "ts": entry.get("ts"),
+        })
+        if len(picked) >= ATTENTION_LIMIT:
+            break
+    return picked
 
 
 def build_agenda_router(state: WebState) -> APIRouter:
@@ -36,6 +61,8 @@ def build_agenda_router(state: WebState) -> APIRouter:
                             "origin_session": "default", "agent": "main"}],
             "closed_loops": [{"id": "a03c", "description": "보고서 보내기", "status": "done",
                               "updated_at": 1791613276663, "due_ms": None, "agent": "main"}],
+            "attention": [{"agent": "scribe", "session": "default-scribe", "outcome": "blocked",
+                           "reason": "decision=silent", "ts": 1791613276663}],
         }}}}},
     )
     async def get_agenda() -> JSONResponse:
@@ -87,7 +114,11 @@ def build_agenda_router(state: WebState) -> APIRouter:
                     "due_ms": loop.due_ms,
                     "agent": loop.agent_id,
                 })
-        return JSONResponse({"schedules": schedules, "open_loops": loops, "closed_loops": closed})
+        log = state.assembly.services.decision_log
+        attention = attention_items(log.recent(ATTENTION_SCAN) if log is not None else [])
+        return JSONResponse({
+            "schedules": schedules, "open_loops": loops, "closed_loops": closed, "attention": attention,
+        })
 
     @router.post(
         "/api/openloops/{loop_id}",

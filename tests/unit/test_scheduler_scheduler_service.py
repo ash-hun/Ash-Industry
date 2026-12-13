@@ -744,8 +744,51 @@ async def test_goal_turn_undelivered_items_come_again_next_turn(tmp_path):
 
 def test_remove_task_drops_task_and_its_saved_file(tmp_path):
     svc = _service(schedules_dir=str(tmp_path))
-    svc.ensure_task(ScheduledTask(name="goal-x", schedule="0 9 * * *", prompt="p"))
+    svc.add_task(ScheduledTask(name="goal-x", schedule="0 9 * * *", prompt="p"))
     assert (tmp_path / "goal-x.yaml").exists()
 
     assert svc.remove_task("goal-x") is True and svc.remove_task("goal-x") is False
     assert svc.list_tasks() == [] and not (tmp_path / "goal-x.yaml").exists()
+
+
+class _Named(AshTool):
+    def __init__(self, name: str) -> None:
+        self.name, self.description, self.parameters = name, name, {"type": "object"}
+
+    async def execute(self, tool_call_id, params, signal=None):
+        return ToolResultMessage(tool_call_id=tool_call_id, tool_name=self.name, content=[TextContent(text="ok")])
+
+
+def test_notify_task_sees_no_write_tools_and_an_act_task_sees_them():
+    registry = ToolRegistry()
+    for name in ("bash", "read_file", "write_file"):
+        registry.register(_Named(name))
+    svc = _service()
+    svc._tool_registry = registry
+
+    quiet = svc._registry_for(ScheduledTask(name="brief", prompt="브리핑"), None)
+    acting = svc._registry_for(ScheduledTask(name="deploy", prompt="배포", run_kind="act"), None)
+
+    assert [t.name for t in quiet.list_all()] == ["read_file"]
+    assert sorted(t.name for t in acting.list_all()) == ["bash", "read_file", "write_file"]
+
+
+async def test_task_session_gets_the_capability_issuer_and_its_run_kind():
+    from ash_industry.core.policy.capability import CapabilityIssuer, generate_keys
+
+    issuer = CapabilityIssuer(generate_keys()[0])
+    svc = _service(capability=issuer)
+    with _fake_session() as ctor:
+        await svc._execute_task(ScheduledTask(name="t", prompt="공고 확인", run_kind="act"))
+        await svc._execute_task(ScheduledTask(name="b", prompt="브리핑"))
+
+    kinds = [(call.kwargs["capability"] is issuer, call.kwargs["run_kind"]) for call in ctor.call_args_list]
+    assert kinds == [(True, "act"), (True, "notify")]
+
+
+def test_add_task_is_a_name_upsert():
+    svc = _service()
+    svc.add_task(ScheduledTask(name="brief", prompt="v1"))
+    svc.add_task(ScheduledTask(name="brief", prompt="v2"))
+
+    assert [t.prompt for t in svc.list_tasks()] == ["v2"]

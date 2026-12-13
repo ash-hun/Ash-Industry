@@ -47,6 +47,8 @@ class ProactiveDecision(BaseModel):
     # 판정 때 본 사고의 확신도와 임계치. 결정 기록이 남겨 사후에 임계치 편향을 본다
     confidence: float | None = None
     threshold: float | None = None
+    # 성찰이 본 약속과 맡긴 일의 상태(ThoughtFrame.outcome). 침묵해도 blocked, needs_attention 은 AGENDA 에 남긴다
+    outcome: Literal["no_change", "progress", "done", "blocked", "needs_attention"] = "no_change"
     autonomous_actions: list[ProactiveAction] = Field(default_factory=list)  # low risk
     approval_actions: list[ProactiveAction] = Field(default_factory=list)  # high risk
     # 응답 대기 게이트가 이번 판정에서 처음으로 "답 없이 오래 지남" 을 확인했다. 호출부가 약한 무시로 학습한다.

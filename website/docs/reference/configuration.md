@@ -66,6 +66,9 @@ ASH_PROACTIVE__ENABLED=true
 ASH_PROACTIVE__CONFIDENCE_THRESHOLD=0.85  # decision model 을 쓰면 대신 DECISION_THRESHOLD 를 쓴다
 ASH_PROACTIVE__COOLDOWN_SEC=300
 ASH_PROACTIVE__IGNORE_AFTER_SEC=600  # 🔔 뒤 답이 없으면 이만큼 지나 약한 무시로 학습
+ASH_PROACTIVE__PREFERENCES_PATH=~/.ash/proactive_preferences.md  # 글로 쓰는 먼저 말하기 기준. 성찰마다 읽는다
+ASH_PROACTIVE__QUIET_HOURS=            # "22:00-08:00" 이면 그 사이엔 먼저 말하지 않는다(이벤트는 뒤에 다시 본다). 비우면 없음
+ASH_PROACTIVE__DAILY_CAP=0             # 에이전트별 하루 먼저 말하기 상한. 0 이면 없음
 ASH_PROACTIVE__DAEMON_ENABLED=true
 ASH_PROACTIVE__DAEMON_TRIGGER=interval  # interval | idle | both
 ASH_PROACTIVE__DAEMON_INTERVAL_SEC=120
@@ -148,6 +151,8 @@ ASH_SECURITY__AUTO_APPROVE_PATH=~/.ash/auto_approve.yaml   # 에이전트별 aut
 ASH_SECURITY__DECISION_LOG_PATH=~/.ash/decisions.jsonl      # 도구 승인 판정과 성찰의 말할지 판정 기록
 ASH_SECURITY__REQUIRE_APPROVAL_FOR=["bash","write_file","edit_file"]  # 실행 전 승인을 묻는 도구
 ASH_SECURITY__DANGEROUS_COMMANDS=[...]                          # 위험 명령 정규식. bash 의 command 에 걸리면 승인 없이 막는다. [] 이면 끈다
+ASH_SECURITY__NO_ALWAYS_TOOLS=[]           # 승인 카드에 "항상 허용" 을 주지 않는 도구 이름 glob. MCP 의 쓰기 도구는 적지 않아도 늘 없다
+ASH_SECURITY__HARD_BLOCKED_TOOLS=[]        # 승인으로도 열리지 않는 도구 이름 glob. 목록에서도 빠지고 불러도 blocked
 # 도구 실행 사이드카. docker compose 는 셸과 파일 도구를 ash-effector 컨테이너에서 돌린다(모델 키와 승인 파일이 없는 곳).
 # `python -m ash_industry.effector keygen` 이 아래 두 키를 함께 찍는다. 승인된 호출마다 서명한 token 이 맞는 인자만 돈다
 ASH_EFFECTOR__SIGNING_KEY=                 # 백엔드만. 비우면 docker compose 가 기동하지 않는다(로컬 실행은 임시 키)

@@ -87,6 +87,7 @@ from ash_industry.memory.memory_service import MemoryService
 from ash_industry.agent_layer.harness import AgentHarness
 from ash_industry.core.plugins.runner import PluginRunner
 from ash_industry.core.goals.tool import standing_rule
+from ash_industry.core.policy.run_rules import RunKind
 from ash_industry.common.logger import get_logger
 
 # daemon 자율 성찰 시 user_input 대신 넣는 seed. 요청 없는 시점임을 모델에 알린다.
@@ -152,7 +153,9 @@ REPEAT_ANSWER_SEC = 600
 REFLECT_REFRESH_SEC = 900
 # 말하지 못한 이유 중 꺼낸 외부 이벤트를 inbox 에 되돌리는 것. 게이트(쿨다운, 답 대기, 화면에 못 보냄)에 막혔거나
 # 사고가 이벤트 대신 지난 말을 골랐다. 모델이 말할 거리가 아니라고 본 경우(임계치 미달, 빈 말)는 버린다
-RETRY_REASONS = frozenset({"unchanged", "repeat", "cooldown", "awaiting reply", "suppressed"})
+RETRY_REASONS = frozenset(
+    {"unchanged", "repeat", "cooldown", "awaiting reply", "suppressed", "quiet hours", "daily cap"}
+)
 # 에이전트가 먼저 꺼낼 말(스케줄 결과)을 답하는 중에 받으면 이만큼 답이 끝나길 기다린다
 SAY_WAIT_SEC = 120.0
 # 기한이 이만큼 안으로 다가온(또는 지난) 약속만 먼저 말할 근거다. 며칠 남은 약속으로는 미리 말을 걸지 않는다
@@ -217,10 +220,13 @@ class AgentSession:
         budget: BudgetLedger | None = None,
         decision_log: DecisionLog | None = None,
         capability: CapabilityIssuer | None = None,
+        run_kind: RunKind = "act",
     ) -> None:
         self._security = security_pipeline
         # 승인된 호출에 서명한다. 없으면(테스트, 옛 조립) token 없이 부르고 묶인 도구는 거부한다
         self._capability = capability
+        # 이 세션의 run 종류. 대화는 act, 스케줄 작업과 목표 차례는 작업이 정한다(기본 notify). token 에 실린다
+        self._run_kind: RunKind = run_kind
         # 성찰의 말할지 판정을 남긴다. 사고 실패와 코드가 거른 것(되풀이, 바뀐 것 없음)도 한 줄이다
         self._decision_log = decision_log
         # 오래 걸리는 턴을 선응답과 함께 뒤로 넘긴다. None 이면 턴은 늘 끝날 때까지 이 자리에서 돈다
@@ -713,7 +719,7 @@ class AgentSession:
             else:
                 self._decision_log.proactive(
                     agent, self._session_id, decision.speak, decision.reason, decision.confidence,
-                    decision.threshold, events,
+                    decision.threshold, events, outcome=decision.outcome,
                 )
         except Exception as exc:
             logger.warning(f"[Thought] decision not recorded: {exc!r}")
@@ -753,11 +759,11 @@ class AgentSession:
         if frame.utterance.strip() and any(same_loop(frame.utterance, said) for said in self._recent_proactive):
             # 최근에 건넨 말을 사고 프롬프트에 보여 줘도 같은 말을 다시 고른다. 같은 🔔 와 피드백 질문이 반복된다
             logger.info(f"[Thought] proactive silent: repeats a recent proactive message {self._said(frame)}")
-            return ProactiveDecision(speak=False, reason="repeat")
+            return ProactiveDecision(speak=False, reason="repeat", outcome=frame.outcome)
         if frame.utterance.strip() and refers_to(frame.utterance, await self._recent_answer(time.time() * 1000)):
             # 사고는 방금 끝난 답("가장 추천하는 공고는…")을 말만 바꿔 알릴 거리로 다시 고르곤 한다
             logger.info(f"[Thought] proactive silent: repeats the last answer {self._said(frame)}")
-            return ProactiveDecision(speak=False, reason="repeat")
+            return ProactiveDecision(speak=False, reason="repeat", outcome=frame.outcome)
         decision = await self._proactivity.reflect(
             frame, session_id=self._session_id, execute=self._execute_autonomous
         )
@@ -886,7 +892,8 @@ class AgentSession:
 
                 context = ToolContext(
                     scope=self.memory_scope, session_id=self._session_id, user_id=self._last_user_id,
-                    capability=self._issue(action.tool_name, args, call_id),
+                    # 성찰의 자율 행동은 읽기만 한다(AUTONOMOUS_SAFE_TOOLS). token 도 notify 로 묶는다
+                    capability=self._issue(action.tool_name, args, call_id, run_kind="notify"),
                 )
                 result = await self._tool_registry.execute(call_id, action.tool_name, args, context=context)
                 is_error = bool(getattr(result, "is_error", False))
@@ -1346,11 +1353,13 @@ class AgentSession:
 
         return executor
 
-    def _issue(self, tool_name: str, params: dict[str, Any], tool_call_id: str) -> str | None:
+    def _issue(
+        self, tool_name: str, params: dict[str, Any], tool_call_id: str, run_kind: RunKind | None = None,
+    ) -> str | None:
         if self._capability is None:
             return None
         agent = self._harness._memory_agent or self._harness._agent_name or MAIN_AGENT
-        return self._capability.issue(tool_name, params, tool_call_id, agent)
+        return self._capability.issue(tool_name, params, tool_call_id, agent, run_kind=run_kind or self._run_kind)
 
 
 def _loop_line(loop: OpenLoop, now_ms: int | None = None) -> str:

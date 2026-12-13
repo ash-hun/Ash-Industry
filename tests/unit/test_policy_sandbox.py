@@ -225,3 +225,43 @@ async def test_auto_mode_allows_asking_calls_but_keeps_blocks_and_reads_live():
     on["value"] = False
     assert await sandbox.decide("write_file", {"path": "a.md"}) == "deny"
     assert asked and sandbox.approval_tools() == ["write_file"]
+
+
+async def test_hard_blocked_tool_is_refused_before_rules_auto_mode_and_approval(tmp_path):
+    rules = ApprovalRules(str(tmp_path / "a.yaml"))
+    rules.add(ApprovalRule(tool="transfer_money", pattern="*"))
+    cb = _Recorder(True)
+    sandbox = DefaultSandbox(
+        require_approval_for=[], approval_callback=cb, approval_rules=rules, auto_approve=lambda: True,
+        hard_blocked_tools=["transfer_*"], decision_log=DecisionLog(path=str(tmp_path / "d.jsonl")),
+    )
+
+    assert await sandbox.decide("transfer_money", {"to": "x"}) == "blocked"
+    assert await sandbox.decide("read_file", {"path": "a"}) == "allow"
+    assert cb.calls == [] and sandbox.hard_blocked("transfer_money") and "hard_blocked" in sandbox.policy_reason
+
+
+async def test_no_always_tools_get_no_pattern_and_an_always_answer_is_one_time(tmp_path):
+    rules = ApprovalRules(str(tmp_path / "a.yaml"))
+    cb = _Recorder("always")
+    gate = _mcp_gate(tmp_path)
+    sandbox = DefaultSandbox(
+        require_approval_for=["bash"], approval_callback=cb, approval_rules=rules, mcp_gate=gate,
+        no_always_tools=["bash"],
+    )
+
+    assert await sandbox.decide("send_gmail_message", {"to": "a"}) == "allow"
+    assert await sandbox.decide("bash", {"command": "git status"}) == "allow"
+    assert [pattern for _, _, pattern in cb.calls] == ["", ""]
+    assert rules.list() == []
+    assert await sandbox.decide("bash", {"command": "git status"}) == "allow" and len(cb.calls) == 3
+
+
+async def test_read_mcp_tools_and_unlisted_builtins_keep_their_always_pattern(tmp_path):
+    rules = ApprovalRules(str(tmp_path / "a.yaml"))
+    cb = _Recorder("always")
+    sandbox = DefaultSandbox(require_approval_for=["bash"], approval_callback=cb, approval_rules=rules)
+
+    assert await sandbox.decide("bash", {"command": "git status --short"}) == "allow"
+    assert [pattern for _, _, pattern in cb.calls] == ["git status"]
+    assert await sandbox.decide("bash", {"command": "git status"}) == "allow" and len(cb.calls) == 1

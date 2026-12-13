@@ -12,7 +12,7 @@ DSN = "postgresql://unused@localhost/none"
 EDGE_COLS = ("edge_id", "kind", "source", "target", "label", "started_ms", "ended_ms", "ok", "session_id", "tokens")
 JOB_COLS = (
     "job_id", "kind", "label", "runs", "running", "last_started_ms", "last_ended_ms", "last_ok", "last_error",
-    "fail_streak",
+    "fail_streak", "delivered",
 )
 
 
@@ -67,11 +67,12 @@ def test_postgres_store_is_workflow_store():
 
 def test_row_mappers_keep_every_column():
     edge = _row_to_edge(dict(zip(EDGE_COLS, ("e1", "subagent", "main", "x", "t", 1, 2, False, "s1", 70), strict=True)))
-    job = _row_to_job(dict(zip(JOB_COLS, ("schedule:x", "schedule", "x", 3, False, 1, 2, True, "", 0), strict=True)))
+    row = ("schedule:x", "schedule", "x", 3, False, 1, 2, True, "", 0, True)
+    job = _row_to_job(dict(zip(JOB_COLS, row, strict=True)))
 
     assert (edge.edge_id, edge.kind, edge.target, edge.ended_ms, edge.ok) == ("e1", "subagent", "x", 2, False)
     assert (edge.session_id, edge.tokens) == ("s1", 70)
-    assert (job.job_id, job.runs, job.last_ok, job.fail_streak) == ("schedule:x", 3, True, 0)
+    assert (job.job_id, job.runs, job.last_ok, job.fail_streak, job.delivered) == ("schedule:x", 3, True, 0, True)
 
 
 async def test_edges_and_jobs_survive_a_new_store_instance(tables):

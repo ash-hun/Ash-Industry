@@ -40,8 +40,9 @@ class DecisionLog(McpAudit):
         confidence: float | None,
         threshold: float | None,
         events: int,
+        outcome: str = "no_change",
     ) -> None:
         self.record({
             "type": "proactive", "agent": agent, "session": session, "speak": speak, "reason": reason,
-            "confidence": confidence, "threshold": threshold, "events": events,
+            "confidence": confidence, "threshold": threshold, "events": events, "outcome": outcome,
         })

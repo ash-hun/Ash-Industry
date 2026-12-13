@@ -1,9 +1,11 @@
-"""proactive: 정책의 Dual-Channel 계획과 먼저 말하기 게이팅(임계치, 쿨다운, 응답 대기)을 검증한다."""
+"""proactive: 정책의 Dual-Channel 계획과 먼저 말하기 게이팅(임계치, 쿨다운, 응답 대기, 조용한 시간, 하루 상한)."""
 
 import pytest
+from datetime import datetime
 
 from ash_industry.core.proactive import DefaultProactivityPolicy, FeedbackLearner, ProactivityPolicy
 from ash_industry.agent_layer.thought.thought_types import ProactiveAction, ThoughtFrame
+from ash_industry.core.proactive.quiet_rules import DailyCap
 
 
 FILLER = "배포 로그 보고 올게요, 잠시만요"
@@ -264,3 +266,30 @@ def test_policy_default_is_immediate_and_silent():
     assert policy.check_awaiting("s") is None
     assert decision.speak is False
     assert decision.reason == "proactivity disabled"
+
+
+def test_quiet_hours_silence_the_policy_and_carry_the_outcome():
+    clock = _Clock()
+    night = lambda: datetime(2026, 12, 13, 23, 0)  # noqa: E731
+    policy = _policy(clock, quiet_hours="22:00-08:00", now_local=night)
+    frame = ThoughtFrame(decision="ask", confidence=0.95, utterance="x", outcome="blocked")
+
+    decision = policy.decide_proactive(frame, session_id="s1")
+
+    assert decision.speak is False and decision.reason == "quiet hours" and decision.outcome == "blocked"
+    day = _policy(clock, quiet_hours="22:00-08:00", now_local=lambda: datetime(2026, 12, 13, 12, 0))
+    assert day.decide_proactive(ASK, session_id="s1").speak is True
+
+
+def test_daily_cap_is_shared_across_sessions_and_a_withdrawn_message_does_not_count():
+    clock = _Clock()
+    cap = DailyCap(1)
+    policy = _policy(clock, cooldown_sec=0, daily_cap=cap)
+
+    first = policy.decide_proactive(ASK, session_id="s1")
+    policy.withdraw("s1")
+    second = policy.decide_proactive(ASK, session_id="s2")
+    third = policy.decide_proactive(ASK, session_id="s3")
+
+    assert (first.speak, second.speak) == (True, True)
+    assert third.speak is False and third.reason == "daily cap"

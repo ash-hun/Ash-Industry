@@ -10,8 +10,8 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 from collections.abc import Awaitable, Callable, Coroutine
 
+from ash_industry.core.scheduler.task import ScheduledTask, run_kind_for, task_label
 from ash_industry.memory.scope import LOCAL_USER, MAIN_AGENT, MemoryScope
-from ash_industry.core.scheduler.task import ScheduledTask, task_label
 from ash_industry.core.scheduler.tool import SCHEDULE_TOOL
 from ash_industry.core.goals.tool import GOAL_TOOL
 from ash_industry.common.logger import get_logger
@@ -122,9 +122,11 @@ class SchedulerService:
         decision_log: "DecisionLog | None" = None,
         auto_approve: AutoApprove | None = None,
         capability: "CapabilityIssuer | None" = None,
+        hard_blocked_tools: list[str] | None = None,
     ) -> None:
         self._budget = budget
         self._capability = capability
+        self._hard_blocked = list(hard_blocked_tools or [])
         self._tasks = tasks
         self._dangerous_patterns = dangerous_patterns
         self._mcp_gate = mcp_gate
@@ -165,14 +167,6 @@ class SchedulerService:
         """kind: goal 작업을 진행할 러너. 조립 층이 단다."""
         self._goals = runner
 
-    def ensure_task(self, task: ScheduledTask) -> None:
-        """같은 이름의 작업이 있으면 바꿔 끼우고 없으면 더한다. 두 번 불러도 작업은 하나다."""
-        existing = self.get_task(task.name)
-        if existing is not None:
-            self._tasks.remove(existing)
-            task._source = existing._source
-        self.add_task(task)
-
     def run_soon(self, task: ScheduledTask) -> None:
         """다음 때를 기다리지 않고 지금 한 번 돌린다(목표를 맡긴 직후 첫 차례)."""
         self._spawn(self._run_and_deliver(task))
@@ -190,6 +184,11 @@ class SchedulerService:
         return len([t for t in self._tasks if t.enabled])
 
     def add_task(self, task: ScheduledTask) -> None:
+        """이름이 키다. 같은 이름이 있으면 바꿔 끼우고 없으면 더한다. 두 번 불러도 작업은 하나다."""
+        existing = self.get_task(task.name)
+        if existing is not None:
+            self._tasks.remove(existing)
+            task._source = existing._source
         self._tasks.append(task)
         if self._schedules_dir:
             from ash_industry.core.scheduler.scheduler_loader import save_task
@@ -407,7 +406,8 @@ class SchedulerService:
             _settles.reset(token)
             if self._jobs is not None:
                 ok, error = job_outcome(text, delivered)
-                await self._jobs.finish(job_id, ok, error)
+                # 만들지 못한 차례는 건넬 것이 없어 delivered 가 None. 만들었는데 못 건넨 것과 가른다
+                await self._jobs.finish(job_id, ok, error, delivered=None if text is None else delivered)
         for settle in settles:
             try:
                 settle(delivered)
@@ -541,6 +541,8 @@ class SchedulerService:
             system_prompt=system_prompt,
             agent_name=agent_name,
             budget=self._budget,
+            capability=self._capability,
+            run_kind=run_kind_for(task),
         )
 
         try:
@@ -586,6 +588,7 @@ class SchedulerService:
             sandbox = DefaultSandbox(
                 dangerous_patterns=self._dangerous_patterns, require_approval_for=[], mcp_gate=self._mcp_gate,
                 agent_id=agent, decision_log=self._decision_log, auto_approve=lambda: self._auto(agent),
+                hard_blocked_tools=self._hard_blocked,
             )
             self._sandboxes[agent] = sandbox
         return sandbox
@@ -602,21 +605,29 @@ class SchedulerService:
         return self._agent_resolver(task.agent)
 
     def _registry_for(self, task: ScheduledTask, resolved: TaskAgent | None) -> "ToolRegistry":
-        """그 에이전트의 도구에서 tools_allowed 만 고른 레지스트리(비어 있으면 전부)."""
+        """그 에이전트의 도구에서 tools_allowed 만 고르고(비어 있으면 전부), notify run 이면 쓰기 도구를 뺀다."""
+        from ash_industry.core.policy.run_rules import notify_registry
+
         # main 의 레지스트리에는 모든 에이전트의 절차가 있다. 그 에이전트의 것만 보이게 거른다
         base = resolved.tools if resolved is not None and resolved.tools is not None else (
             self._tool_registry.for_agent(task.agent)
         )
-        if not task.tools_allowed:
-            return base
-        from ash_industry.core.tools.tools_registry import ToolRegistry
+        if task.tools_allowed:
+            from ash_industry.core.tools.tools_registry import ToolRegistry
 
-        filtered = ToolRegistry()
-        for name in task.tools_allowed:
-            tool = base.get(name)
-            if tool:
-                filtered.register(tool)
-        return filtered
+            picked = ToolRegistry()
+            for name in task.tools_allowed:
+                tool = base.get(name)
+                if tool:
+                    picked.register(tool)
+            base = picked
+        if run_kind_for(task) == "act":
+            return base
+        return notify_registry(base, self._mcp_kind_of)
+
+    def _mcp_kind_of(self, name: str) -> str | None:
+        info = self._mcp_gate.info(name) if self._mcp_gate is not None else None
+        return None if info is None else info.kind
 
     async def _execute_tool(self, task: ScheduledTask) -> str | None:
         """task.tool 을 task.args 로 바로 부른 글. 도구가 없거나 오류면 None."""
@@ -650,7 +661,10 @@ class SchedulerService:
         settle = getattr(registry.get(name), "settle", None) if settles is not None else None
         later = callable(settle)
         # 스케줄은 사람이 없는 실행이라 로컬 사용자의 범위로 부른다(대화 세션의 memory_scope 와 같은 기본값)
-        capability = self._capability.issue(name, params, call_id, task.agent) if self._capability is not None else None
+        capability = (
+            self._capability.issue(name, params, call_id, task.agent, run_kind=run_kind_for(task))
+            if self._capability is not None else None
+        )
         context = ToolContext(
             scope=MemoryScope(user_id=LOCAL_USER, agent_id=task.agent), session_id=call_id, settle_later=later,
             capability=capability,
