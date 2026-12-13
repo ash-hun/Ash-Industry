@@ -47,7 +47,7 @@ class PetWindow {
     // 창이 뜨기 전에 온 상태는 들고 있다가 페이지가 준비되면 준다
     win.webContents.on('did-finish-load', () => {
       this._ready = true;
-      if (this._lastState) win.webContents.send('desktop:pet-push', this._lastState);
+      if (this._lastState) this._send(this._lastState);
     });
     win.on('moved', () => {
       if (this._dragging) return;
@@ -94,7 +94,11 @@ class PetWindow {
 
   push(state) {
     this._lastState = state;
-    if (this._win && this._ready) this._win.webContents.send('desktop:pet-push', state);
+    if (this._win && this._ready) this._send(state);
+  }
+
+  _send(state) {
+    this._win.webContents.send('desktop:pet-push', state);
   }
 }
 

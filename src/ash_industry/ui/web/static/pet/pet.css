@@ -221,3 +221,15 @@ body[data-embed] .pet { animation: none; }
 body[data-embed] .bubble-btns { flex-wrap: wrap; }
 body[data-embed] .bubble-btns button { flex: 1 1 0; max-width: none; }
 body[data-embed] .bubble-btns .btn-always { flex: 1 0 100%; order: -1; }
+
+/* 선반이 위에 붙은 독(body[data-side="top"]): 구체가 선반에 매달리고 이름, 상태, 말풍선이 그 아래로 내려온다. 꼬리는 위를 본다 */
+body[data-side="top"] .pet { justify-content: flex-start; padding-top: 4px; padding-bottom: 0; }
+body[data-side="top"] .bubble { order: 1; justify-content: flex-start; transform: translateY(-6px) scale(.96); }
+body[data-side="top"] .bubble.show { transform: none; }
+body[data-side="top"] .bubble-text::after {
+  top: -1px; bottom: auto;
+  border-right: 0; border-bottom: 0;
+  border-left: 1px solid var(--hairline-strong); border-top: 1px solid var(--hairline-strong);
+  transform: translateY(-50%) rotate(45deg);
+}
+body[data-side="top"] .bubble[data-kind="approval"] .bubble-text::after { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }

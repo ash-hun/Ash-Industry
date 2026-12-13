@@ -42,13 +42,22 @@ function dockSize(count) {
   return { width: DOCK_PAD * 2 + Math.max(0, count) * DOCK_ITEM.width, height: DOCK_ITEM.height };
 }
 
-// 독의 자리. 저장된 자리의 가운데가 어느 화면 안에 있으면 그대로, 아니면 주 화면 위 가운데(메뉴 막대 아래)
+// 독의 자리. 저장된 자리의 가운데가 어느 화면 안에 있으면 그대로, 아니면 주 화면 위 가운데, 메뉴 막대에 붙여서
 function dockPlacement(saved, displays, primary, size) {
   const ok = saved && Number.isInteger(saved.x) && Number.isInteger(saved.y)
     && displays.some((d) => insideRect(centerOf({ ...saved, ...size }), d.workArea));
   if (ok) return { x: saved.x, y: saved.y };
   const a = primary.workArea;
-  return { x: Math.round(a.x + (a.width - size.width) / 2), y: a.y + EDGE_MARGIN };
+  return { x: Math.round(a.x + (a.width - size.width) / 2), y: a.y };
+}
+
+// 선반이 창의 어느 쪽에 붙는가. 독 가운데가 그 화면 위 절반에 있으면 위(펫이 선반에 매달리고 말풍선은 아래), 아니면 아래.
+// 화면 위에 두면 말풍선 자리가 메뉴 막대와 선반 사이를 벌려 놓기 때문이다
+function dockSide(bounds, displays) {
+  const c = centerOf(bounds);
+  const d = displays.find((x) => insideRect(c, x.workArea)) || displays[0];
+  if (!d) return 'bottom';
+  return c.y < d.workArea.y + d.workArea.height / 2 ? 'top' : 'bottom';
 }
 
 // 에이전트 목록을 독에 둘 것과 독립 창으로 둘 것으로 나누고, 독립 창은 열린 것에 맞춘다. 같은 입력이면 같은 계획
@@ -98,5 +107,5 @@ function validDrag(payload) {
 
 module.exports = {
   PET_MODES, PET_SIZE, DOCK_ITEM, DOCK_PAD, AGENT_ID,
-  petVisible, petPlacement, dockSize, dockPlacement, fleetPlan, validAction, validDrag, insideRect, centerOf,
+  petVisible, petPlacement, dockSize, dockPlacement, dockSide, fleetPlan, validAction, validDrag, insideRect, centerOf,
 };

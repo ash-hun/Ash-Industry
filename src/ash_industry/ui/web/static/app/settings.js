@@ -110,6 +110,7 @@ function renderForm(body, saved = false) {
     const fs = document.createElement('fieldset');
     // 단축키는 안내 글이 길어 한 줄을 다 쓴다
     fs.className = section === 'shortcuts' ? 'settings-group wide' : 'settings-group';
+    fs.dataset.section = section;
     const legend = document.createElement('legend');
     legend.textContent = SECTION_LABEL[section] || section;
     fs.appendChild(legend);

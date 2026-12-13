@@ -2,7 +2,7 @@
 const { screen } = require('electron');
 
 const { PetWindow } = require('./pet_window');
-const { dockSize, dockPlacement } = require('./pet_rules');
+const { dockSize, dockPlacement, dockSide } = require('./pet_rules');
 
 class PetDock extends PetWindow {
   constructor({ preload, guardUrl, onMoved }) {
@@ -23,6 +23,16 @@ class PetDock extends PetWindow {
     this._size = dockSize(count);
     const pos = dockPlacement(savedPosition, screen.getAllDisplays(), screen.getPrimaryDisplay(), this._size);
     super.open(url, pos, 0);
+  }
+
+  // 페이지는 제 창이 화면 어디에 있는지 모른다. 상태에 선반이 붙는 쪽을 얹어 주고, 옮겨 멈추면 다시 준다
+  _send(state) {
+    super._send({ ...state, side: dockSide(this._win.getBounds(), screen.getAllDisplays()) });
+  }
+
+  settle() {
+    super.settle();
+    if (this._win && this._ready && this._lastState) this._send(this._lastState);
   }
 }
 

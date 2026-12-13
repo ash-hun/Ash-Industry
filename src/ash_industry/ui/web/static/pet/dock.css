@@ -61,6 +61,20 @@ body { font-family: var(--sans); user-select: none; -webkit-font-smoothing: anti
 }
 .handle:active { cursor: grabbing; }
 
+/* 선반이 위에 붙는 쪽(셸이 창 자리로 정해 body[data-side] 로 온다). 화면 위에 둔 독은 메뉴 막대에 붙고 칸이 선반에 매달린다 */
+/* 선반을 20px 더 깊게. 매달린 구체, 이름, 상태 줄이 선반 안에 들어오게 */
+body[data-side="top"] { --shelf-h: 148px; }
+body[data-side="top"] .shelf {
+  top: 0; bottom: auto;
+  border-top: 0; border-bottom: 1px solid var(--hairline-strong);
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 8px 30px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+body[data-side="top"] .shelf::before { top: auto; bottom: 0; }
+body[data-side="top"] .shelf::after { bottom: auto; top: 6px; }
+body[data-side="top"] .items { align-items: flex-start; padding-top: var(--grip-h); padding-bottom: 0; }
+body[data-side="top"] .item { transform-origin: 50% 0; }
+body[data-side="top"] .handle { bottom: auto; top: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .item { transition: none; }

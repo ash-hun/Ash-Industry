@@ -142,9 +142,14 @@ if (embedded) {
   $name.hidden = false;
   window.addEventListener('message', (e) => {
     if (e.origin !== ORIGIN || !e.data) return;
-    if (e.data.type === 'pet-state') apply(e.data.state);
-    else if (e.data.type === 'pet-click') toggleInput();
+    if (e.data.type === 'pet-state') {
+      document.body.dataset.side = e.data.state?.side === 'top' ? 'top' : 'bottom';
+      apply(e.data.state);
+    } else if (e.data.type === 'pet-click') toggleInput();
   });
+  window.parent.postMessage({ type: 'pet-ready' }, ORIGIN);
+  // 상태가 sphere.js(three.js 뒤에 온다)보다 먼저 오면 그 ash:palette 를 받을 귀가 아직 없다. 다 뜬 뒤 한 번 더 칠한다
+  window.addEventListener('load', () => { if (cur.agent) paintAgent(cur.agent); });
 } else if (bridge) {
   bridge.onPetState(apply);
 }

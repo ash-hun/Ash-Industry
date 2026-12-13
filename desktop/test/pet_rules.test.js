@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  PET_SIZE, DOCK_ITEM, DOCK_PAD, petVisible, petPlacement, dockSize, dockPlacement, fleetPlan, validAction, validDrag, insideRect, centerOf,
+  PET_SIZE, DOCK_ITEM, DOCK_PAD, petVisible, petPlacement, dockSize, dockPlacement, dockSide, fleetPlan, validAction, validDrag, insideRect, centerOf,
 } = require('../pet_rules');
 
 const online = { hudFocused: true, hudShown: true, backendOnline: true };
@@ -40,8 +40,16 @@ test('petPlacement falls back to the primary bottom-right, one slot per window, 
 test('dockPlacement keeps a saved spot on a display, otherwise top center of the primary display', () => {
   const size = dockSize(5);
   assert.deepEqual(dockPlacement({ x: 300, y: 500 }, [primary], primary, size), { x: 300, y: 500 });
-  assert.deepEqual(dockPlacement(null, [primary], primary, size), { x: Math.round((1440 - size.width) / 2), y: 25 + 24 });
+  assert.deepEqual(dockPlacement(null, [primary], primary, size), { x: Math.round((1440 - size.width) / 2), y: 25 });
   assert.deepEqual(dockPlacement({ x: 5000, y: 5000 }, [primary], primary, size), dockPlacement(null, [primary], primary, size));
+});
+
+test('dockSide hangs the shelf from the top while the dock sits in the upper half of its display', () => {
+  const size = dockSize(2);
+  assert.equal(dockSide({ x: 500, y: 25, ...size }, [primary, second]), 'top');
+  assert.equal(dockSide({ x: 500, y: 900 - size.height, ...size }, [primary, second]), 'bottom');
+  assert.equal(dockSide({ x: 1500, y: 700, ...size }, [primary, second]), 'bottom');
+  assert.equal(dockSide({ x: 9000, y: 9000, ...size }, []), 'bottom');
 });
 
 test('dockSize grows with the number of docked pets', () => {

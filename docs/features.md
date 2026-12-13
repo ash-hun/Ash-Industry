@@ -1240,7 +1240,7 @@
 | 독 칸의 구체를 40px 이상 끌기 | 독에서 빠져 독립 창이 되어 커서를 따라온다. 놓은 자리가 선반 위면 다시 독으로, 아니면 그 자리에 남고 `petDetached` 와 `petPositions[<에이전트>]` 저장 |
 | 독 칸 클릭, 더블클릭 | 입력창, HUD 창 앞으로(독립 창의 원판과 같다) |
 | 독 칸에 마우스 올림 | 칸이 1.22배로 커지고 이름이 보인다 |
-| 선반 아래 띠 드래그 | 독 이동. 멈추고 0.4초 뒤 `petDock` 저장. 저장된 자리가 없거나 어느 화면에도 없으면 주 화면 위 가운데(메뉴 막대 아래 24px). 칸이 늘고 줄면 왼쪽 위를 고정한 채 폭만 변한다 |
+| 선반 띠 드래그 | 독 이동. 멈추고 0.4초 뒤 `petDock` 저장. 저장된 자리가 없거나 어느 화면에도 없으면 주 화면 위 가운데, 메뉴 막대에 붙여서. 독 가운데가 화면 위 절반이면 선반이 창 위에 붙고 칸이 매달리며 말풍선이 아래로 간다(`dockSide`, 상태의 `side`). 칸이 늘고 줄면 왼쪽 위를 고정한 채 폭만 변한다 |
 | 독립 창의 링이나 상태 줄 드래그 | 창 이동. 멈추고 0.4초 뒤 창 가운데가 선반 위면 다시 독으로, 아니면 `petPositions[<에이전트>]` 저장. 저장된 자리가 없거나 어느 화면에도 없으면 주 화면 오른쪽 아래에서 순서대로 왼쪽으로 나란히(왼쪽 끝을 넘으면 가장자리). 독도 같은 규칙으로 처음 자리를 잡는다 |
 | HUD 창이 부팅 화면이거나 재연결 중 | 펫 창을 닫는다. 백엔드 페이지가 뜨면 다시 연다 |
 | HUD 의 WS 가 끊김 | 상태 라벨 `OFFLINE`(회색), 구체는 `idle` |
@@ -1256,7 +1256,7 @@
 | `desktop/pet_fleet.js` | desktop | `PetFleet`: 독 하나와 독립 `PetWindow` 들. 목록과 `petDetached` 에 맞춰 열고 닫기, 상태 나눠 넣기, 창으로 에이전트 찾기, 선반 위 판정, 끌기 |
 | `desktop/pet_dock.js` | desktop | `PetDock`(`PetWindow` 상속): 독 창, 칸 수에 맞춘 폭 |
 | `desktop/pet_window.js` | desktop | `PetWindow`: 투명 최상단 창 하나, 자리 복원, 커서 따라 옮기기, 끌기 뒤 자리 알림, 보이기 적용, 상태 전달 |
-| `desktop/pet_rules.js` | desktop | 순수 규칙: 보이기 판정, 순번 자리 보정, 독 크기, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정 |
+| `desktop/pet_rules.js` | desktop | 순수 규칙: 보이기 판정, 순번 자리 보정, 독 크기와 자리, 선반이 붙는 쪽, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정 |
 | `desktop/main.js` | desktop | 펫 묶음 동기화, IPC 중계(상태는 HUD 창만, 행동은 펫 창과 독만, 끌기는 독만), 재도킹과 자리 저장, 트레이 토글, 설정 변경 반영 |
 | `desktop/preload.js` | desktop | `petState`, `onPetAction`(HUD 쪽), `petAction`, `onPetState`(펫과 독 쪽), `petDrag`(독 쪽) |
 | `desktop/desktop_settings.js` | desktop | `pet`, `petPositions`, `petDock`, `petDetached` 검증 |
@@ -1274,7 +1274,7 @@
 | 종류 | 파일 |
 |---|---|
 | 단위 | `tests/unit/test_agent_registry_agent_registry.py` (`pet` 기본 켜짐, 정의 파일로 끄기) |
-| 단위 | `desktop/test/pet_rules.test.js` (`npm test`. 보이기 세 모드, 순번 자리 보정, 독 크기, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정) |
+| 단위 | `desktop/test/pet_rules.test.js` (`npm test`. 보이기 세 모드, 순번 자리 보정, 독 크기와 자리, 선반이 붙는 쪽, 독과 독립 창 계획, 행동과 끌기 검증, 선반 위 판정) |
 | 단위 | `desktop/test/desktop_settings.test.js` 의 `pet`, `petPositions`, `petDock`, `petDetached` 케이스 |
 | 통합 | `tests/integ/test_agent_registry.py` (`/api/agents` 에 `pet`) |
 | 통합 | 없음. 창, 투명 렌더, 전체 화면 위 표시는 손으로 확인한다 |

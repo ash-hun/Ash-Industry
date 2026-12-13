@@ -6,11 +6,11 @@ const $items = document.getElementById('items');
 const DRAG_START_PX = 40;   // 이만큼 움직이면 끌기(독에서 꺼내기)로 본다
 const ORIGIN = location.origin;
 
-let cur = { agents: [], states: {}, connected: false };
+let cur = { agents: [], states: {}, connected: false, side: 'bottom' };
 const _frames = new Map();   // agentId → {item, frame, ready}
 
 function stateOf(agent) {
-  return { agent, connected: cur.connected, ...(cur.states[agent.id] || {}) };
+  return { agent, connected: cur.connected, side: cur.side, ...(cur.states[agent.id] || {}) };
 }
 
 function post(entry, agent) {
@@ -75,17 +75,14 @@ function makeItem(agent) {
   handle.className = 'handle';
   item.append(frame, handle);
   const entry = { item, frame, ready: false };
-  frame.addEventListener('load', () => {
-    entry.ready = true;
-    const now = cur.agents.find((a) => a.id === agent.id);
-    if (now) post(entry, now);
-  });
   bindHandle(handle, item, agent.id);
   return entry;
 }
 
 // 목록에 맞춘다. 있는 칸은 그대로 두고(iframe 을 다시 만들면 리액터가 깜빡인다) 순서만 맞춘다
 function render() {
+  // 선반이 붙는 쪽(셸이 창 자리로 정한다). 위면 칸이 선반에 매달리고 말풍선이 아래로 간다
+  document.body.dataset.side = cur.side === 'top' ? 'top' : 'bottom';
   const ids = cur.agents.map((a) => a.id);
   for (const [id, entry] of _frames) {
     if (!ids.includes(id)) { entry.item.remove(); _frames.delete(id); }
@@ -99,11 +96,19 @@ function render() {
   }
 }
 
-// 칸 안의 펫이 올린 행동. 어느 칸에서 왔는지는 보낸 창으로 안다
+// 칸 안의 펫이 올린 것. 어느 칸에서 왔는지는 보낸 창으로 안다.
+// pet-ready: 펫 스크립트가 돌기 시작했다. iframe 의 load 는 three.js 와 글꼴까지 다 받은 뒤라 그때까지 칸이 기본 배치로 보인다
 window.addEventListener('message', (e) => {
-  if (e.origin !== ORIGIN || !e.data || e.data.type !== 'pet-action') return;
+  if (e.origin !== ORIGIN || !e.data) return;
   for (const [id, entry] of _frames) {
-    if (entry.frame.contentWindow === e.source) { act({ ...e.data.action, agent: id }); return; }
+    if (entry.frame.contentWindow !== e.source) continue;
+    if (e.data.type === 'pet-action') act({ ...e.data.action, agent: id });
+    else if (e.data.type === 'pet-ready') {
+      entry.ready = true;
+      const now = cur.agents.find((a) => a.id === id);
+      if (now) post(entry, now);
+    }
+    return;
   }
 });
 
@@ -114,6 +119,6 @@ if (p.primary) s.setProperty('--primary', p.primary);
 if (p.accent) s.setProperty('--accent', p.accent);
 if (p.background) s.setProperty('--bg-0', p.background);
 
-if (bridge) bridge.onPetState((next) => { cur = { agents: [], states: {}, connected: false, ...(next || {}) }; render(); });
+if (bridge) bridge.onPetState((next) => { cur = { agents: [], states: {}, connected: false, side: 'bottom', ...(next || {}) }; render(); });
 // 브라우저로 열어 흉내 낼 때 쓴다. 앱 코드는 이 핸들을 쓰지 않는다
 window.dockDebug = { apply: (next) => { cur = { ...cur, ...next }; render(); } };
