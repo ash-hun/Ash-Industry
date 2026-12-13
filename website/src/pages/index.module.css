@@ -1,48 +1,244 @@
-/* 랜딩 전용. 색은 custom.css 의 --ash-* 토큰만 쓴다 */
+/* 랜딩 전용. 색은 custom.css 의 --ash-* 토큰만 쓴다. 섹션은 연한 면, 흰 면, 어두운 면을 번갈아 깐다 */
 
 .page {
-  max-width: 1120px;
+  overflow-x: clip;
+}
+
+.container {
+  max-width: calc(var(--ash-container) + 2 * var(--ash-gutter));
   margin: 0 auto;
-  padding: 0 16px 5rem;
+  padding: 0 var(--ash-gutter);
+}
+
+.section {
+  padding-block: clamp(72px, 9vw, 128px);
+}
+
+.pale {
+  background: var(--ash-pale);
+}
+
+/* 짧은 섹션은 위아래 여백을 절반쯤으로 */
+.compact {
+  padding-block: clamp(48px, 5.5vw, 80px);
+}
+
+.compact .partHead {
+  margin-bottom: 1.75rem;
+}
+
+/* 어두운 면은 라이트에서도 HUD 차콜을 쓴다. 안쪽 글자 토큰을 다크 값으로 바꿔 둔다 */
+.deep,
+.hero {
+  --ash-text: #e6e8ea;
+  --ash-text-secondary: rgba(230, 232, 234, 0.62);
+  --ash-text-muted: rgba(230, 232, 234, 0.42);
+  --ash-border: rgba(255, 255, 255, 0.1);
+  --ash-surface: #1b1c1e;
+  --ash-pale: #1f2126;
+  background: var(--ash-deep);
+  color: var(--ash-text);
+}
+
+/* 다크에서는 body 의 광원과 성운이 보이도록 히어로를 비운다 */
+[data-theme='dark'] .hero {
+  background-color: transparent;
 }
 
 .hero {
-  padding: 4.5rem 0 2.5rem;
+  --ash-edge: max(var(--ash-gutter), calc(50% - var(--ash-container) / 2));
+  position: relative;
   text-align: center;
+  padding-block: clamp(80px, 10vw, 140px) clamp(72px, 9vw, 120px);
+}
+
+/* 가장자리 1px 기준선. 컨테이너 바깥 선에 맞춘다 */
+.hero::before,
+.hero::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ash-border);
+}
+
+.hero::before {
+  left: var(--ash-edge);
+}
+
+.hero::after {
+  right: var(--ash-edge);
+}
+
+/* 히어로 바닥의 옅은 격자. 선 토큰을 더 옅게 */
+.hero .container {
+  position: relative;
+  z-index: 1;
+}
+
+.hero {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: center top;
+}
+
+[data-theme='dark'] .hero {
+  background-color: transparent;
+}
+
+/* HUD 장식은 넓은 화면에서만. 글과 겹치지 않는 자리에 둔다 */
+.reticle,
+.hudLine,
+.chevrons {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+@media (min-width: 1100px) {
+  .hudLine,
+  .chevrons {
+    display: block;
+  }
+}
+
+/* 조준원은 기준선 위에 걸쳐 두어 제목과 겹치지 않는다 */
+@media (min-width: 1280px) {
+  .reticle {
+    display: block;
+  }
+}
+
+.reticle {
+  top: 50%;
+  width: 160px;
+  height: 160px;
+  margin-top: -80px;
+}
+
+.reticleLeft {
+  left: calc(var(--ash-edge) - 80px);
+}
+
+.reticleRight {
+  right: calc(var(--ash-edge) - 80px);
+}
+
+.reticleSpin {
+  transform-origin: 80px 80px;
+  animation: reticle-spin 24s linear infinite;
+}
+
+@keyframes reticle-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hudLine {
+  width: 320px;
+  height: 40px;
+}
+
+.hudLineTop {
+  top: 40px;
+  left: calc(var(--ash-edge) + 24px);
+}
+
+.hudLineBottom {
+  bottom: 56px;
+  right: calc(var(--ash-edge) + 24px);
+}
+
+.chevrons {
+  width: 96px;
+  height: 32px;
+  bottom: 60px;
+  opacity: 0.7;
+}
+
+.chevronsLeft {
+  left: calc(var(--ash-edge) + 24px);
+}
+
+.chevronsRight {
+  right: calc(var(--ash-edge) + 24px);
+  bottom: auto;
+  top: 44px;
+}
+
+/* 기준선 끝의 21px 십자 표식 */
+.mark {
+  position: absolute;
+  bottom: 24px;
+  width: 21px;
+  height: 21px;
+  background:
+    linear-gradient(var(--ash-text-muted), var(--ash-text-muted)) center / 1px 21px no-repeat,
+    linear-gradient(var(--ash-text-muted), var(--ash-text-muted)) center / 21px 1px no-repeat;
+}
+
+.markLeft {
+  left: calc(var(--ash-edge) - 10px);
+}
+
+.markRight {
+  right: calc(var(--ash-edge) - 10px);
 }
 
 /* 엠블럼의 주황 코어만 빛나게 한다. 광원 색은 --ash-glow(라이트에서는 투명) */
 .emblem {
   display: block;
-  height: 96px;
+  height: 72px;
   width: auto;
   margin: 0 auto 1.5rem;
   filter: drop-shadow(0 0 18px var(--ash-glow));
 }
 
-.label {
-  margin: 0 0 0.75rem;
+.kicker {
+  margin: 0 0 1rem;
   font-family: var(--ifm-font-family-monospace);
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--ash-primary);
 }
 
 .title {
   margin: 0;
-  font-family: var(--ifm-font-family-monospace);
-  font-size: clamp(2.2rem, 6vw, 3.6rem);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--ash-font-serif);
+  font-size: clamp(2.1rem, 5vw, 4.5rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  text-wrap: balance;
   text-shadow: 0 0 24px var(--ash-glow);
 }
 
-.lead {
-  max-width: 38rem;
-  margin: 1.25rem auto 0;
-  font-size: 1.15rem;
-  color: var(--ash-text-secondary);
+/* 하이픈 낱말이 줄 끝에서 쪼개지지 않게 한다 */
+.nowrap {
+  white-space: nowrap;
+}
+
+.title span,
+.sectionTitle span {
+  display: block;
+}
+
+/* 좁은 화면에서는 두 줄 분할을 풀어 글이 자연스럽게 흐르게 한다 */
+@media (max-width: 600px) {
+  .title span,
+  .sectionTitle span {
+    display: inline;
+  }
+
+  .kicker {
+    letter-spacing: 0.08em;
+  }
 }
 
 .actions {
@@ -50,70 +246,443 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.75rem;
-  margin-top: 2rem;
+  margin-top: 2.25rem;
 }
 
-.shot {
-  display: block;
-  width: 100%;
-  max-width: 960px;
-  margin: 3rem auto 0;
-  border: 1px solid var(--ash-hairline);
-  border-radius: 8px;
-  box-shadow: 0 0 40px var(--ash-primary-low);
-}
-
-.section {
-  margin-top: 3.5rem;
-}
-
-.sectionTitle {
-  margin-bottom: 1.25rem;
-  font-size: 1.35rem;
-  font-weight: 700;
+.ghost {
+  border: 1px solid var(--ash-border);
+  background: transparent;
   color: var(--ash-text);
 }
 
-.gridThree,
-.gridFive {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: 1fr;
-}
-
-@media (min-width: 720px) {
-  .gridThree {
-    grid-template-columns: repeat(3, 1fr);
-  }
-
-  .gridFive {
-    grid-template-columns: repeat(5, 1fr);
-  }
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 1.1rem 1.2rem;
-  border: 1px solid var(--ash-hairline);
-  border-radius: 8px;
-  background: var(--ash-surface);
-  color: var(--ash-text);
-  transition: border-color 0.15s ease;
-}
-
-.card:hover {
-  border-color: var(--ash-primary);
+.ghost:hover {
+  border-color: var(--ash-text);
   color: var(--ash-text);
   text-decoration: none;
 }
 
-.cardTitle {
-  font-weight: 700;
+/* 섹션 머리: 라벨, 두 줄 제목, 리드. 라벨 아래 강조선 하나 */
+.partHead {
+  max-width: 44rem;
+  margin-bottom: clamp(2.5rem, 4vw, 3.5rem);
 }
 
-.cardBody {
+.label {
+  position: relative;
+  display: inline-block;
+  padding-bottom: 0.6rem;
+  margin-bottom: 1rem;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ash-text-muted);
+}
+
+.label::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 1px;
+  background: var(--ash-line);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+  color: var(--ash-text);
+}
+
+.lede {
+  margin: 1rem 0 0;
+  font-size: 1.05rem;
+  color: var(--ash-text-secondary);
+}
+
+/* 그룹 머리: 라벨, 선, 번호 범위 */
+.group + .group {
+  margin-top: 2.5rem;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 1rem;
+}
+
+.groupHead::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: var(--ash-border);
+}
+
+.groupLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ash-text-secondary);
+}
+
+.groupRange {
+  order: 2;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: var(--ash-text-muted);
+}
+
+.featureGrid,
+.purposeGrid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 760px) {
+  .featureGrid,
+  .purposeGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .featureGridTwo {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 카드: 4px 반경, 테두리는 평소 투명이고 hover 때만 글자색 */
+.feature,
+.purpose {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 28px;
+  border: 1px solid var(--ash-border);
+  border-radius: var(--ash-radius-m);
+  background: var(--ash-surface);
+  color: var(--ash-text);
+  transition: border-color 0.2s ease;
+}
+
+.feature:hover,
+.purpose:hover {
+  border-color: var(--ash-text);
+  color: var(--ash-text);
+  text-decoration: none;
+}
+
+.featureMeta {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: var(--ash-text-muted);
+}
+
+.featureWhen {
+  font-family: var(--ifm-font-family-base);
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  color: var(--ash-text-secondary);
+}
+
+.featureIcon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 1rem 0 0.75rem;
+  color: var(--ash-primary);
+}
+
+.featureIcon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.featureTitle {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.featureChip {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+  padding: 2px 8px;
+  border: 1px solid var(--ash-border);
+  border-radius: var(--ash-radius-s);
+  font-size: 0.72rem;
+  color: var(--ash-text-secondary);
+}
+
+.featureHeadline {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.featureBody {
   font-size: 0.92rem;
   color: var(--ash-text-secondary);
+}
+
+.featureFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+
+/* 키워드 앞 16x2px 강조선 */
+.featureKey {
+  position: relative;
+  padding-left: 24px;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ash-text);
+}
+
+.featureKey::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 2px;
+  background: var(--ash-line);
+}
+
+.featureMore {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ash-text-secondary);
+}
+
+.feature:hover .featureMore {
+  color: var(--ash-primary);
+}
+
+.purposeQ {
+  font-size: 0.95rem;
+  color: var(--ash-text-muted);
+}
+
+.purposeA {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.45;
+}
+
+/* Web HUD 섹션: 왼쪽 글, 오른쪽 창틀에 넣은 실제 화면. 좁으면 세로로 쌓인다 */
+.hud {
+  display: grid;
+  gap: 48px;
+  align-items: center;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 997px) {
+  .hud {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 64px;
+  }
+
+  .hud .partHead {
+    margin-bottom: 2rem;
+  }
+}
+
+.hudCards {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--ash-border);
+}
+
+.hudCard {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ash-border);
+}
+
+@media (min-width: 600px) {
+  .hudCard {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.hudCard dt {
+  position: relative;
+  padding-left: 14px;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ash-text);
+  line-height: 1.6;
+}
+
+/* 카드 이름 앞의 작은 사각 점. 본문 .agent 표식과 같은 문법 */
+.hudCard dt::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--ash-primary);
+}
+
+.hudCard dd {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ash-text-secondary);
+}
+
+.hudMore {
+  display: inline-block;
+  margin-top: 1.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ash-primary);
+}
+
+.shot {
+  margin: 0;
+  border: 1px solid var(--ash-border);
+  border-radius: var(--ash-radius-l);
+  background: rgba(10, 12, 15, 0.7);
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+.shotHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ash-border);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ash-text-muted);
+}
+
+.shotDots {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ash-border);
+  box-shadow: 14px 0 0 var(--ash-border), 28px 0 0 var(--ash-border);
+  margin-right: 28px;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 팀 에이전트 섹션: 왼쪽 STEP 넷, 오른쪽 정의 파일. 좁으면 세로로 쌓인다 */
+.team {
+  display: grid;
+  gap: 48px;
+  align-items: start;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 997px) {
+  .team {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
+    gap: 64px;
+  }
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ash-border);
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ash-border);
+}
+
+@media (min-width: 600px) {
+  .step {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+  }
+
+  .step .stepNum {
+    grid-row: span 2;
+  }
+}
+
+.stepNum {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ash-primary);
+  line-height: 1.8;
+}
+
+.stepTitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ash-text);
+}
+
+.stepBody {
+  font-size: 0.92rem;
+  color: var(--ash-text-secondary);
+}
+
+.team .actions {
+  justify-content: flex-start;
+}
+
+/* 코드 블록을 본문 글자 크기보다 작게, 창틀 그림자 */
+.teamCode {
+  font-size: 0.82rem;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.12);
+}
+
+[data-theme='dark'] .teamCode {
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 997px) {
+  .teamCode {
+    position: sticky;
+    top: calc(var(--ifm-navbar-height) + 24px);
+  }
 }

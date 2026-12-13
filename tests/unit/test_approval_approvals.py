@@ -102,3 +102,14 @@ async def test_command_truncated_to_500():
     await broker.attach(c1)
     await broker.request("x" * 1000, "이유")
     assert len(c1.sent[0]["command"]) == 500
+
+
+async def test_request_payload_carries_the_detail_cut_to_the_limit():
+    from ash_industry.ui.web.approvals import APPROVAL_DETAIL_CHARS
+
+    broker, conn = _broker(timeout=0.05), FakeConn()
+    await broker.attach(conn)
+    await broker.request("write_file a.md", "reason", "", detail="x" * (APPROVAL_DETAIL_CHARS + 10))
+
+    [request] = [p for p in conn.sent if p["type"] == "approval_request"]
+    assert len(request["detail"]) == APPROVAL_DETAIL_CHARS

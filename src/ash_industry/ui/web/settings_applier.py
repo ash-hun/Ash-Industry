@@ -15,7 +15,10 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # 기동 때 구조(저장소, 사고 엔진, 분류기, 슬래시 명령)를 정하는 키. 값만 바꿔서는 반영되지 않는다
-RESTART_KEYS = frozenset({"thought.enabled"})
+# security 목록은 sandbox 와 스케줄러가 기동 때 복사한다
+RESTART_KEYS = frozenset({"thought.enabled", "security.no_always_tools", "security.hard_blocked_tools"})
+# 세션의 proactive 코어를 다시 묶어야 보는 키(조립 때 정책에 복사된다)
+REBIND_KEYS = frozenset({"enabled", "quiet_hours", "daily_cap"})
 # 만들 때 값을 복사하는 객체를 다시 만들어야 하는 키
 VOICE_REBUILD_KEYS = frozenset({"stt_provider", "stt_fallback", "tts_provider", "whisper_model_size"})
 DAEMON_KEYS = frozenset({"daemon_enabled", "daemon_trigger", "daemon_interval_sec", "daemon_idle_sec"})
@@ -71,7 +74,7 @@ class SettingsApplier:
         if "confidence_threshold" in proactive:
             for profile in self._state.assembly.agents.profiles():
                 profile.feedback_learner.reset(profile.proactive.effective_threshold())
-        if "enabled" in proactive:
+        if REBIND_KEYS & proactive.keys():
             self._rebind_sessions()
         if DAEMON_KEYS & proactive.keys():
             await self._lifecycle.restart_daemon()

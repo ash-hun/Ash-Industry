@@ -15,9 +15,11 @@ class _Recorder:
     def __init__(self, answer):
         self.answer = answer
         self.calls: list[tuple[str, str, str]] = []
+        self.details: list[str] = []
 
-    async def __call__(self, command, reason, always_pattern):
+    async def __call__(self, command, reason, always_pattern, detail=""):
         self.calls.append((command, reason, always_pattern))
+        self.details.append(detail)
         return self.answer
 
 
@@ -85,7 +87,7 @@ async def test_request_approval_without_callback_denies():
 
 @pytest.mark.parametrize(("answer", "decision"), [(True, "allow"), (False, "deny"), ("timeout", "timeout")])
 async def test_decide_reports_why(answer, decision):
-    async def callback(command, reason, always_pattern=""):
+    async def callback(command, reason, always_pattern="", detail=""):
         return answer
 
     sandbox = DefaultSandbox(require_approval_for=["bash"], approval_callback=callback)
@@ -212,7 +214,7 @@ async def test_auto_mode_allows_asking_calls_but_keeps_blocks_and_reads_live():
     on = {"value": True}
     asked: list[str] = []
 
-    async def ask(command: str, reason: str, pattern: str = "") -> bool:
+    async def ask(command: str, reason: str, pattern: str = "", detail: str = "") -> bool:
         asked.append(command)
         return False
 
@@ -265,3 +267,13 @@ async def test_read_mcp_tools_and_unlisted_builtins_keep_their_always_pattern(tm
     assert await sandbox.decide("bash", {"command": "git status --short"}) == "allow"
     assert [pattern for _, _, pattern in cb.calls] == ["git status"]
     assert await sandbox.decide("bash", {"command": "git status"}) == "allow" and len(cb.calls) == 1
+
+
+async def test_approval_request_carries_the_detail_of_what_will_run(tmp_path):
+    cb = _Recorder(True)
+    sandbox = DefaultSandbox(require_approval_for=["write_file"], approval_callback=cb)
+
+    await sandbox.decide("write_file", {"path": "a.md", "content": "hello"})
+
+    assert cb.calls == [("write_file a.md", "Tool 'write_file' requires approval", "")]
+    assert cb.details == ["a.md\n--- 내용 5자 ---\nhello"]

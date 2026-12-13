@@ -1,9 +1,12 @@
 """[ui] 설정 조회, 허용 목록 편집과 즉시 반영, 백엔드 health 와 자기 재시작 REST. Settings 화면과 데스크톱 셸이 쓴다."""
 
+import os
+import tempfile
 from typing import Any
-from pydantic import ValidationError
+from pathlib import Path
 from fastapi.responses import JSONResponse
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, ValidationError
 
 from ash_industry.app.settings_overlay import (
     SettingsPatch,
@@ -13,6 +16,7 @@ from ash_industry.app.settings_overlay import (
     editable_values,
     validate_effective,
 )
+from ash_industry.agent_layer.thought.prompt import PREFERENCES_MAX_CHARS, read_preferences
 from ash_industry.ui.web.settings_applier import SettingsApplier
 from ash_industry.ui.web.process_restart import ProcessRestart
 from ash_industry.common.app_version import app_version
@@ -20,6 +24,24 @@ from ash_industry.ui.web.web_state import WebState
 
 # 재시작 직전 열린 HUD 전부에 보낸다. 화면은 '연결 끊김 — 재시작 중' 을 보이고 기존 재접속 루프로 돌아온다
 RESTARTING_EVENT = "restarting"
+
+
+class PreferencesBody(BaseModel):
+    """PUT /api/settings/preferences 본문. 먼저 말하기 선호 파일의 전체 글."""
+
+    text: str = Field(max_length=PREFERENCES_MAX_CHARS)
+
+
+def write_preferences(path: Path, text: str) -> bool:
+    """선호 파일을 원자적으로 쓴다. 같은 글이면 쓰지 않고 False."""
+    if read_preferences(str(path)) == text.strip():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".prefs-", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text.strip() + ("\n" if text.strip() else ""))
+    os.replace(tmp, path)
+    return True
 
 SETTINGS_EXAMPLE = {
     "path": "/root/.ash/settings.yaml",
@@ -82,11 +104,40 @@ def build_settings_router(
     async def get_settings() -> JSONResponse:
         return JSONResponse(_snapshot())
 
+    def _preferences_path() -> Path:
+        return Path(state.settings.proactive.preferences_path).expanduser()
+
+    @router.get(
+        "/api/settings/preferences",
+        summary="먼저 말하기 선호 파일",
+        description="성찰 프롬프트에 들어가는 선호 파일의 전체 글과 경로. 파일이 없으면 빈 글.",
+        responses={200: {"content": {"application/json": {"example": {
+            "path": "/root/.ash/proactive_preferences.md", "text": "메일은 아침에만 알려 줘", "max_chars": 4000,
+        }}}}},
+    )
+    async def get_preferences() -> JSONResponse:
+        path = _preferences_path()
+        text = read_preferences(str(path))
+        return JSONResponse({"path": str(path), "text": text, "max_chars": PREFERENCES_MAX_CHARS})
+
+    @router.put(
+        "/api/settings/preferences",
+        summary="선호 파일 저장",
+        description="파일을 통째로 바꾼다(4000자까지). 다음 성찰부터 읽는다. 같은 글이면 changed=false.",
+        responses={200: {"content": {"application/json": {"example": {
+            "path": "/root/.ash/proactive_preferences.md", "text": "메일은 아침에만 알려 줘", "changed": True,
+        }}}}},
+    )
+    async def put_preferences(body: PreferencesBody) -> JSONResponse:
+        path = _preferences_path()
+        changed = write_preferences(path, body.text)
+        return JSONResponse({"path": str(path), "text": read_preferences(str(path)), "changed": changed})
+
     @router.put(
         "/api/settings",
         summary="설정 편집",
         description=(
-            "허용 목록(voice, proactive, thought, focus 의 일부와 shortcuts) 안의 값만 받아"
+            "허용 목록(voice, proactive, thought, focus 의 일부, shortcuts, security 의 도구 glob 목록) 안의 값만 받아"
             " settings.yaml 에 저장하고 바로 반영한다. 모르는 필드, 범위나 형식 밖 값,"
             " 서로 겹치는 단축키는 422. applied 는 바로 반영된 키,"
             " restart_required 가 true 면 restart_keys 는 다시 띄워야 반영된다."

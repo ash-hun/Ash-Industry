@@ -48,6 +48,8 @@ class ScheduledTask(BaseModel):
     # 이 작업을 읽어 온(또는 저장한) YAML 파일. 토글을 원본 파일에 되쓰는 데 쓴다.
     # 직렬화 대상이 아니다. None 이면 아직 파일이 없는 메모리 전용 작업.
     _source: Path | None = PrivateAttr(default=None)
+    # 이 정의가 지금 모습으로 등록된 시각(파일 mtime). 그 전의 cron 슬롯은 이 작업의 차례가 아니다. 모르면 None.
+    _since: datetime | None = PrivateAttr(default=None)
 
     @field_validator("run_at", "run_until")
     @classmethod

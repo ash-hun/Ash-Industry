@@ -2,7 +2,7 @@
 
 import asyncio
 from typing import Any
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
 from fastapi.responses import JSONResponse
 
@@ -59,8 +59,20 @@ class EffectorService:
         return True
 
 
-def build_effector_app(service: EffectorService) -> FastAPI:
+def _bearer(request: Request) -> str | None:
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    return value.strip() if scheme.lower() == "bearer" and value.strip() else None
+
+
+def build_effector_app(service: EffectorService, access_key: str = "") -> FastAPI:
     app = FastAPI(title="Ash Industry Effector", docs_url=None, redoc_url=None)
+
+    @app.middleware("http")
+    async def check_key(request: Request, call_next: Any) -> Any:
+        # token 이 실행 권한이고 이 키는 목록 조회와 취소까지 망 안의 다른 컨테이너에게서 막는다. 비우면 검사하지 않는다
+        if access_key and _bearer(request) != access_key:
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return await call_next(request)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

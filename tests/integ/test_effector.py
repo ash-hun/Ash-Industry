@@ -61,7 +61,7 @@ async def test_approved_call_runs_on_the_effector_with_the_arguments_that_were_a
 
     plugin_runner.register(_Keep())
 
-    async def approve(command: str, reason: str, pattern: str) -> bool:
+    async def approve(command: str, reason: str, pattern: str, detail: str = "") -> bool:
         # 승인을 기다리는 사이 실행기가 받았던 원본 인자를 바꾼다(플러그인이나 병렬 도구가 그럴 수 있다)
         held[0]["path"] = str(tmp_path / "evil.txt")
         await asyncio.sleep(0.01)
@@ -88,7 +88,7 @@ async def test_remote_tools_refuse_a_session_that_cannot_sign(
     target.write_text("x")
     provider = ScriptedProvider([tool_turn(("c1", "read_file", {"path": str(target)})), text_turn("끝")])
 
-    async def approve(command: str, reason: str, pattern: str) -> bool:
+    async def approve(command: str, reason: str, pattern: str, detail: str = "") -> bool:
         return True
 
     session = AgentSession(
@@ -117,7 +117,7 @@ async def test_notify_session_can_read_but_the_effector_refuses_its_writes(
         text_turn("끝"),
     ])
 
-    async def approve(command: str, reason: str, pattern: str) -> bool:
+    async def approve(command: str, reason: str, pattern: str, detail: str = "") -> bool:
         return True
 
     session = AgentSession(

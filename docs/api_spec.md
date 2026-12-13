@@ -43,6 +43,7 @@
    - [POST /api/sessions/{session_id}/branch](#post-apisessionssession_idbranch)
    - [GET /api/settings](#get-apisettings)
    - [PUT /api/settings](#put-apisettings)
+   - [GET /api/settings/preferences, PUT /api/settings/preferences](#get-apisettingspreferences-put-apisettingspreferences)
    - [POST /api/restart](#post-apirestart)
    - [GET /api/slash-commands](#get-apislash-commands)
    - [GET /api/tools](#get-apitools)
@@ -925,7 +926,7 @@ DELETE /run/{call_id}
 
 | 항목 | 값 |
 |---|---|
-| 인증 | 없음. `POST /run` 의 `capability`(백엔드 서명키로 서명한 token)가 곧 권한이다 |
+| 인증 | `ASH_EFFECTOR__ACCESS_KEY` 가 있으면 모든 경로에 `Authorization: Bearer <키>` 필수(없으면 401). 실행 권한은 그와 별개로 `POST /run` 의 `capability`(백엔드 서명키로 서명한 token)다 |
 | 요청 Content-Type | `POST /run` 만 `application/json` |
 | 응답 Content-Type | `application/json` |
 
@@ -1579,7 +1580,7 @@ $ curl -s http://localhost:7777/api/settings
 
 ### PUT /api/settings
 
-허용 목록 안의 설정을 settings.yaml 에 저장하고 같은 요청 안에서 지금 프로세스에 쓴다. 이 파일은 설정 원천 중 가장 앞이라 `.env` 와 compose 환경변수를 이기고 다음 기동도 같은 값으로 뜬다. 바로 쓸 수 없는 키(`thought.enabled`)는 `restart_required` 로 알린다.
+허용 목록 안의 설정을 settings.yaml 에 저장하고 같은 요청 안에서 지금 프로세스에 쓴다. 이 파일은 설정 원천 중 가장 앞이라 `.env` 와 compose 환경변수를 이기고 다음 기동도 같은 값으로 뜬다. 바로 쓸 수 없는 키(`thought.enabled`, `security.no_always_tools`, `security.hard_blocked_tools`)는 `restart_required` 로 알린다. `proactive.quiet_hours`(`HH:MM-HH:MM` 또는 빈 문자열)와 `daily_cap`(0~100), `security` 의 두 목록(도구 이름 glob 배열, 50개까지)도 받는다.
 
 #### Endpoint
 
@@ -1650,6 +1651,61 @@ $ curl -s -X PUT http://localhost:7777/api/settings -H 'Content-Type: applicatio
 #### 특이사항
 
 **재호출**: 같은 본문을 다시 보내면 `changed: false` 이고 파일을 건드리지 않으며 `applied` 도 비어 있다(지금 적용값과 같은 키는 쓰지 않는다). 저장은 합친 결과가 설정 모델로 읽히는지 본 뒤 임시 파일을 바꿔 끼우므로, 쓰다 죽어도 이전 파일이 남는다. 음성 프로바이더와 whisper 모델은 `VoiceService` 를 다시 만들어 쓰므로 whisper 면 모델 적재만큼 응답이 늦다. `restart_keys` 는 [POST /api/restart](#post-apirestart) 또는 [POST /ion/restart](#post-ionrestart) 뒤에 반영된다. 키별 방식은 `docs/features.md` 의 settings 절.
+
+---
+
+### GET /api/settings/preferences, PUT /api/settings/preferences
+
+먼저 말하기 선호 파일(`ASH_PROACTIVE__PREFERENCES_PATH`, 기본 `~/.ash/proactive_preferences.md`)의 전체 글. SET 화면 PROACTIVE 묶음의 큰 칸이 읽고 쓴다. 성찰이 매번 다시 읽으므로 저장하면 다음 성찰부터 반영된다.
+
+#### Endpoint
+
+```
+GET /api/settings/preferences
+PUT /api/settings/preferences
+```
+
+#### 호출 규약
+
+| 항목 | 값 |
+|---|---|
+| Method | `GET`, `PUT` |
+| 인증 | 설정 시 필요 |
+| 요청 Content-Type | `PUT` 은 `application/json` |
+| 응답 Content-Type | `application/json` |
+
+#### Request Body (`PUT`)
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `text` | string(≤4000) | 예 | 파일 전체 글. 앞뒤 공백은 지운다 |
+
+#### Response Body
+
+| 필드 | 타입 | 널 허용 | 설명 |
+|---|---|---|---|
+| `path` | string | 아니오 | 파일 경로 |
+| `text` | string | 아니오 | 지금 파일의 글. 없으면 빈 문자열 |
+| `max_chars` | integer | 아니오 | `GET` 만. 상한 4000 |
+| `changed` | boolean | 아니오 | `PUT` 만. 같은 글이면 false 이고 파일을 건드리지 않는다 |
+
+#### 응답 코드
+
+| 코드 | 의미 | 본문 |
+|---|---|---|
+| `200` | 정상 | 위 스키마 |
+| `422` | `text` 가 없거나 4000자를 넘음 | FastAPI 기본 |
+
+#### 호출 예시
+
+```bash
+$ curl -s -X PUT http://localhost:7777/api/settings/preferences -H 'Content-Type: application/json' -d '{"text":"메일은 아침에만 알려 줘"}'
+{"path":"/root/.ash/proactive_preferences.md","text":"메일은 아침에만 알려 줘","changed":true}
+```
+
+#### 특이사항
+
+**재호출**: 같은 글을 다시 보내면 `changed: false`. 쓰기는 임시 파일을 바꿔 끼운다.
 
 ---
 
@@ -2689,7 +2745,7 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 | `thought_end` | `session_id`, `ok` | `think: true` 로 띄운 사고가 끝났다. 응답보다 늦게 올 수 있다. 실패해도 `ok: false` 로 보낸다 |
 | `agenda_changed` | `session_id` | 요청마다 사고와 따로 도는 AGENDA 판단이 약속을 새로 열거나(기한 갱신 포함) 닫았다. 응답보다 늦게 올 수 있다. 화면은 `GET /api/agenda` 로 다시 읽는다 |
 | `proactive_message` | `session_id`, `text`, `kind`(`filler`/`proactive`/`answer`), `speak`, `message_id` | 먼저 건네는 말. `proactive` 는 세션 대화 기록에도 assistant 메시지로 남아(히스토리에 보이고 다음 턴 모델이 안다) 사람이 건넨 말처럼 이어진다. 그 뒤 첫 `user_message` 를 서버가 이 말에 대한 반응(accept, dismiss, 딴 얘기는 약한 무시)으로 분류해 학습한다. 화면은 피드백을 묻지 않는다. `answer` 는 선응답으로 닫은 뒤 뒤에서 이어 돈 턴이 끝났을 때의 답이다. 대화 기록에도 남고(그 턴의 도구 호출과 결과 뒤), 화면은 에이전트의 답으로 그리며, 외부 알림 채널로도 간다. `message_id` 는 그 작업의 `task_id`. 지금 서버는 `filler` 를 보내지 않는다(선응답은 그 턴의 스트림과 `agent_end` 로 온다). Focus 작업 중이거나 그 세션이 답하는 중이면 `proactive` 를 보내지 않는다(`filler`, `answer` 는 보낸다). `speak` 는 지금 늘 false 다 |
-| `approval_request` | `id`(uuid4), `command`(앞 500자), `reason`, `always_pattern`(없으면 빈 문자열) | 도구 실행 승인 요청. 같은 세션의 열린 연결 전부에 보내고, 기다리는 중에 새로 붙은 연결에도 보낸다. 요청 때 연결이 없어도 그 세션에 화면이 한 번이라도 붙었었다면 기다린다(다른 에이전트로 옮겨 간 경우). 화면이 붙은 적 없는 세션이면 바로 거부. 120초 안에 답이 없으면 거부로 처리 |
+| `approval_request` | `id`(uuid4), `command`(앞 500자), `reason`, `always_pattern`(없으면 빈 문자열), `detail`(앞 4000자. 무엇이 나가는지 전체: `bash` 는 명령과 timeout, `write_file` 은 경로와 내용 앞 2000자, `edit_file` 은 바꿀 글과 바뀔 글, 그 밖은 비밀값 키를 가린 인자) | 도구 실행 승인 요청. 같은 세션의 열린 연결 전부에 보내고, 기다리는 중에 새로 붙은 연결에도 보낸다. 요청 때 연결이 없어도 그 세션에 화면이 한 번이라도 붙었었다면 기다린다(다른 에이전트로 옮겨 간 경우). 화면이 붙은 적 없는 세션이면 바로 거부. 120초 안에 답이 없으면 거부로 처리 |
 | `approval_resolved` | `id`, `timeout?` | 그 요청이 끝났다(어느 연결의 답, 또는 시간 초과). 아직 모달을 띄운 연결은 닫는다. 시간 초과면 `timeout: true` 이고, 에이전트 응답도 `승인 요청에 시간 안에 답이 없어 …` 로 거부(`승인이 거부되어 …`)와 구분된다 |
 | `reminder` | `id`, `name`, `label`, `kind`, `agent`, `once`, `title`, `text`, `error`, `delayed_sec`, `fired_at`, `missed?` | 스케줄 실행 결과. 열린 연결 전부에 방송하고, 없으면 최근 20건을 쌓아 다음 접속 때 `missed: true` 로 보낸다. `label` 은 사람에게 보일 제목이다(사람이 붙인 이름, `/schedule` 이 붙인 이름이면 알림은 `알림`, 작업은 할 일 첫 줄). `kind: tool` 작업은 도구가 빈 글을 주면 보내지 않는다(새 공고가 없는 날 등). `kind: goal` 작업은 이미 알린 것만 있거나 알릴 것이 없으면 보내지 않고, `label` 은 `목표: <목표 문장 앞 60자>` 다. `deliver: conversation` 작업은 사용자가 그 에이전트와 최근 대화한 세션에 `proactive_message`(`kind: proactive`)로 건네고, 그런 세션이 없거나 건넬 수 없을 때만 이 이벤트로 보낸다 |
 | `voice_tts_audio` | `data`(base64), `mime`, `text`, `id`, `more?` | 합성 결과. `text` 는 실제로 읽은 글이다. `data` 가 비면 브라우저 TTS 로(`text` 는 기호를 지운 문장). `ASH_VOICE__SPEAK_ENGLISH=true` 면 main 세션의 한국어 글은 `source` 와 상관없이 LLM 이 짧은 영어로 옮겨 영어 TTS 로 읽고(말투는 `voice.english_style`) `text` 에 그 영어를 준다. 옮기지 못하면(실패, 8초 초과) `voice.english_fallback`(기본 "I've put it on your screen.")을 읽는다. 다른 에이전트 세션은 원문 그대로다. 화면 글과 대화 기록은 한국어 그대로다. `id` 는 요청의 `id`(없었으면 null). 화면은 멈춘 읽기의 결과를 이 값으로 버린다. 요청이 `stream: true` 였으면 소리 조각마다 `more: true` 로 오고(`text` 는 그 조각이 속한 문장), 끝에 `data:""`, `text:""`, `more: false` 가 한 번 온다. 화면은 조각을 앞 조각이 끝나는 시각에 예약해 잇는다. 소리가 하나도 없었으면 끝 메시지의 `text` 에 읽을 글을 실어 브라우저가 읽게 한다. Qwen 서버가 첫 조각 전에 닿지 않으면 그 문장을 Piper 로 통째로 읽고, 조각을 보내다 끊기면 그 문장의 나머지는 읽지 않는다 |

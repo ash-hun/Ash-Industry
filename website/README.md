@@ -8,6 +8,23 @@ npm start        # http://localhost:3000/Ash-Industry/
 npm run build    # build/ 에 정적 파일
 ```
 
+## 디자인 토큰
+
+색은 `src/css/custom.css` 의 `--ash-*` 토큰만 쓴다. 주황 primary 와 다크 기본은 HUD 브랜드이고, 위계 장치(반경, 모노 라벨, 1px 선, 면, 가지선 레일)는 제품 소개 사이트의 문법을 빌린 것이다.
+
+| 토큰 | 역할 |
+|---|---|
+| `--ash-bg`, `--ash-surface`, `--ash-pale`, `--ash-deep` | 면 네 벌. 본문, 카드, 연한 면(콜아웃, 표 머리, 인라인 코드), 어두운 면(랜딩 히어로와 Web HUD 섹션) |
+| `--ash-text`, `--ash-text-secondary`, `--ash-text-muted` | 글자 세 단. 다크는 알파 100, 62, 42% |
+| `--ash-border` | 선 하나. 라이트 `#e5e7eb`, 다크 흰색 10%. `--ash-hairline` 은 같은 값의 옛 이름 |
+| `--ash-radius-s`, `-m`, `-l` | 2, 4, 6px. 버튼과 뱃지, 카드와 콜아웃과 코드 블록, 그림과 세그먼트 |
+| `--ash-line` | primary 에서 accent 로 가는 1px 그라데이션. 랜딩 라벨 아래, CTA 위, 카드 키워드 앞에만 |
+| `--ash-font-serif` | Noto Serif KR 400. 랜딩 h1 과 문서 h1 에만 |
+
+라벨 자리(navbar 제목, 사이드바 카테고리, 콜아웃 머리, 표 머리, 코드 블록 제목, 푸터 제목)는 `.kicker` 와 같은 모노 대문자 0.72rem, 자간 0.14em 이다. 사이드바와 목차는 1px 줄기에 9px 가지, 현재 항목만 primary 2px 가지다.
+
+글꼴은 npm 패키지(`pretendard`, `@fontsource/noto-serif-kr`, `@fontsource-variable/jetbrains-mono`)를 `custom.css` 에서 import 해 자체 호스팅한다. 외부 CDN 을 부르지 않는다.
+
 다이어그램은 mermaid 코드블록으로 쓴다. 레포의 `docs/api_spec.md`, `docs/view_spec.md` 가 정본 명세이고 이 사이트는 설명이다.
 
 `package.json` 의 `overrides` 가 mermaid 를 11.x 최신(11.17.2, 보안 패치 포함)으로 고정한다. 테마가 끌어오는 12.x 에서는 한 페이지의 두 번째 flowchart 가 그려지지 않았다(2026년 10월, theme-mermaid 3.10.2). 테마가 올라가면 고정을 풀고 `concepts/conversation/tools-and-approval` 과 `concepts/conversation/scheduling` 에서 도식이 다 나오는지 본다.

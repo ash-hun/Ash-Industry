@@ -64,6 +64,8 @@ class TaskAgent:
 AgentResolver = Callable[[str], "TaskAgent | None"]
 # 에이전트 id → auto mode 가 켜져 있는가. 켜진 에이전트의 무인 실행은 승인 대상 도구를 묻지 않고 돌린다
 AutoApprove = Callable[[str], bool]
+# task 작업의 답이 이것이면 알릴 것이 없다는 뜻이다(체크인). 빈 글과 같이 보내지 않고 성공으로 적는다
+QUIET_REPLY = "[quiet]"
 
 logger = get_logger(__name__)
 
@@ -240,7 +242,11 @@ class SchedulerService:
 
     @staticmethod
     def prev_run(task: ScheduledTask, now: datetime | None = None) -> datetime | None:
-        """직전 예정 시각. 켜진 cron 작업만. 한 번 실행 작업은 지난 run_at 이면 그 시각, 아니면 None."""
+        """직전 예정 시각. 켜진 cron 작업만. 한 번 실행 작업은 지난 run_at 이면 그 시각, 아니면 None.
+
+        작업이 등록되기(`_since`) 전의 슬롯은 None 이다. 저녁에 넣은 "9, 12, 15, 18, 21시" 스케줄의 18시를 놓친
+        차례로 세면 Ion 이 첫 차례도 오기 전에 정체 사고를 연다(12-13 실측).
+        """
         if not task.enabled:
             return None
         now = now or datetime.now()
@@ -251,6 +257,8 @@ class SchedulerService:
 
             prev: datetime = croniter(task.schedule, now).get_prev(datetime)
         except Exception:
+            return None
+        if task._since is not None and prev < task._since:
             return None
         return prev
 
@@ -406,8 +414,9 @@ class SchedulerService:
             _settles.reset(token)
             if self._jobs is not None:
                 ok, error = job_outcome(text, delivered)
-                # 만들지 못한 차례는 건넬 것이 없어 delivered 가 None. 만들었는데 못 건넨 것과 가른다
-                await self._jobs.finish(job_id, ok, error, delivered=None if text is None else delivered)
+                # 만들지 못했거나 알릴 것이 없던 차례는 건넬 것이 없어 delivered 가 None. 만들었는데 못 건넨 것과 가른다
+                nothing = text is None or not text.strip()
+                await self._jobs.finish(job_id, ok, error, delivered=None if nothing else delivered)
         for settle in settles:
             try:
                 settle(delivered)
@@ -429,9 +438,9 @@ class SchedulerService:
 
     async def _deliver(self, task: ScheduledTask, text: str | None, delay_sec: int) -> bool:
         """결과를 대화(deliver: conversation)나 notify 로 보낸다. text 가 None 이면 실행 실패. 건넸으면 True."""
-        if task.kind in ("tool", "goal") and text is not None and not text.strip():
-            # 도구나 목표 차례가 알릴 것이 없다고 빈 글을 줬다(새 공고 없음, 이미 알림 등)
-            logger.info(f"[Scheduler] Tool task '{task.name}' had nothing to report")
+        if task.kind != "reminder" and text is not None and not text.strip():
+            # 도구, 목표 차례, 체크인 작업이 알릴 것이 없다고 빈 글을 줬다(새 공고 없음, 이미 알림, [quiet])
+            logger.info(f"[Scheduler] Task '{task.name}' had nothing to report")
             return False
         if task.deliver == "conversation" and text is not None and self._converse is not None:
             try:
@@ -560,7 +569,9 @@ class SchedulerService:
                 f"[Scheduler] Task '{task.name}' completed → session {session_id}"
                 f" tokens in={tokens_in} out={tokens_out}"
             )
-            return result.text() if result is not None else ""
+            text = result.text() if result is not None else ""
+            # 체크인처럼 "알릴 것 없음" 을 모델이 말로 하면 빈 글로 바꿔 보내지 않는다
+            return "" if text.strip() == QUIET_REPLY else text
         except Exception as exc:
             logger.info(f"[Scheduler] Task '{task.name}' failed: {exc}")
             return None

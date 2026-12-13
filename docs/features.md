@@ -223,7 +223,7 @@
 
 | 입력 | 결과 |
 |---|---|
-| 승인 필요 도구 호출 | ws `approval_request{id, command, reason, always_pattern}` 을 세션의 연결 전부에 보낸다 |
+| 승인 필요 도구 호출 | ws `approval_request{id, command, reason, always_pattern, detail}` 을 세션의 연결 전부에 보낸다. `detail` 은 승인자가 펼쳐 보는 전체(`approval_rules.approval_detail`: bash 명령과 timeout, 쓰기 내용 앞 2000자, 바꿀 글과 바뀔 글, 그 밖은 비밀값 키를 가린 인자. 4000자 상한) |
 | ws `approval_response{id, approved, always}` | 먼저 온 답 하나만 채택, `approval_resolved`. `always=true` 면 `approvals/<agent_id>.yaml` 에 패턴 저장 |
 | 120초 무응답 | 거부로 처리, `approval_resolved{timeout:true}` |
 | 요청 때 붙은 연결이 없음 | 화면이 한 번이라도 붙었던 세션(다른 에이전트로 옮겨 감)이면 기다리고, 돌아온 연결에 요청을 보낸다. 다른 세션을 보는 HUD 에는 `approval_waiting` 으로 "승인 대기 · 이동" 띠를 띄운다. 화면이 붙은 적 없는 세션(스케줄, 헤드리스)은 바로 거부 |
@@ -239,7 +239,7 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `src/ash_industry/core/policy/approval_rules.py` | core | "항상 허용" 규칙 YAML 저장과 대조 |
+| `src/ash_industry/core/policy/approval_rules.py` | core | "항상 허용" 규칙 YAML 저장과 대조, 승인 카드의 전체 내용(`approval_detail`, 순수 함수) |
 | `src/ash_industry/core/policy/decision_log.py` | core | 결정 기록(`~/.ash/decisions.jsonl`, `security.decision_log_path`). sandbox 의 모든 판정을 에이전트, 도구, 인자 지문(값 없이 sha256 앞 16자), 판정, 근거(`dangerous`, `mcp_deny`, `no_approval_needed`, `mcp_allow`, `rule`, `auto`, `approved`, `always`, `denied`, `timeout`)로 한 줄씩. 성찰의 말할지 판정도 같은 파일(`proactive` 기능) |
 | `src/ash_industry/core/policy/auto_approve.py` | core | 에이전트별 auto mode 저장소(깨진 파일이면 모두 꺼짐) |
 | `src/ash_industry/core/policy/sandbox.py` | core | `decide` 의 auto mode 허용, `approval_tools` 는 auto mode 면 빈 목록, 하드 블록(`hard_blocked`), ALWAYS 제외(`allows_always`), `matches_any`(glob, 순수 함수) |
@@ -302,7 +302,7 @@
 
 **멱등**: 같은 호출은 한 번만 적힌다(루프가 호출마다 한 번 부른다). 원장 파일을 두 번 읽어도 오늘 합은 같다. 상한 0 이면 적지도 막지도 않는다.
 
-**제약과 미구현**: 추정 비용이다(`/cost` 단가표, 캐시 읽기는 빼고 센다). 사고 모델(inner thought, 선응답, 성찰), 임베딩, 정리 호출(`_summarize`)은 세지 않는다(`# ponytail`). 취소된 호출(signal)과 OpenAI 의 중간 끊김은 프로바이더가 사용량을 안 줘 0 이다. `parent` 가 없는 정의(최상위 팀 에이전트, 부모 없는 sub-agent)는 제 이름으로 제 상한을 쓴다. 막힌 뒤에는 그 에이전트의 스케줄 작업과 목표 차례도 "멈춥니다" 답으로 끝난다. 원장은 파일 하나라 백엔드 프로세스가 둘이면 서로의 합을 모른다.
+**제약과 미구현**: 추정 비용이다(`/cost` 단가표, 캐시 읽기는 빼고 센다). 사고 모델(inner thought 와 성찰, 선응답, decision gate 의 말 생성, AGENDA 판단)과 루프의 정리 호출(`_summarize`)도 그 에이전트의 상한에 든다(`TurnBudget.charge_message`). 임베딩, 라우터와 decision model(토큰이 없는 HTTP 확률 끝점), 음성 번역은 세지 않는다(`# ponytail`). 취소된 호출(signal)과 OpenAI 의 중간 끊김은 프로바이더가 사용량을 안 줘 0 이다. `parent` 가 없는 정의(최상위 팀 에이전트, 부모 없는 sub-agent)는 제 이름으로 제 상한을 쓴다. 막힌 뒤에는 그 에이전트의 스케줄 작업과 목표 차례도 "멈춥니다" 답으로 끝난다. 원장은 파일 하나라 백엔드 프로세스가 둘이면 서로의 합을 모른다.
 
 ---
 
@@ -542,8 +542,8 @@
 
 | 입력 | 결과 |
 |---|---|
-| `python -m ash_industry.effector keygen` | `ASH_EFFECTOR__SIGNING_KEY`(백엔드), `ASH_EFFECTOR__VERIFY_KEY`(effector) 한 쌍 |
-| `ASH_EFFECTOR__URL`(compose 기본 `http://ash-effector:7790`) | 기동 때 `GET /tools` 로 스키마를 받아 같은 이름의 원격 도구를 등록한다. url 이 있는데 서명키가 없으면 기동하지 않는다. effector 가 안 떠 있으면 compose 의 `depends_on` 이 기다린다 |
+| `python -m ash_industry.effector keygen` | `ASH_EFFECTOR__SIGNING_KEY`(백엔드), `ASH_EFFECTOR__VERIFY_KEY`(effector) 한 쌍과 `ASH_EFFECTOR__ACCESS_KEY`(둘 다. 선택) |
+| `ASH_EFFECTOR__URL`(compose 기본 `http://ash-effector:7790`) | 기동 때 `GET /tools` 로 스키마를 받아 같은 이름의 원격 도구를 등록한다. `ASH_EFFECTOR__ACCESS_KEY` 가 있으면 요청마다 `Authorization: Bearer` 로 싣고 effector 는 같은 값이 없는 요청을 401 로 막는다(`keygen` 이 세 값을 함께 찍는다). url 이 있는데 서명키가 없으면 기동하지 않는다. effector 가 안 떠 있으면 compose 의 `depends_on` 이 기다린다 |
 | url 없음(로컬 실행, 테스트) | 같은 일곱 도구를 백엔드 안에서 돌리되 `BoundTool` 이 같은 검증을 한다. 서명키가 없으면 기동 때 만든 임시 키 |
 | 승인(allow, always, auto, 승인 불필요)된 호출 | `ToolContext.capability` 에 token 을 실어 `POST /run {call_id, tool, params, capability}`. 결과는 `ToolResultMessage` 그대로 |
 | token 이 어긋남 | `403 {error}`. 백엔드는 "실행하지 않음: <이유>" 오류 결과를 모델에 준다. 결정 기록의 지문과 대조할 수 있다 |
@@ -583,9 +583,9 @@
 | 단위 | `tests/unit/test_tools_bash.py`(취소와 그룹 종료) |
 | 통합 | `tests/integ/test_effector.py`(승인을 기다리는 사이 바뀐 인자는 돌지 않음, 서명 없는 세션은 거부, notify 세션의 쓰기는 effector 가 거부) |
 
-**멱등**: 같은 token 은 한 번만 돈다(`ReplayGuard`, ttl 300초). 같은 호출을 다시 돌리려면 새 승인과 새 token 이 필요하다. `keygen` 을 다시 돌리면 다른 쌍이 나오므로 둘을 함께 바꾼다.
+**멱등**: 같은 token 은 한 번만 돈다(`ReplayGuard`, ttl 300초. effector 는 쓴 id 를 `ASH_EFFECTOR__STATE_DIR`(compose 볼륨 `effector_state`)의 `replay.jsonl` 에 적어 재시작해도 ttl 안의 token 을 다시 받지 않는다. 뜰 때 만료된 줄은 지운다). 같은 호출을 다시 돌리려면 새 승인과 새 token 이 필요하다. `keygen` 을 다시 돌리면 다른 쌍이 나오므로 둘을 함께 바꾼다.
 
-**제약과 미구현**: effector 는 백엔드와 같은 이미지라 셸이 보는 파일은 같은 작업 디렉터리(`./src`, creative, docs, uploads, profile)다. 컨테이너 안 환경변수에는 검증키뿐이지만 그 키로는 token 을 만들 수 없다. `ReplayGuard` 는 프로세스 메모리라 effector 가 재시작하면 ttl 안의 token 을 다시 받는다(`# ponytail`). 승인 화면은 지금처럼 `command` 와 `path` 만 보이고 `content`, `timeout` 은 보이지 않는다. effector 의 HTTP 에는 인증이 없다(compose 네트워크 안, token 이 곧 권한). stdio MCP 와 사용자 `.py` 도구는 백엔드 안에서 돈다.
+**제약과 미구현**: effector 는 백엔드와 같은 이미지라 셸이 보는 파일은 같은 작업 디렉터리(`./src`, creative, docs, uploads, profile)다. 컨테이너 안 환경변수에는 검증키뿐이지만 그 키로는 token 을 만들 수 없다. 승인 화면은 지금처럼 `command` 와 `path` 만 보이고 `content`, `timeout` 은 보이지 않는다. effector 의 HTTP 인증은 `ACCESS_KEY` 를 비우면 없다(compose 네트워크 안, token 이 곧 권한). stdio MCP 와 사용자 `.py` 도구는 백엔드 안에서 돈다.
 
 ---
 
@@ -762,14 +762,14 @@
 | 입력 | 결과 |
 |---|---|
 | `GET /api/platform/metrics` | 프로세스 자원(psutil), 이벤트 루프 지연(1초 하트비트의 최근 60초 최대), 에이전트별 작업 수, 연속 실패, 마지막 성공, 열린 세션 수, 켜진 스케줄 유무, 마지막 활동 시각(세션 updated_at), 화면에 보일 이름(`name`) |
-| 관측값의 흐름(`health_rules.evaluate`) | 신호: 백엔드 무응답(3회 연속), 재시작 루프(10분 3회), 루프 정지(5초 2회), 메모리(limit 85% 5분), 에이전트 연속 실패(3회), 스케줄 정체(9~21시, 직전 예정 시각 뒤 성공이 없고 2시간 지남. 예정 시각을 모르는 옛 백엔드는 마지막 성공에서 2시간). 하루 1회 스케줄은 그날 차례가 성공했으면 조용하다. 장기 침묵은 신호가 아니다(#238) |
+| 관측값의 흐름(`health_rules.evaluate`) | 신호: 백엔드 무응답(3회 연속), 재시작 루프(10분 3회), 루프 정지(5초 2회), 메모리(limit 85% 5분), 에이전트 연속 실패(3회), 스케줄 정체(9~21시, 직전 예정 시각 뒤 성공이 없고 2시간 지남. 예정 시각을 모르는 옛 백엔드는 마지막 성공에서 2시간). 하루 1회 스케줄은 그날 차례가 성공했으면 조용하다. 작업 파일이 생기거나 다시 켜지기 전의 슬롯은 예정 시각이 아니라, 저녁에 넣은 체크인의 낮 차례로는 울리지 않는다(`SchedulerService.prev_run`, `_since`). 장기 침묵은 신호가 아니다(#238) |
 | 신호와 시각(`incident_id`) | `종류:대상:연 시각`. 같은 신호에 열린 사고가 있으면 새로 열지 않는다 |
 | `IncidentStore` | `~/.ash/ion/incidents.json`. 같은 id 는 하나, 알림과 답은 처음 값만 남는다 |
 | 감시 루프(15초, 지표와 컨테이너 통계는 60초) | 사고 열기와 알림 한 번, 신호가 사라지면 닫기 |
 | `GET /ion/status`, `GET /ion/events` | 상태 한 장, 사고 이벤트 SSE |
 | `GET /ion/incidents?closed=1&limit=N`, `GET /ion/logs?since_ms&until_ms&lines` | 닫힌 사고까지 최신순, 백엔드 컨테이너 로그(프록시의 logs, 다중화 프레임을 풀어 글로) |
 | `POST /ion/incidents/{id}/respond` `{action}` | `restart`, `stop`, `pause`, `ignore`. 사고당 한 번만 행동 |
-| HUD ION 띠와 끼어들기(`src/ash_industry/ui/web/static/app/ion.js`) | 열린 사고를 헤더 아래 한 줄씩, 그리고 지금 보는 어느 에이전트의 대화에든 ION 카드로 보이고 버튼으로 답한다. 심각도(`severity`: critical 은 무응답, 재시작 루프, 멈춤. warning 은 메모리, 연속 실패, 정체)로 구체 뒤 배경을 물들인다. SSE 로 바로 갱신, 데스크톱 앱이면 OS 알림. `docs/view_spec.md` |
+| HUD ION 띠와 끼어들기(`src/ash_industry/ui/web/static/app/ion.js`) | 열린 사고를 헤더 아래 한 줄씩, 그리고 지금 보는 어느 에이전트의 대화에든 ION 카드로 보이고 버튼으로 답한다. 심각도(`severity`: critical 은 무응답, 재시작 루프, 멈춤. warning 은 메모리, 연속 실패, 정체)로 구체 뒤 배경을 물들인다. SSE 로 바로 갱신, 데스크톱 앱이면 OS 알림. 답한 사고는 띠에서 빠진 뒤에도 서버가 닫을 때까지 기억해, 1분 폴링이 같은 사고의 카드를 다시 끼우지 않는다. `docs/view_spec.md` |
 | `~/.ash/ion/subscriptions.json` | Postgres 의 푸시 구독을 60초마다 복사. DB 가 죽어도 알림이 나간다 |
 
 **처리 흐름**: 백엔드는 `JobBoard` 기록(연속 실패 수 `fail_streak` 포함)과 스케줄 작업의 에이전트, 열린 세션, `LoopLagMonitor` 를 `PlatformMetricsService` 가 한 장으로 접어 `platform_router` 가 낸다. Ion 쪽은 `watch_service` 가 `backend_client`(health, metrics, jobs)와 `docker_client`(inspect, stats)로 관측해 `health_rules` 에 넣고, 신호마다 `incident_store` 에 사고 하나를 열어 알림(`ion_cli` 의 푸시, `ion_app` 의 SSE)을 한 번 보내며, 답(`respond`)은 처음 것만 행동으로 옮긴다. 앱은 nginx 의 `/ion/` 로 붙는다.
@@ -1637,10 +1637,11 @@
 
 | 입력 | 결과 |
 |---|---|
+| `examples/schedules/checkin.yaml`, `briefing.yaml` | 정기 체크인(9, 12, 15, 18, 21시. 앞으로 3시간 일정, 답할 메일, 막힌 일만. 없으면 `[quiet]`)과 아침 브리핑(08:00). `~/.ash/schedules/` 에 복사해 쓴다. 둘 다 읽기만 하는 run |
 | `/schedule <시각>에 <내용>` | 한 번 실행 작업 등록. LLM 이 알림(reminder)과 작업(task)을 가른다 |
 | `/schedule YYYY.MM.DD 오전/오후 N시까지 <프롬프트>` | 반복 작업 등록 |
 | `schedule` 도구 | 대화 중 "1분 뒤에 알려줘" 를 같은 규칙으로 등록. 이름은 요청에서 나온다(`slash-`, `once-` 뒤에 에이전트, 시각, 문구의 sha1 앞 8자). 같은 요청을 두 번 하면 작업은 하나다 |
-| `~/.ash/schedules/*.yaml` | cron 작업 정의. `kind` 는 `reminder`(문구 그대로), `task`(에이전트 실행), `tool`(도구를 `args` 로 바로 부르기), `goal`(목표 한 차례) 중 하나이고, `agent` 가 작업을 돌릴 최상위 에이전트다. `run_kind` 는 `notify`(읽고 알리기만. `task` 와 `goal` 의 기본) 또는 `act`(`bash`, `write_file`, `edit_file`, MCP 쓰기 도구까지. `tool` 의 기본). notify run 은 그 도구를 보지 못하고, 혹시 불러도 token 의 `run_kind` 로 effector 가 거부한다 |
+| `~/.ash/schedules/*.yaml` | cron 작업 정의. `kind` 는 `reminder`(문구 그대로), `task`(에이전트 실행. 답이 정확히 `[quiet]` 거나 비면 알릴 것이 없다는 뜻이라 보내지 않고 성공으로 적는다), `tool`(도구를 `args` 로 바로 부르기), `goal`(목표 한 차례) 중 하나이고, `agent` 가 작업을 돌릴 최상위 에이전트다. `run_kind` 는 `notify`(읽고 알리기만. `task` 와 `goal` 의 기본) 또는 `act`(`bash`, `write_file`, `edit_file`, MCP 쓰기 도구까지. `tool` 의 기본). notify run 은 그 도구를 보지 못하고, 혹시 불러도 token 의 `run_kind` 로 effector 가 거부한다 |
 | `POST /api/schedules/{name}` `{enabled}` | 켜기, 끄기 |
 | 실행 시각 | ws `reminder`, 열린 화면이 없으면 최근 20건을 보류 큐에 두고 다음 접속 때 `missed:true` 로. `scheduler.notice_backend=postgres` 면 보류 큐가 `ash_pending_notices` 테이블에 있어 재시작해도 이어진다(알림 `id` 로 upsert). `deliver: conversation` 이면 최근 대화 세션에 `proactive_message` |
 
@@ -1651,7 +1652,7 @@
 | 파일 | 층 | 역할 |
 |---|---|---|
 | `src/ash_industry/core/scheduler/scheduler_service.py` | core | 스케줄 루프와 실행, 알림. `add_task` 는 이름 upsert(같은 이름이면 바꿔 끼움) |
-| `src/ash_industry/core/scheduler/scheduler_loader.py` | core | YAML 읽기, 저장, enabled 토글, 끝난 작업 정리 |
+| `src/ash_industry/core/scheduler/scheduler_loader.py` | core | YAML 읽기, 저장, enabled 토글, 끝난 작업 정리. 읽거나 쓴 파일의 mtime 을 작업의 등록 시각(`_since`)으로 붙인다 |
 | `src/ash_industry/core/scheduler/task.py` | core | 작업 정의 |
 | `src/ash_industry/core/scheduler/classify.py` | core | reminder, task 분류 |
 | `src/ash_industry/core/scheduler/notice_store.py` | core | 알림 보류 큐 기본 클래스(메모리), 자연 키 |
@@ -1798,7 +1799,8 @@
 | 입력 | 결과 |
 |---|---|
 | `GET /api/settings` | `fields`(고칠 수 있는 항목의 형식과 범위), `editable`(그 항목의 적용값), `pending`(저장했지만 아직 반영되지 않은 값), `effective`(가린 전체 적용값), `path` |
-| `PUT /api/settings {voice?, proactive?, thought?, focus?, shortcuts?}` | 허용 목록 밖 필드, 범위나 형식 밖 값, 다른 단축키와 겹치는 단축키는 422(`detail[].msg` 에 이유). 바뀐 게 있으면 yaml 을 원자적으로 쓰고 `changed: true`. 프로세스에 쓴 키는 `applied`, 못 쓴 키는 `restart_required: true` 와 `restart_keys` |
+| `PUT /api/settings {voice?, proactive?, thought?, focus?, shortcuts?, security?}` | 허용 목록 밖 필드, 범위나 형식 밖 값, 다른 단축키와 겹치는 단축키는 422(`detail[].msg` 에 이유). 바뀐 게 있으면 yaml 을 원자적으로 쓰고 `changed: true`. 프로세스에 쓴 키는 `applied`, 못 쓴 키는 `restart_required: true` 와 `restart_keys` |
+| `GET /api/settings/preferences`, `PUT /api/settings/preferences {text}` | 먼저 말하기 선호 파일의 전체 글(4000자). 같은 글이면 `changed: false`. 성찰이 매번 읽으므로 다음 성찰부터 반영 |
 | `POST /api/restart` | 열린 HUD 전부에 `restarting` 을 보내고 프로세스가 정상 종료(exit 0)해 Docker 의 `restart: unless-stopped` 가 다시 띄운다. 컨테이너 밖이면 409 |
 | `GET /api/health` | `{ok: true}`. 데스크톱 셸과 Ion 이 백엔드 확인에 쓴다 |
 | HUD `SET` 화면 | 폼을 `fields` 로 그리고 바뀐 값만 보낸다. 반영된 키와 재시작 대기 키를 상태 줄에, 대기 항목은 행에 표시. 422 면 서버가 준 이유를 칸 이름과 함께 보인다. RESTART BACKEND 는 `/ion/restart` 가 안 되면 `/api/restart` |
@@ -1818,6 +1820,8 @@
 | `proactive.daemon_enabled`, `daemon_trigger`, `daemon_interval_sec`, `daemon_idle_sec` | `IntervalTrigger`, `IdleTrigger`(복사), `ProactivityDaemon` | `WebLifecycle.restart_daemon` 이 트리거를 다시 만들고 daemon 을 다시 띄움(끄면 내림) |
 | `proactive.confidence_threshold` | `FeedbackLearner`(출발 임계치 복사) | 에이전트마다 `FeedbackLearner.reset` 으로 새 출발점. 학습한 값은 버린다 |
 | `proactive.cooldown_sec` | `DefaultProactivityPolicy`(세션마다, 복사) | `cooldown_provider` 로 매번 설정에서 읽음 |
+| `proactive.quiet_hours`, `daily_cap` | `DefaultProactivityPolicy`(조립 때 복사), `DailyCap`(에이전트마다) | 열린 세션은 `set_proactivity` 로 코어를 다시 묶음 |
+| `security.no_always_tools`, `hard_blocked_tools` | sandbox(세션마다, 스케줄러, 기동 때 복사) | 재시작 대기(`restart_required`) |
 | `thought.router_threshold` | `ThoughtRouter`(세션마다, 복사) | `threshold_provider` 로 매번 설정에서 읽음 |
 | `thought.enabled` | open loop 저장소, 사고 엔진, 답 분류기, `/journal` 명령 등 기동 때 구조 | 재시작 대기(`restart_required`) |
 | `focus.enabled` | `WebState.focus` | `WebState.rebuild_focus` 로 만들거나 내려놓음 |
@@ -1838,7 +1842,7 @@
 | `src/ash_industry/core/proactive/policy.py`, `feedback.py`, `src/ash_industry/agent_layer/thought/router.py` | core, agent | `cooldown_provider`, `reset`, `threshold_provider` |
 | `src/ash_industry/core/session.py` | core | `set_proactivity` |
 | `src/ash_industry/app/agent_profile.py`, `session_builder.py`, `app_context.py`, `infra_builder.py` | app | 제공자 주입(`cooldown_provider`, `threshold_provider`), `ctx.external_trigger` 보관(트리거 재생성용) |
-| `src/ash_industry/ui/web/router/settings_router.py` | ui | `GET /api/settings`, `PUT /api/settings`, `POST /api/restart`, `GET /api/health` |
+| `src/ash_industry/ui/web/router/settings_router.py` | ui | `GET /api/settings`, `PUT /api/settings`, `GET/PUT /api/settings/preferences`(원자적 쓰기), `POST /api/restart`, `GET /api/health` |
 | `src/ash_industry/ui/web/static/app/settings.js` | ui | 설정 폼(단축키 묶음과 안내 포함), 반영과 재시작 대기 표시, 422 이유 표시, 데스크톱 카드, 재시작 버튼(Ion 먼저, 백엔드 자기 재시작으로 폴백) |
 | `src/ash_industry/ui/web/static/app/shortcut-combo.js` | ui | 단축키 문자열 읽기와 키 이벤트 맞추기(수정키 집합이 정확히 같을 때만), 기본값 |
 | `src/ash_industry/ui/web/static/app/shortcuts.js` | ui | 단축키 설정 읽기와 keydown 하나로 동작 보내기(반복 키, 한글 조합 중, 확인 창, 승인 창은 무시. 승인 창에서도 읽기 멈춤은 받는다) |

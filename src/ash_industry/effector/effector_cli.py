@@ -1,8 +1,10 @@
 """[effector] 진입점. serve 는 셸과 파일 도구 일곱을 검증키와 함께 띄우고, keygen 은 키 한 쌍을 찍는다."""
 
 import sys
+import secrets
+from pathlib import Path
 
-from ash_industry.core.policy.capability import CapabilityVerifier, generate_keys
+from ash_industry.core.policy.capability import CapabilityVerifier, ReplayGuard, generate_keys
 from ash_industry.effector.effector_config import EffectorServerConfig
 from ash_industry.core.tools.tools_registry import ToolRegistry
 from ash_industry.common.logger import get_logger
@@ -35,9 +37,10 @@ def serve(cfg: EffectorServerConfig) -> None:
 
     if not cfg.verify_key:
         raise SystemExit("ASH_EFFECTOR__VERIFY_KEY 가 없다. `python -m ash_industry.effector keygen` 으로 만든다")
-    service = EffectorService(build_registry(), CapabilityVerifier(cfg.verify_key))
+    replay = ReplayGuard(path=Path(cfg.state_dir).expanduser() / "replay.jsonl") if cfg.state_dir else None
+    service = EffectorService(build_registry(), CapabilityVerifier(cfg.verify_key, replay=replay))
     logger.info(f"[Effector] serving {len(service.specs())} tools on {cfg.host}:{cfg.port}")
-    uvicorn.run(build_effector_app(service), host=cfg.host, port=cfg.port, log_level="warning")
+    uvicorn.run(build_effector_app(service, cfg.access_key), host=cfg.host, port=cfg.port, log_level="warning")
 
 
 def main(argv: list[str]) -> None:
@@ -46,6 +49,7 @@ def main(argv: list[str]) -> None:
         signing, verify = generate_keys()
         print(f"ASH_EFFECTOR__SIGNING_KEY={signing}")
         print(f"ASH_EFFECTOR__VERIFY_KEY={verify}")
+        print(f"ASH_EFFECTOR__ACCESS_KEY={secrets.token_hex(24)}")
         return
     if command == "serve":
         serve(EffectorServerConfig())

@@ -85,7 +85,7 @@ def test_overlay_read_treats_missing_or_non_mapping_file_as_empty(tmp_path):
 def test_editable_values_and_pending_changes_follow_allowlist():
     editable = editable_values(AshSettings())
 
-    assert set(editable) == {"voice", "proactive", "thought", "focus", "shortcuts"}
+    assert set(editable) == {"voice", "proactive", "thought", "focus", "shortcuts", "security"}
     assert "api_key" not in editable["thought"]
     current = editable["voice"]["wake_threshold"]
     stored = {"voice": {"wake_threshold": current, "stt_provider": "zzz", "unknown": 1}}
@@ -130,3 +130,21 @@ def test_overlay_apply_refuses_duplicates_without_writing(tmp_path):
     with pytest.raises(ValidationError):
         SettingsOverlay(path).apply(patch)
     assert not path.exists()
+
+
+def test_security_lists_and_proactive_limits_are_editable_fields():
+    from pydantic import ValidationError
+
+    from ash_industry.app.settings_overlay import ProactivePatch, SecurityPatch, editable_fields
+
+    fields = editable_fields()
+
+    assert fields["security"]["no_always_tools"]["type"] == "array"
+    assert fields["proactive"]["daily_cap"]["maximum"] == 100
+    assert ProactivePatch(quiet_hours="22:00-08:00").quiet_hours == "22:00-08:00"
+    assert ProactivePatch(quiet_hours="").quiet_hours == ""
+    with pytest.raises(ValidationError):
+        ProactivePatch(quiet_hours="25:00-08:00")
+    assert SecurityPatch(hard_blocked_tools=["*transfer*"]).hard_blocked_tools == ["*transfer*"]
+    with pytest.raises(ValidationError):
+        SecurityPatch(dangerous_commands=["x"])  # type: ignore[call-arg]

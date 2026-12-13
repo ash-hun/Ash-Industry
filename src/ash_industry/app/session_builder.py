@@ -6,17 +6,19 @@ from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 
 from ash_industry.common.logger import get_logger
+from ash_industry.memory.scope import MAIN_AGENT
 
 if TYPE_CHECKING:
     from ash_industry.agent_layer.thought import ThoughtComposer, ThoughtEngine, ThoughtLog, ThoughtSink
     from ash_industry.agent_layer.openloop.judge import OpenLoopJudge
     from ash_industry.agent_layer.thought.router import ThoughtRouter
     from ash_industry.core.tools.tools_registry import ToolRegistry
+    from ash_industry.agent_layer.turn_budget import TurnBudget
     from ash_industry.agent_layer.openloop import LoopExpiry
     from ash_industry.app.agent_profile import AgentProfile
     from ash_industry.app.app_services import AppServices
     from ash_industry.app.app_context import AppContext
-    from ash_industry.core.session import AgentSession
+from ash_industry.core.session import AgentSession
 
 logger = get_logger(__name__)
 
@@ -55,7 +57,10 @@ class SessionBuilder:
 
         svc = services or self._services
         settings = self._ctx.settings
-        thought = self.thought_parts(svc)
+        # 사고, 선응답, AGENDA 판단, 정리 호출도 이 에이전트의 하루 상한에 든다(세션의 원장 키와 같다)
+        agent_key = MAIN_AGENT if self._profile.is_main else self._profile.agent_id
+        guard = svc.budget.guard(agent_key) if svc.budget else None
+        thought = self.thought_parts(svc, guard)
         profile = self._profile
         session = AgentSession(
             model=profile.model,
@@ -90,7 +95,7 @@ class SessionBuilder:
             inherit_scope=inherit_scope,
             thought_router=thought.router,
             loop_judge=thought.loop_judge,
-            turn_detach=self._profile.turn_detach(),
+            turn_detach=self._profile.turn_detach(guard),
             steer_router=self._profile.steer_router(),
         )
         # 먼저 거는 말은 열린 화면뿐 아니라 외부 채널에도 간다. 서브 에이전트와 스케줄 세션은 이 경로를 타지 않는다
@@ -136,7 +141,7 @@ class SessionBuilder:
             agent=agent,
         )
 
-    def thought_parts(self, services: "AppServices") -> ThoughtParts:
+    def thought_parts(self, services: "AppServices", budget: "TurnBudget | None" = None) -> ThoughtParts:
         """사고 엔진(분리된 사고 모델), 사고 로그 싱크, composer. 사고가 꺼져 있으면 빈 ThoughtParts."""
         tcfg = self._profile.thought
         if not tcfg.enabled:
@@ -166,6 +171,7 @@ class SessionBuilder:
             history_chars=tcfg.history_chars,
             persona=self._profile.brand.persona,
             preferences=lambda: read_preferences(self._profile.proactive.preferences_path),
+            budget=budget,
         )
         decision_name = self._profile.proactive.decision_model
         if decision_name:
@@ -178,6 +184,7 @@ class SessionBuilder:
                 decision,
                 utterance_model=self._profile.thought_model(),
                 persona=self._profile.brand.persona,
+                budget=budget,
             )
         # 설정된 싱크만, 모르는 이름은 무시한다
         sink_factories: dict[str, Callable[[], ThoughtSink]] = {
@@ -193,7 +200,7 @@ class SessionBuilder:
         from ash_industry.agent_layer.openloop.judge import OpenLoopJudge
 
         # 약속 추적은 사고와 따로 매 턴 돈다. 저장소가 없으면 세션이 부르지 않는다
-        loop_judge = OpenLoopJudge(self._profile.thought_model())
+        loop_judge = OpenLoopJudge(self._profile.thought_model(), budget=budget)
         return ThoughtParts(
             engine=engine, log=log, composer=composer, router=self.thought_router(), loop_judge=loop_judge
         )

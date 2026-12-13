@@ -6,6 +6,8 @@ from collections.abc import Awaitable, Callable
 
 from ash_industry.core.policy.sandbox import TIMEOUT
 
+# 승인 카드의 "자세히" 상한
+APPROVAL_DETAIL_CHARS = 4000
 APPROVAL_TIMEOUT_SEC = 120.0
 
 # 기다리는 요청 수가 바뀔 때 부른다. 다른 세션을 보고 있는 화면에 "승인 대기" 를 띄우는 데 쓴다
@@ -54,7 +56,7 @@ class SessionApprovals:
     def pending_ids(self) -> list[str]:
         return list(self._pending)
 
-    async def request(self, command: str, reason: str, always_pattern: str = "") -> bool | str:
+    async def request(self, command: str, reason: str, always_pattern: str = "", detail: str = "") -> bool | str:
         # 화면이 붙은 적 없는 세션(스케줄, 헤드리스)은 답할 사람이 없다. 붙었던 세션은 잠시 떠났어도 기다린다
         if not self._connections and not self._seen_connection:
             return False
@@ -66,6 +68,8 @@ class SessionApprovals:
             "command": command[:500],
             "reason": reason,
             "always_pattern": always_pattern,
+            # 승인자가 펼쳐 보는 전체 내용(쓰기 내용, 바꿀 글, 전체 명령). 비밀값 키는 서버가 가렸다
+            "detail": detail[:APPROVAL_DETAIL_CHARS],
         }
         self._pending[approval_id] = (future, payload)
         resolved: dict[str, object] = {"type": "approval_resolved", "id": approval_id}

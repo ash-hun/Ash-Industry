@@ -1,22 +1,42 @@
-/* 문서 색은 Ash Industry 브랜드(assets/logo, HUD 기본 팔레트 styles.css)를 토큰으로 옮긴 것이다. 규칙은 토큰만 참조한다. */
+/* 문서 색은 Ash Industry 브랜드(assets/logo, HUD 기본 팔레트 styles.css)를 토큰으로 옮긴 것이다. 규칙은 토큰만 참조한다.
+   위계 장치(반경, 모노 라벨, 1px 선, 면 세 벌, 가지선 레일)는 제품 소개 사이트의 문법을 빌린 것이다. 근거는 website/README.md 의 디자인 토큰 절. */
 
-/* 라이트 토큰. 글자로 쓰는 색은 흰 배경에서 4.5:1 을 넘게 골랐다(primary 5.18, team 5.08, danger 6.57).
-   브랜드 주황 #d9481a 는 흰 배경에서 4.29 라 글자용으로 한 단계 어둡게 쓴다 */
+/* 글꼴은 전부 자체 호스팅한다. 외부 CDN 이 끊겨도 글꼴이 바뀌지 않고, 방문자가 제3자에 요청을 보내지 않는다 */
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import '@fontsource/noto-serif-kr/400.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+
+/* 라이트 토큰. 글자로 쓰는 색은 흰 배경에서 4.5:1 을 넘게 골랐다(primary 5.18, team 5.08, danger 6.57, muted 4.83).
+   브랜드 주황 #d9481a 는 흰 배경에서 4.29 라 글자용으로 한 단계 어둡게 쓴다. accent 는 글자에 쓰지 않고 선에만 쓴다 */
 :root {
-  --ash-bg: #edeeef;
+  --ash-bg: #ffffff;
   --ash-surface: #ffffff;
+  --ash-pale: #f5f6f8;
+  --ash-deep: #14161a;
   --ash-text: #1b1c1e;
-  --ash-text-secondary: #55595f;
+  --ash-text-secondary: #374151;
+  --ash-text-muted: #6b7280;
   --ash-primary: #c2410c;
   --ash-primary-low: rgba(194, 65, 12, 0.08);
   --ash-primary-high: #9a3412;
-  --ash-accent: #c2410c;
+  --ash-accent: #f0642d;
   --ash-danger: #b42318;
   --ash-warning: #a0611a;
   --ash-agent-main: #1b1c1e;
   --ash-agent-team: #4d7a2a;
-  --ash-hairline: rgba(27, 28, 30, 0.14);
+  --ash-border: #e5e7eb;
+  --ash-hairline: var(--ash-border);
   --ash-glow: transparent;
+
+  /* 역할별 반경. 버튼, 뱃지, 칩은 s, 카드, 콜아웃, 코드 블록은 m, 그림과 세그먼트는 l */
+  --ash-radius-s: 2px;
+  --ash-radius-m: 4px;
+  --ash-radius-l: 6px;
+  /* 강조선 하나. 랜딩 라벨 아래, CTA 위, 카드 키워드 앞에만 쓴다 */
+  --ash-line: linear-gradient(90deg, var(--ash-primary), var(--ash-accent));
+  --ash-font-serif: 'Noto Serif KR', 'Apple SD Gothic Neo', Georgia, serif;
+  --ash-container: 1200px;
+  --ash-gutter: 40px;
 
   --ifm-color-primary: var(--ash-primary);
   --ifm-color-primary-dark: #af3b0b;
@@ -33,30 +53,54 @@
   --ifm-font-color-base: var(--ash-text);
   --ifm-color-content-secondary: var(--ash-text-secondary);
   --ifm-link-hover-color: var(--ash-primary-high);
-  --ifm-code-background: var(--ash-primary-low);
-  --ifm-menu-color-background-active: var(--ash-primary-low);
-  --ifm-toc-border-color: var(--ash-hairline);
-  --ifm-hr-background-color: var(--ash-hairline);
-  --ifm-table-border-color: var(--ash-hairline);
-  --ifm-table-stripe-background: var(--ash-primary-low);
+  --ifm-code-background: var(--ash-pale);
+  --ifm-menu-color-background-active: transparent;
+  --ifm-menu-color-background-hover: var(--ash-pale);
+  --ifm-toc-border-color: var(--ash-border);
+  --ifm-hr-background-color: var(--ash-border);
+  --ifm-table-border-color: var(--ash-border);
+  --ifm-table-head-background: var(--ash-pale);
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-font-size: 0.875rem;
+  --ifm-global-radius: var(--ash-radius-m);
+  --ifm-button-border-radius: var(--ash-radius-s);
+  --ifm-code-border-radius: var(--ash-radius-s);
+  --ifm-pre-border-radius: var(--ash-radius-m);
+  --ifm-card-border-radius: var(--ash-radius-m);
+  --ifm-alert-border-radius: var(--ash-radius-m);
+  --ifm-navbar-height: 3rem;
+  --ifm-navbar-padding-vertical: 0;
+  --ifm-navbar-background-color: rgba(255, 255, 255, 0.86);
+  --ifm-navbar-link-color: var(--ash-text-secondary);
+  --ifm-navbar-link-hover-color: var(--ash-primary);
+  --ifm-container-width-xl: calc(var(--ash-container) + 2 * var(--ash-gutter));
+  --doc-sidebar-width: 240px;
 
   /* Pretendard 는 한글과 라틴을 한 폰트로 그려 한 문장 안에서 글꼴이 섞이지 않는다 */
   --ifm-font-family-base: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --ifm-heading-font-family: var(--ifm-font-family-base);
-  --ifm-font-family-monospace: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --ifm-font-size-base: 106.25%;
-  --ifm-line-height-base: 1.7;
-  --ifm-code-font-size: 88%;
+  --ifm-font-family-monospace: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --ifm-font-size-base: 100%;
+  --ifm-line-height-base: 1.75;
+  --ifm-code-font-size: 87.5%;
   --ifm-heading-font-weight: 700;
+  --ifm-h1-font-size: clamp(1.875rem, 3.4vw, 2.75rem);
+  --ifm-h2-font-size: 1.3rem;
+  --ifm-h3-font-size: 1.1rem;
+  --ifm-h4-font-size: 1rem;
   --docusaurus-highlighted-code-line-bg: var(--ash-primary-low);
 }
 
-/* 다크 토큰. HUD 기본 팔레트(차콜 배경, 밝은 회색 글자, 주황 코어)를 그대로 쓴다. 주황은 배경에서 5.66:1 */
+/* 다크 토큰. HUD 기본 팔레트(차콜 배경, 밝은 회색 글자, 주황 코어)를 그대로 쓴다. 주황은 배경에서 5.66:1.
+   글자는 알파 사다리 세 단(100%, 62%, 42%)으로 나눈다 */
 [data-theme='dark'] {
   --ash-bg: #14161a;
   --ash-surface: #1b1c1e;
+  --ash-pale: #1f2126;
+  --ash-deep: #0e1013;
   --ash-text: #e6e8ea;
-  --ash-text-secondary: #9a9ea4;
+  --ash-text-secondary: rgba(230, 232, 234, 0.62);
+  --ash-text-muted: rgba(230, 232, 234, 0.42);
   --ash-primary: #f0642d;
   --ash-primary-low: rgba(240, 100, 45, 0.1);
   --ash-primary-high: #f4926c;
@@ -65,7 +109,7 @@
   --ash-warning: #f0b35f;
   --ash-agent-main: #e6e8ea;
   --ash-agent-team: #97bc62;
-  --ash-hairline: rgba(230, 232, 234, 0.12);
+  --ash-border: rgba(255, 255, 255, 0.1);
   --ash-glow: rgba(240, 100, 45, 0.4);
 
   --ifm-color-primary: var(--ash-primary);
@@ -79,7 +123,18 @@
   --ifm-navbar-background-color: rgba(20, 22, 26, 0.78);
   --ifm-footer-background-color: #111316;
   --ifm-menu-color-background-hover: rgba(230, 232, 234, 0.05);
-  --ifm-table-stripe-background: rgba(230, 232, 234, 0.025);
+}
+
+@media (max-width: 960px) {
+  :root {
+    --ash-gutter: 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  :root {
+    --ash-gutter: 20px;
+  }
 }
 
 html,
@@ -103,43 +158,158 @@ body {
   background: transparent;
 }
 
-/* HUD 라벨 자리: navbar 제목, 사이드바 카테고리, 표 머리, 콜아웃 머리는 모노 대문자 */
+:focus-visible {
+  outline: 2px solid var(--ash-primary);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* 라벨(kicker) 자리는 전부 같은 모노 대문자다: navbar 제목, 사이드바 카테고리, 콜아웃 머리, 표 머리, 코드 블록 제목, 푸터 제목 */
+.kicker,
+.navbar__title,
+.theme-doc-sidebar-menu > .menu__list-item > .menu__list-item-collapsible > .menu__link--sublist,
+.theme-admonition [class*='admonitionHeading'],
+.markdown th,
+.theme-code-block [class*='codeBlockTitle'],
+.footer__title {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
 .navbar {
   backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--ash-hairline);
+  border-bottom: 1px solid var(--ash-border);
   box-shadow: none;
 }
 
-.navbar__title {
-  font-family: var(--ifm-font-family-monospace);
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  font-size: 0.9rem;
+.navbar__logo {
+  height: 1.5rem;
 }
 
 .navbar__logo img {
   filter: drop-shadow(0 0 6px var(--ash-glow));
 }
 
+.navbar__title {
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+}
+
+.navbar__link {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.navbar__link--active {
+  color: var(--ash-primary);
+}
+
+/* 사이드바와 목차는 1px 줄기에 9px 가지가 달린 트리다. 현재 항목만 primary 2px 가지 */
 .theme-doc-sidebar-container {
-  border-right-color: var(--ash-hairline) !important;
+  border-right-color: var(--ash-border) !important;
 }
 
 .theme-doc-sidebar-menu > .menu__list-item > .menu__list-item-collapsible > .menu__link--sublist {
-  font-family: var(--ifm-font-family-monospace);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  color: var(--ash-text-muted);
+}
+
+.theme-doc-sidebar-menu .menu__list .menu__list {
+  margin-left: 0.85rem;
+  padding-left: 0;
+  border-left: 1px solid var(--ash-border);
+}
+
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link {
+  position: relative;
+  margin-left: 0;
+  padding-left: 1rem;
+  font-size: 0.875rem;
+  letter-spacing: -0.01em;
   color: var(--ash-text-secondary);
 }
 
-.menu__link--active:not(.menu__link--sublist) {
-  box-shadow: inset 2px 0 0 var(--ash-primary);
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 9px;
+  height: 1px;
+  background: var(--ash-border);
 }
 
+.theme-doc-sidebar-menu .menu__list .menu__list .menu__link--active::before {
+  width: 13px;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ash-primary);
+}
+
+.menu__link--active:not(.menu__link--sublist) {
+  color: var(--ash-primary);
+  font-weight: 600;
+}
+
+.table-of-contents {
+  padding-left: 0;
+}
+
+.table-of-contents__link {
+  position: relative;
+  display: block;
+  padding-left: 1rem;
+  font-size: 0.8rem;
+  color: var(--ash-text-secondary);
+}
+
+.table-of-contents__link::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: 9px;
+  height: 1px;
+  background: var(--ash-border);
+}
+
+.table-of-contents__link--active {
+  color: var(--ash-primary);
+}
+
+.table-of-contents__link--active::before {
+  width: 13px;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ash-primary);
+}
+
+.table-of-contents ul {
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--ash-border);
+}
+
+/* 제목: h1 만 세리프 400 으로 잡지처럼 놓고, h2 는 상단 1px 선으로 절을 나눈다. 눈금과 하단 선은 쓰지 않는다 */
 .markdown h1:first-child {
-  letter-spacing: -0.01em;
+  font-family: var(--ash-font-serif);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 [data-theme='dark'] .markdown h1:first-child {
@@ -148,32 +318,51 @@ body {
 }
 
 .markdown h2 {
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--ash-hairline);
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--ash-border);
+  letter-spacing: -0.02em;
 }
 
-/* accent 는 "지금 여기" 두 곳에만 쓴다: h2 앞 세로 눈금과 현재 목차 항목.
-   기울인 사각형은 글자 기준선과 어긋나 보여 글자 높이에 맞춘 세로 막대로 둔다 */
-.markdown h2::before {
-  content: '';
-  display: inline-block;
-  width: 3px;
-  height: 0.9em;
-  margin-right: 0.55rem;
-  border-radius: 2px;
-  background: var(--ash-accent);
-  vertical-align: -0.08em;
+.markdown h3,
+.markdown h4 {
+  letter-spacing: -0.01em;
 }
 
-.table-of-contents__link--active {
-  color: var(--ash-accent);
+.markdown p,
+.markdown li {
+  color: var(--ash-text-secondary);
+}
+
+.markdown strong {
+  color: var(--ash-text);
+}
+
+.markdown a {
+  text-decoration: underline;
+  text-decoration-color: var(--ash-text-muted);
+  text-underline-offset: 3px;
+}
+
+.markdown a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* 표: 세로선 없이 행 구분선만, 머리는 연한 면 */
+.markdown table {
+  font-size: var(--ifm-table-font-size);
+}
+
+.markdown th,
+.markdown td {
+  border-width: 0 0 1px;
+  padding: 0.7rem 0.85rem;
 }
 
 .markdown th {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--ash-text-secondary);
-  background: var(--ash-surface);
+  color: var(--ash-text-muted);
+  background: var(--ash-pale);
+  white-space: nowrap;
 }
 
 /* 표 안의 짧은 식별자(main, scribe)가 글자 단위로 쪼개지지 않게 한다 */
@@ -182,18 +371,24 @@ body {
   overflow-wrap: normal;
 }
 
+.markdown code {
+  border: 0;
+  padding: 0.1em 0.35em;
+}
+
 .markdown img {
-  border: 1px solid var(--ash-hairline);
-  border-radius: 6px;
+  border: 1px solid var(--ash-border);
+  border-radius: var(--ash-radius-m);
 }
 
 [data-theme='dark'] .markdown img {
   box-shadow: 0 0 28px rgba(240, 100, 45, 0.1);
 }
 
-pre,
+/* 코드 블록: 제목 바가 있으면 터미널처럼 점 세 개와 모노 라벨 */
 .theme-code-block {
-  border: 1px solid var(--ash-hairline);
+  border: 1px solid var(--ash-border);
+  box-shadow: none;
 }
 
 [data-theme='dark'] pre,
@@ -201,38 +396,44 @@ pre,
   background-color: var(--ash-surface) !important;
 }
 
-/* 콜아웃: danger 는 승인 없이 위험한 동작, warning 은 데이터 손실과 비용, note 는 정본 안내, tip 은 지름길 */
+/* 제목은 파일 경로일 때가 많아 대문자로 바꾸지 않는다 */
+.theme-code-block [class*='codeBlockTitle'] {
+  text-transform: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--ash-border);
+  color: var(--ash-text-muted);
+}
+
+.theme-code-block [class*='codeBlockTitle']::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ash-border);
+  box-shadow: 14px 0 0 var(--ash-border), 28px 0 0 var(--ash-border);
+  margin-right: 28px;
+}
+
+.theme-code-block button {
+  border-radius: var(--ash-radius-s);
+}
+
+/* 콜아웃: 좌측 띠 없이 연한 면과 1px 선. 역할색은 머리 라벨에만.
+   danger 는 승인 없이 위험한 동작, warning 은 데이터 손실과 비용, note 는 정본 안내, tip 은 지름길 */
 .theme-admonition {
-  border-radius: 6px;
-  border: 1px solid var(--ash-hairline);
-  border-left-width: 3px;
-  background: var(--ash-surface);
+  border: 1px solid var(--ash-border);
+  border-radius: var(--ash-radius-m);
+  background: var(--ash-pale);
   color: var(--ash-text);
   box-shadow: none;
 }
 
 .theme-admonition [class*='admonitionHeading'] {
-  font-family: var(--ifm-font-family-monospace);
-  font-size: 0.75rem;
-  letter-spacing: 0.14em;
-}
-
-.theme-admonition-note,
-.theme-admonition-info {
-  border-left-color: var(--ash-primary);
-}
-
-.theme-admonition-tip {
-  border-left-color: var(--ash-agent-team);
-}
-
-.theme-admonition-warning,
-.theme-admonition-caution {
-  border-left-color: var(--ash-warning);
-}
-
-.theme-admonition-danger {
-  border-left-color: var(--ash-danger);
+  margin-bottom: 0.4rem;
 }
 
 .theme-admonition-note [class*='admonitionHeading'],
@@ -284,8 +485,42 @@ pre,
   color: var(--ash-agent-team);
 }
 
+.button {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.button--secondary.button--outline {
+  border-color: var(--ash-border);
+  color: var(--ash-text);
+}
+
+.button--secondary.button--outline:hover {
+  border-color: var(--ash-text);
+  background: transparent;
+  color: var(--ash-text);
+}
+
+.tabs__item {
+  border-radius: var(--ash-radius-s) var(--ash-radius-s) 0 0;
+}
+
 .tabs__item--active {
   border-bottom-color: var(--ash-primary);
+}
+
+.pagination-nav__link {
+  border-color: var(--ash-border);
+}
+
+.pagination-nav__link:hover {
+  border-color: var(--ash-text);
+}
+
+details {
+  border-color: var(--ash-border) !important;
+  background: var(--ash-pale) !important;
+  box-shadow: none !important;
 }
 
 /* classic 테마의 footer--dark 는 회색 배경을 박으므로 토큰으로 되돌린다 */
@@ -295,19 +530,23 @@ pre,
   --ifm-footer-color: var(--ash-text-secondary);
   --ifm-footer-link-color: var(--ash-text-secondary);
   --ifm-footer-link-hover-color: var(--ash-primary);
-  --ifm-footer-title-color: var(--ash-text);
-  border-top: 1px solid var(--ash-hairline);
+  --ifm-footer-title-color: var(--ash-text-muted);
+  border-top: 1px solid var(--ash-border);
 }
 
 [data-theme='dark'] .footer {
   --ifm-footer-background-color: #111316;
 }
 
+.footer__link-item {
+  font-size: 0.9rem;
+}
+
 .footer__copyright {
   font-family: var(--ifm-font-family-monospace);
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  opacity: 0.7;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  color: var(--ash-text-muted);
 }
 
 /* mermaid themeVariables 는 라이트에도 같이 들어가 라이트 도표가 깨지므로, 다크 전용 색은 CSS 로 덮는다 */
@@ -369,7 +608,7 @@ pre,
   margin: 0 0 2rem;
   padding: 0.75rem 0.6rem 0.75rem;
   border: 1px solid var(--ash-hairline);
-  border-radius: 10px;
+  border-radius: var(--ash-radius-l);
   background: var(--ash-surface);
 }
 
@@ -520,9 +759,9 @@ pre,
 .info-fig {
   margin: 0 0 2rem;
   padding: 0.75rem 0.5rem 0.5rem;
-  border-radius: 14px;
+  border-radius: var(--ash-radius-l);
   background: var(--ash-surface);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--ash-border);
 }
 
 [data-theme='dark'] .info-fig {

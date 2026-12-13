@@ -95,6 +95,7 @@ services:
       # 키 쌍은 `python -m ash_industry.effector keygen` 으로 만들어 .env 에 둔다(둘 다 없으면 기동하지 않는다)
       ASH_EFFECTOR__URL: http://ash-effector:7790
       ASH_EFFECTOR__SIGNING_KEY: ${ASH_EFFECTOR__SIGNING_KEY:-}
+      ASH_EFFECTOR__ACCESS_KEY: ${ASH_EFFECTOR__ACCESS_KEY:-}
     volumes:
       - ash_data:/root/.ash
       # 성찰이 주기적으로 훑는 외부 소스 선언(MCP 도구 호출). 개인 값(라벨, 계정)이 들어가 *.yaml 은 git 밖이다. 예시는 *.yaml.example
@@ -204,8 +205,11 @@ services:
       TZ: ${TZ:-Asia/Seoul}
       PYTHONUNBUFFERED: "1"
       ASH_EFFECTOR__VERIFY_KEY: ${ASH_EFFECTOR__VERIFY_KEY:-}
+      ASH_EFFECTOR__ACCESS_KEY: ${ASH_EFFECTOR__ACCESS_KEY:-}
     command: ["python", "-m", "ash_industry.effector", "serve"]
     volumes:
+      # 쓴 token 의 id. 재시작해도 ttl 안의 token 을 다시 받지 않는다
+      - effector_state:/data/effector
       # 백엔드와 같은 작업 디렉터리. 에이전트가 읽고 쓰는 곳만 붙이고 ash_data 는 붙이지 않는다
       - ./src:/app/src
       - ${ASH_CREATIVE_DIR:-~/Creative/ash}:/data/creative
@@ -254,6 +258,7 @@ services:
       start_period: 15s
 
 volumes:
+  effector_state:
   ash_data:
   postgres_data:
   mcp_data:

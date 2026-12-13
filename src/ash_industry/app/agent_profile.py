@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from ash_industry.agent_layer.thought.reply import ReplyClassifier
     from ash_industry.core.proactive.feedback import FeedbackLearner
     from ash_industry.model_layer.model_types import ModelConfig
+    from ash_industry.agent_layer.turn_budget import TurnBudget
     from ash_industry.core.turn import TurnDetach
 
 # 사고 모델(속생각, 답 분류, 선응답)의 출력 상한. 짧은 JSON 과 한두 문장이라 이것으로 넉넉하다
@@ -115,7 +116,7 @@ class AgentProfile:
 
         return ReplyClassifier(self.thought_model())
 
-    def turn_detach(self) -> "TurnDetach | None":
+    def turn_detach(self, budget: "TurnBudget | None" = None) -> "TurnDetach | None":
         """Dual-Channel 의 턴 떼어 내기. 시간이 0 이면 None. 사고가 꺼지면 선응답은 고정 문장.
 
         먼저 말 걸기(proactive.enabled)와 따로 본다. 먼저 말 걸기를 끈 팀 에이전트도 긴 턴은 떼어 낸다.
@@ -126,7 +127,7 @@ class AgentProfile:
         from ash_industry.agent_layer.thought.ack_writer import AckWriter
         from ash_industry.core.turn import DetachSettings, TurnDetach
 
-        writer = AckWriter(self.thought_model(), self.brand.persona) if self.thought.enabled else None
+        writer = AckWriter(self.thought_model(), self.brand.persona, budget) if self.thought.enabled else None
         return TurnDetach(DetachSettings(after_sec=pcfg.detach_after_sec, lead_sec=pcfg.ack_lead_sec), writer)
 
     def steer_router(self) -> "SteerRouter | None":

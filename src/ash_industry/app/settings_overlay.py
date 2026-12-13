@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from ash_industry.ash_config import SHORTCUT_PATTERN, AshSettings
 from ash_industry.common.logger import get_logger
 
+# 빈 문자열(없음) 또는 HH:MM-HH:MM. 분은 생략 가능
+QUIET_HOURS_PATTERN = r"^$|^\s*([01]?\d|2[0-3])(:[0-5]\d)?\s*-\s*([01]?\d|2[0-3])(:[0-5]\d)?\s*$"
+
 logger = get_logger(__name__)
 # 이름에 이 낱말이 들어간 값은 화면에 내보내지 않는다. 키 자체가 비밀인 security.api_keys 도 여기 걸린다
 SECRET_NAME = re.compile(r"((^|_)(api_keys?|key|token|secret|password|dsn)$|webhook)", re.IGNORECASE)
@@ -42,6 +45,18 @@ class ProactivePatch(BaseModel):
     daemon_idle_sec: int | None = Field(default=None, ge=30, le=3600)
     confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     cooldown_sec: int | None = Field(default=None, ge=0, le=86400)
+    # "22:00-08:00". 비우면 없음. 모양은 ProactiveConfig 의 검증과 같다
+    quiet_hours: str | None = Field(default=None, pattern=QUIET_HOURS_PATTERN)
+    daily_cap: int | None = Field(default=None, ge=0, le=100)
+
+
+class SecurityPatch(BaseModel):
+    """도구 이름 glob 목록 둘. sandbox 가 기동 때 복사하므로 저장은 되지만 재시작해야 반영된다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    no_always_tools: list[str] | None = Field(default=None, max_length=50)
+    hard_blocked_tools: list[str] | None = Field(default=None, max_length=50)
 
 
 class ThoughtPatch(BaseModel):
@@ -78,6 +93,7 @@ class SettingsPatch(BaseModel):
     thought: ThoughtPatch | None = None
     focus: FocusPatch | None = None
     shortcuts: ShortcutsPatch | None = None
+    security: SecurityPatch | None = None
 
 
 def mask_secrets(value: Any, name: str = "") -> Any:

@@ -7,8 +7,12 @@ import { setLinkState, logActivity, SYSTEM } from './shell.js';
 import { connect } from './session.js';
 import { setShortcuts } from './shortcuts.js';
 
-const SECTION_LABEL = { voice: 'Voice', proactive: 'Proactive', thought: 'Thought', focus: 'Focus', shortcuts: '단축키' };
+const SECTION_LABEL = {
+  voice: 'Voice', proactive: 'Proactive', thought: 'Thought', focus: 'Focus', shortcuts: '단축키', security: 'Security',
+};
 const SECTION_HINT = {
+  security: '도구 이름 glob 을 한 줄에 하나. No Always 는 승인 카드에 ALWAYS 를 주지 않는 도구, Hard Blocked 는 승인으로도 '
+    + '열리지 않는 도구. 저장은 되지만 백엔드를 다시 띄워야 반영된다',
   shortcuts: 'HUD 창에 포커스가 있을 때만 듣는다. Ctrl, Alt, Shift, Meta 를 + 로 잇고 끝에 키 이름 '
     + '(Enter, Escape, Space, ArrowLeft, A, 1, F1). macOS 의 Ctrl 은 Control 키, Cmd 는 Meta',
 };
@@ -55,6 +59,11 @@ function inputFor(id, spec, value) {
     input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = !!value;
+  } else if (spec.type === 'array') {
+    // 목록은 줄마다 하나. 저장할 때 빈 줄은 버린다
+    input = document.createElement('textarea');
+    input.rows = 3;
+    input.value = Array.isArray(value) ? value.join('\n') : '';
   } else if (spec.type === 'number' || spec.type === 'integer') {
     input = document.createElement('input');
     input.type = 'number';
@@ -75,6 +84,7 @@ function inputFor(id, spec, value) {
 
 function readInput(input) {
   if (input.dataset.type === 'boolean') return input.checked;
+  if (input.dataset.type === 'array') return input.value.split('\n').map((s) => s.trim()).filter(Boolean);
   if (input.dataset.type === 'number') return input.value === '' ? null : Number(input.value);
   if (input.dataset.type === 'integer') return input.value === '' ? null : Math.round(Number(input.value));
   return input.value;
@@ -109,7 +119,7 @@ function renderForm(body, saved = false) {
   const groups = Object.entries(body.fields || {}).map(([section, fields]) => {
     const fs = document.createElement('fieldset');
     // 단축키는 안내 글이 길어 한 줄을 다 쓴다
-    fs.className = section === 'shortcuts' ? 'settings-group wide' : 'settings-group';
+    fs.className = section === 'shortcuts' || section === 'security' ? 'settings-group wide' : 'settings-group';
     fs.dataset.section = section;
     const legend = document.createElement('legend');
     legend.textContent = SECTION_LABEL[section] || section;
@@ -124,9 +134,12 @@ function renderForm(body, saved = false) {
       const saved = pending[section] && name in pending[section] ? pending[section][name] : _loaded[section]?.[name];
       fs.appendChild(row(`set-${section}-${name}`, spec, saved, !!(pending[section] && name in pending[section])));
     }
+    // 선호 파일은 설정 값이 아니라 글이다. PROACTIVE 묶음 끝에 큰 칸으로 두고 따로 저장한다
+    if (section === 'proactive') fs.appendChild(preferencesRow());
     return fs;
   });
   $fields.replaceChildren(...groups);
+  loadPreferences();
   // 저장한 단축키는 다시 읽지 않아도 이 창에서 바로 쓴다
   setShortcuts(_loaded.shortcuts);
   $effective.textContent = JSON.stringify(body.effective || {}, null, 2);
@@ -144,7 +157,8 @@ function collectPatch(fields) {
       const input = document.getElementById(`set-${section}-${name}`);
       if (!input) continue;
       const value = readInput(input);
-      if (value === null || value === _loaded[section]?.[name]) continue;
+      const same = Array.isArray(value) ? JSON.stringify(value) === JSON.stringify(_loaded[section]?.[name] || []) : value === _loaded[section]?.[name];
+      if (value === null || same) continue;
       (patch[section] ||= {})[name] = value;
     }
   }
@@ -180,13 +194,64 @@ export async function loadSettings() {
   await loadMcp();
 }
 
+// 먼저 말하기 선호 파일. GET /api/settings/preferences 로 읽고 바뀌었을 때만 PUT 한다
+let _prefs = '';
+const PREFS_ID = 'set-proactive-preferences-file';
+
+function preferencesRow() {
+  const wrap = document.createElement('div');
+  wrap.className = 'settings-row prefs';
+  const label = document.createElement('label');
+  label.htmlFor = PREFS_ID;
+  label.textContent = '먼저 말하기 선호(파일)';
+  label.title = '알려 줄 주제, 말라는 주제, 시간대, 표현을 글로. 성찰마다 읽어 판단 기준보다 앞선다';
+  const input = document.createElement('textarea');
+  input.id = PREFS_ID;
+  input.rows = 5;
+  input.maxLength = 4000;
+  input.placeholder = '예: 메일은 아침 브리핑에만 모아서. 회의 30분 전엔 꼭 알려 줘.';
+  wrap.append(label, input);
+  return wrap;
+}
+
+async function loadPreferences() {
+  const input = document.getElementById(PREFS_ID);
+  if (!input) return;
+  try {
+    const res = await apiFetch('/api/settings/preferences');
+    if (!res.ok) return;
+    const body = await res.json();
+    _prefs = body.text || '';
+    input.value = _prefs;
+    input.maxLength = body.max_chars || 4000;
+  } catch { /* 못 읽으면 빈 칸. 저장하면 파일이 생긴다 */ }
+}
+
+async function savePreferences() {
+  const input = document.getElementById(PREFS_ID);
+  if (!input || input.value.trim() === _prefs) return null;
+  const res = await apiFetch('/api/settings/preferences', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: input.value }),
+  });
+  if (!res.ok) return failText(res);
+  _prefs = (await res.json()).text || '';
+  return '';
+}
+
 $form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const bad = $form.querySelector(':invalid');
   if (bad) { status($status, '범위나 형식이 맞지 않는 값이 있습니다', 'err'); bad.focus(); return; }
   const patch = collectPatch(_fields);
-  if (!Object.keys(patch).length) { status($status, '바뀐 값이 없습니다'); return; }
+  const prefsInput = document.getElementById(PREFS_ID);
+  const prefsChanged = !!prefsInput && prefsInput.value.trim() !== _prefs;
+  if (!Object.keys(patch).length && !prefsChanged) { status($status, '바뀐 값이 없습니다'); return; }
   try {
+    if (prefsChanged) {
+      const fail = await savePreferences();
+      if (fail) { status($status, `선호 저장 실패 · ${fail}`, 'err'); return; }
+      if (!Object.keys(patch).length) { status($status, '선호 저장됨 · 다음 성찰부터 반영', 'ok'); return; }
+    }
     const res = await apiFetch('/api/settings', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     });

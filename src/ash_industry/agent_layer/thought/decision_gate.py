@@ -8,6 +8,7 @@ from collections.abc import Callable
 from ash_industry.model_layer.model_types import LLMContext, Message, ModelConfig, StreamOptions, UserMessage
 from ash_industry.agent_layer.thought.thought_types import SituationFact, ThoughtFrame, ThoughtRequest
 from ash_industry.agent_layer.thought.thought_protocol import ThoughtEngine
+from ash_industry.agent_layer.turn_budget import TurnBudget, charge_message
 from ash_industry.agent_layer.thought.anchor_check import anchor_present
 from ash_industry.agent_layer.thought.prompt import ANCHOR_LINE
 from ash_industry.model_layer.stream import stream_to_message
@@ -117,8 +118,10 @@ class DecisionGatedEngine(ThoughtEngine):
         anchor: bool = True,
         facts: bool = True,
         max_item_questions: int = MAX_ITEM_QUESTIONS,
+        budget: TurnBudget | None = None,
     ) -> None:
         self._inner = inner
+        self._budget = budget
         self._persona = persona
         self._floor = floor
         self._decision = decision
@@ -200,4 +203,5 @@ class DecisionGatedEngine(ThoughtEngine):
         message = await stream_to_message(
             self._utterance_model, LLMContext(messages=[UserMessage(content=prompt)]), StreamOptions()
         )
+        await charge_message(self._budget, self._utterance_model.model, message)
         return "" if message.error_message else message.text().strip()

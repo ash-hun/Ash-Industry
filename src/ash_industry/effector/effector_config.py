@@ -12,3 +12,7 @@ class EffectorServerConfig(BaseSettings):
     verify_key: str = ""
     host: str = "0.0.0.0"
     port: int = DEFAULT_PORT
+    # 쓴 token 의 call_id 를 적어 두는 곳(compose 볼륨). 비우면 메모리에만 둬 재시작 뒤 ttl 안 token 을 다시 받는다
+    state_dir: str = "/data/effector"
+    # 있으면 HTTP 전부에 `Authorization: Bearer` 를 요구한다. 백엔드가 같은 값을 싣는다. keygen 이 함께 찍는다
+    access_key: str = ""

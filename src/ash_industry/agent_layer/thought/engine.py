@@ -16,6 +16,7 @@ from ash_industry.model_layer.model_types import (
 from ash_industry.agent_layer.thought.thought_types import ProactiveAction, ThoughtFrame, ThoughtRequest
 from ash_industry.agent_layer.thought.prompt import ANCHOR_LINE, ThoughtPromptTemplate
 from ash_industry.agent_layer.thought.thought_protocol import RecallFn, ThoughtEngine
+from ash_industry.agent_layer.turn_budget import TurnBudget, charge_message
 from ash_industry.model_layer.stream import stream_to_message
 from ash_industry.common.logger import get_logger
 
@@ -52,8 +53,11 @@ class InnerThoughtEngine(ThoughtEngine):
         reflection_template: ThoughtPromptTemplate | None = None,
         persona: str = "",
         preferences: Callable[[], str] | None = None,
+        budget: TurnBudget | None = None,
     ) -> None:
         self._model = model
+        # 사고 호출도 그 에이전트의 하루 상한에 든다. 없으면 적지 않는다
+        self._budget = budget
         # 이 사고가 속한 에이전트의 말투. 먼저 건네는 말과 filler 를 그 말투로 쓰게 한다
         self._persona = persona
         # 성찰마다 부른다. 사용자가 파일을 고치면 다음 성찰부터 반영된다
@@ -146,6 +150,7 @@ class InnerThoughtEngine(ThoughtEngine):
         """단발 LLM 호출. 사고 전용이므로 툴 없이 텍스트만 받는다."""
         ctx = LLMContext(messages=[UserMessage(content=prompt)], tools=None)
         msg = await stream_to_message(self._model, ctx, StreamOptions(json_schema=THOUGHT_SCHEMA))
+        await charge_message(self._budget, self._model.model, msg)
         return msg.text()
 
     def _parse(self, raw: str) -> ThoughtFrame | None:

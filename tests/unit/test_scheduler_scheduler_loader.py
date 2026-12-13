@@ -1,8 +1,10 @@
 """scheduler 의 YAML 로더: 작업 읽기, 잘못된 파일 건너뛰기, 사용자가 쓴 한 번 실행 파일은 끄기만 한다."""
 
+import os
 import yaml
 import pytest
 import textwrap
+from datetime import datetime
 
 from ash_industry.core.scheduler.scheduler_loader import load_tasks, remove_task_file
 
@@ -44,6 +46,16 @@ def test_load_tasks_reads_single_or_list_yaml(tmp_path, content, expected):
     tasks = load_tasks(str(tmp_path))
 
     assert {t.name: (t.schedule, t.tools_allowed) for t in tasks} == expected
+
+
+def test_load_tasks_stamps_registration_time_from_file_mtime(tmp_path):
+    path = tmp_path / "late.yaml"
+    path.write_text("name: late\nschedule: '0 9,12,15,18,21 * * *'\nprompt: hi")
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+
+    task = load_tasks(str(tmp_path))[0]
+
+    assert task._since == datetime.fromtimestamp(1_700_000_000)
 
 
 def test_load_tasks_skips_invalid_file_and_keeps_good_one(tmp_path):

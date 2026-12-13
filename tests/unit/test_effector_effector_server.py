@@ -56,3 +56,13 @@ async def test_delete_cancels_a_running_command():
     assert result.json()["is_error"] is True and "cancelled" in result.json()["content"][0]["text"]
     async with _client() as client:
         assert (await client.delete("/run/none")).status_code == 404
+
+
+async def test_access_key_guards_every_route_when_set():
+    app = build_effector_app(EffectorService(build_registry(), CapabilityVerifier(VERIFY)), access_key="k1")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://effector") as client:
+        bare = await client.get("/tools")
+        keyed = await client.get("/tools", headers={"Authorization": "Bearer k1"})
+        wrong = await client.delete("/run/x", headers={"Authorization": "Bearer nope"})
+
+    assert (bare.status_code, keyed.status_code, wrong.status_code) == (401, 200, 401)

@@ -1,12 +1,14 @@
 """[core] 사용자가 "항상 허용"한 (도구, 패턴) 규칙을 YAML 에 쌓아 같은 패턴의 호출은 다시 묻지 않게 한다."""
 
 import os
+import re
 import yaml
 import shlex
 import fnmatch
 from typing import Any
 from pathlib import Path
 from dataclasses import dataclass
+from collections.abc import Mapping
 
 DEFAULT_PATH = "~/.ash/approvals.yaml"
 PREFIX_WORDS = 2  # bash 는 앞 두 단어까지를 패턴으로 제안한다 (`git status` → `git status …` 전부)
@@ -142,3 +144,38 @@ class LayeredApprovalRules(ApprovalRules):
 
     def remove(self, rule: ApprovalRule) -> bool:
         return self._own.remove(rule)
+
+
+# 승인 카드의 "자세히". 쓰기 내용은 이만큼까지 보이고 전체는 이 길이 안에서 자른다
+DETAIL_CONTENT_CHARS = 2000
+DETAIL_MAX_CHARS = 4000
+# 비밀값처럼 보이는 인자 이름. MCP 정책(mcp_policy.SECRET_PARAM)과 같은 기준
+SECRET_PARAM = re.compile(r"(token|secret|password|passwd|api_key|credential)", re.IGNORECASE)
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else f"{text[:limit]}\n…({len(text) - limit}자 더)"
+
+
+def approval_detail(tool: str, params: Mapping[str, Any]) -> str:
+    """승인자가 펼쳐 볼 전체 내용. bash 는 명령과 시간, 쓰기 도구는 내용, 고치기는 바꿀 글과 바뀔 글, 나머지는 인자.
+
+    비밀값처럼 보이는 키는 가린다. 순수 함수.
+    """
+    if tool == "bash":
+        text = f"$ {params.get('command', '')}\ntimeout: {params.get('timeout', 30)}s"
+    elif tool == "write_file":
+        content = str(params.get("content", ""))
+        text = f"{params.get('path', '')}\n--- 내용 {len(content)}자 ---\n{_clip(content, DETAIL_CONTENT_CHARS)}"
+    elif tool == "edit_file":
+        old, new = str(params.get("old_string", "")), str(params.get("new_string", ""))
+        text = (
+            f"{params.get('path', '')}\n--- 바꿀 글 ---\n{_clip(old, DETAIL_CONTENT_CHARS // 2)}"
+            f"\n--- 바뀔 글 ---\n{_clip(new, DETAIL_CONTENT_CHARS // 2)}"
+        )
+        if params.get("replace_all"):
+            text += "\n(모두 바꿈)"
+    else:
+        lines = [f"{k}: {'***' if SECRET_PARAM.search(str(k)) else v}" for k, v in params.items()]
+        text = "\n".join(lines) if lines else "(인자 없음)"
+    return _clip(text, DETAIL_MAX_CHARS)

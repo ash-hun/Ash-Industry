@@ -97,7 +97,7 @@ ASH_LLM__MODEL=gemma4:e4b
 2. 도구 실행 사이드카의 키 쌍을 만들어 `.env` 에 넣는다. 셸과 파일 도구는 모델 키가 없는 별도 컨테이너(`ash-effector`)에서 돌고, 백엔드가 승인된 호출마다 서명한 token 이 맞는 인자만 돈다.
 
    ```bash
-   uv run python -m ash_industry.effector keygen >> .env   # ASH_EFFECTOR__SIGNING_KEY, ASH_EFFECTOR__VERIFY_KEY
+   uv run python -m ash_industry.effector keygen >> .env   # ASH_EFFECTOR__SIGNING_KEY, ASH_EFFECTOR__VERIFY_KEY, ASH_EFFECTOR__ACCESS_KEY
    ```
 
 3. `web` 프로파일로 띄운다. 끌 때는 `down` 을 쓴다.

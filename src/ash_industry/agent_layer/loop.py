@@ -45,8 +45,8 @@ from ash_industry.agent_layer.loop_overflow import (
     SUMMARY_PROMPT,
 )
 from ash_industry.agent_layer.turn_inbox import QueuedMessage, join_queued, queued_images
+from ash_industry.agent_layer.turn_budget import TurnBudget, charge_message
 from ash_industry.agent_layer.prompt_measure import measure_prompt
-from ash_industry.agent_layer.turn_budget import TurnBudget
 from ash_industry.model_layer.stream import stream
 from ash_industry.common.logger import get_logger
 
@@ -160,7 +160,7 @@ async def run_agent_loop(
             ready = config.overflow_resume and turn >= 0 and exhausted(context.messages)
             if ready and not (signal and signal.is_set()):
                 overflows += 1
-                summary = await _summarize(context, config, signal)
+                summary = await _summarize(context, config, signal, budget)
                 if signal and signal.is_set():
                     break
                 if overflow_action(overflows - 1) == "resume":
@@ -187,11 +187,7 @@ async def run_agent_loop(
 
 
 async def _charge(budget: TurnBudget | None, context: AgentContext, message: AssistantMessage) -> None:
-    """오류로 끝난 호출도 프로바이더가 알려 준 만큼은 적는다. 과금됐는데 답이 없는 구간도 예산에 든다."""
-    if budget is None:
-        return
-    if message.error_message is None or message.usage.input or message.usage.output:
-        await budget.charge(context.model.model, message.usage)
+    await charge_message(budget, context.model.model, message)
 
 
 async def _keep(context: AgentContext, messages: Sequence[Message], record: RecordMessage | None) -> None:
@@ -225,14 +221,17 @@ def _add_usage(total: Usage, call: Usage) -> Usage:
     )
 
 
-async def _summarize(context: AgentContext, config: AgentLoopConfig, signal: asyncio.Event | None) -> str:
-    """도구 없이 한 것과 남은 단계를 정리한다. 정리문은 화면에 흘리지 않고 기록에도 남기지 않는다."""
+async def _summarize(
+    context: AgentContext, config: AgentLoopConfig, signal: asyncio.Event | None, budget: TurnBudget | None = None,
+) -> str:
+    """도구 없이 한 것과 남은 단계를 정리한다. 정리문은 화면에 흘리지 않고 기록에도 남기지 않지만 예산에는 든다."""
 
     async def _silent(_: AgentEvent) -> None:
         return None
 
     # ponytail: 정리 호출에 도구 정의가 없어 Anthropic 은 오류로 기본 정리문을 쓴다, 기본이 되면 tool_choice none 을
     message = await _stream_assistant(context, config, _silent, signal, nudge=SUMMARY_PROMPT, with_tools=False)
+    await _charge(budget, context, message)
     text = message.text().strip() if message.error_message is None else ""
     return clip_summary(text) if text else fallback_summary(context.messages)
 

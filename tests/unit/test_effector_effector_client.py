@@ -86,3 +86,16 @@ async def test_remote_tools_builds_one_tool_per_spec():
     tools = await remote_tools(client)
 
     assert [(t.name, t.execution_mode) for t in tools] == [("bash", "sequential")]
+
+
+async def test_client_sends_the_access_key_as_a_bearer_header():
+    seen: list[httpx.Request] = []
+
+    def route(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=[SPEC])
+
+    client = EffectorClient("http://effector", transport=httpx.MockTransport(route), access_key="k1")
+    await client.tools()
+
+    assert seen[0].headers["authorization"] == "Bearer k1"

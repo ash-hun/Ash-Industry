@@ -645,3 +645,16 @@ async def test_run_agent_loop_passes_thought_block_as_system_suffix(monkeypatch,
 
     assert provider.system_prompts == [expected]
     assert context.system_prompt == base
+
+
+async def test_summary_call_is_charged_even_though_it_is_not_recorded():
+    from ash_industry.agent_layer.loop import _summarize
+
+    events = [TextDeltaEvent(delta="한 것: x"), StopEvent(reason="stop", usage=Usage(input=9, output=4))]
+    provider = ScriptedProvider([events])
+    budget = _Budget(limit=5)
+    context = _context(register(provider))
+
+    summary = await _summarize(context, AgentLoopConfig(), None, budget)
+
+    assert "한 것" in summary and budget.charged == [("scripted-model", 9, 4)]

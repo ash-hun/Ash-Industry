@@ -227,6 +227,8 @@ class EffectorConfig(BaseModel):
 
     url: str | None = None
     signing_key: SecretStr | None = None
+    # effector 의 ASH_EFFECTOR__ACCESS_KEY 와 같은 값. 있으면 요청마다 Bearer 로 싣는다
+    access_key: SecretStr | None = None
     token_ttl_sec: int = 300
     # 도구의 timeout 상한(bash 600초)보다 길게. 그 안에 effector 가 시간 초과 결과를 돌려준다
     timeout_sec: float = 660.0

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ash_industry.model_layer.model_types import LLMContext, Message, ModelConfig, StreamOptions, UserMessage
 from ash_industry.agent_layer.thought.engine import HISTORY_CHARS, extract_json, format_history
+from ash_industry.agent_layer.turn_budget import TurnBudget, charge_message
 from ash_industry.agent_layer.thought.thought_types import items_to_text
 from ash_industry.model_layer.stream import stream_to_message
 from ash_industry.common.logger import get_logger
@@ -81,16 +82,21 @@ def parse_verdict(raw: str) -> LoopVerdict | None:
 class OpenLoopJudge:
     """사고와 따로 매 턴 돈다. router 가 사고를 건너뛴 턴(direct)의 약속도 AGENDA 에 남기기 위해서다."""
 
-    def __init__(self, model: ModelConfig, clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(
+        self, model: ModelConfig, clock: Callable[[], datetime] | None = None, budget: TurnBudget | None = None,
+    ) -> None:
         self._model = model
         self._clock = clock or datetime.now
+        self._budget = budget
 
     async def judge(self, user_input: str, open_loops: list[str], history: list[Message]) -> LoopVerdict | None:
         """판단에 실패하면 None. 약속 추적은 부가 기능이라 턴을 막지 않는다."""
         prompt = render_prompt(self._clock(), user_input, open_loops, history)
         try:
             ctx = LLMContext(messages=[UserMessage(content=prompt)], tools=None)
-            raw = (await stream_to_message(self._model, ctx, StreamOptions(json_schema=LOOP_SCHEMA))).text()
+            msg = await stream_to_message(self._model, ctx, StreamOptions(json_schema=LOOP_SCHEMA))
+            await charge_message(self._budget, self._model.model, msg)
+            raw = msg.text()
         except Exception as exc:
             logger.info(f"[Agenda] judge call failed: {exc!r}")
             return None

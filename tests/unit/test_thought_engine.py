@@ -213,3 +213,23 @@ async def test_reflection_prompt_carries_the_preferences_and_request_mode_does_n
     # 기본 엔진은 요청 템플릿으로 성찰도 하므로 자리가 없어 끝에 덧붙는다. 자리가 있는 성찰 템플릿은 그 자리에 들어간다
     assert "[사용자 선호]" in calls.prompts[0] and "회의 알림은 꺼" in calls.prompts[0]
     assert "회의 알림은 꺼" not in calls.prompts[1]
+
+
+class _Budget:
+    def __init__(self) -> None:
+        self.charged: list[tuple[str, int, int]] = []
+
+    def exhausted(self):
+        return None
+
+    async def charge(self, model, usage) -> None:
+        self.charged.append((model, usage.input, usage.output))
+
+
+async def test_thought_call_is_charged_to_the_agent_budget(monkeypatch):
+    fake_llm(monkeypatch, engine_mod, reply=frame_json())
+    budget = _Budget()
+
+    await InnerThoughtEngine(model=MODEL, clock=clock, budget=budget).think(ThoughtRequest(user_input="배포?"))
+
+    assert budget.charged == [("m", 0, 0)]

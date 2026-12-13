@@ -5,6 +5,7 @@ import time
 import base64
 import hashlib
 from typing import Any
+from pathlib import Path
 from pydantic import BaseModel
 from collections.abc import Callable, Mapping
 from cryptography.exceptions import InvalidSignature
@@ -84,11 +85,37 @@ def _load_public(text: str) -> Ed25519PublicKey:
 
 
 class ReplayGuard:
-    """call_id 를 만료까지 기억해 같은 token 의 두 번째 실행을 막는다. 만료된 것은 다음 claim 때 비운다."""
+    """call_id 를 만료까지 기억해 같은 token 의 두 번째 실행을 막는다. 만료된 것은 다음 claim 때 비운다.
 
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    path 를 주면 쓴 id 를 jsonl 로 적어 두고 다시 뜰 때 살아 있는 것만 읽는다. 재시작이 ttl 안의 token 을 되살리지 않게.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.time, path: Path | None = None) -> None:
         self._clock = clock
+        self._path = path
         self._used: dict[str, int] = {}
+        if path is not None:
+            self._load()
+
+    def _load(self) -> None:
+        assert self._path is not None
+        now = self._clock()
+        try:
+            lines = self._path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("exp", 0) > now and isinstance(entry.get("id"), str):
+                self._used[entry["id"]] = int(entry["exp"])
+        # 살아 있는 것만 다시 쓴다. 파일이 만료된 줄로 끝없이 자라지 않게
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(
+            "".join(json.dumps({"id": k, "exp": v}) + "\n" for k, v in self._used.items()), encoding="utf-8",
+        )
 
     def claim(self, call_id: str, exp: int) -> bool:
         now = self._clock()
@@ -96,6 +123,9 @@ class ReplayGuard:
         if call_id in self._used:
             return False
         self._used[call_id] = exp
+        if self._path is not None:
+            with open(self._path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"id": call_id, "exp": exp}) + "\n")
         return True
 
 

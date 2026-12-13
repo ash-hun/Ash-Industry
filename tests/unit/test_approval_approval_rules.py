@@ -4,6 +4,7 @@ import yaml
 import pytest
 
 from ash_industry.core.policy.approval_rules import (
+    approval_detail,
     ApprovalRule,
     ApprovalRules,
     LayeredApprovalRules,
@@ -122,3 +123,16 @@ def test_layered_remove_touches_only_agent_rules(tmp_path):
     assert scribe.remove(ApprovalRule("bash", "git status")) is False
     assert scribe.remove(ApprovalRule("bash", "uv run")) is True
     assert common.list() == [ApprovalRule("bash", "git status")]
+
+
+def test_approval_detail_shows_what_will_run_and_masks_secret_keys():
+    bash = approval_detail("bash", {"command": "git push origin main", "timeout": 60})
+    write = approval_detail("write_file", {"path": "a.md", "content": "x" * 2100})
+    edit = approval_detail("edit_file", {"path": "a.md", "old_string": "foo", "new_string": "bar", "replace_all": True})
+    other = approval_detail("send_mail", {"to": "a@x", "api_key": "sk-1"})
+
+    assert bash == "$ git push origin main\ntimeout: 60s"
+    assert write.startswith("a.md\n--- 내용 2100자 ---\n") and "…(100자 더)" in write
+    assert edit == "a.md\n--- 바꿀 글 ---\nfoo\n--- 바뀔 글 ---\nbar\n(모두 바꿈)"
+    assert other == "to: a@x\napi_key: ***"
+    assert len(approval_detail("x", {"k": "y" * 9000})) <= 4000 + 40

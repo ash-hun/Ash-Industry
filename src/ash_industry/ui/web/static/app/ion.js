@@ -12,7 +12,9 @@ const REFRESH_MS = 60_000;
 const DONE_LINGER_MS = 8_000;
 const $strip = document.getElementById('ion-strip');
 const $list = document.getElementById('ion-list');
-const rows = new Map(); // 사고 id → { incident, el, card }
+// 사고 id → { incident, el, card }. 답한 사고는 띠에서 빠진 뒤에도(el 이 null) 서버가 닫을 때까지 남는다.
+// 지우면 1분 폴링이 같은 사고를 모르는 사고로 보고 대화에 카드를 또 끼운다(12-13 실측, 매분 한 장)
+const rows = new Map();
 const bridge = window.ashDesktop;
 
 function worst() {
@@ -24,7 +26,7 @@ function worst() {
 }
 
 function render() {
-  $strip.hidden = rows.size === 0;
+  $strip.hidden = $list.childElementCount === 0;
   // 연결 끊김 배너가 띠 아래로 비키도록 높이를 알린다
   document.documentElement.style.setProperty('--ion-h', $strip.hidden ? '0px' : `${$strip.offsetHeight}px`);
   const severity = worst();
@@ -75,6 +77,12 @@ function fill(card, incident) {
 
 function upsert(incident) {
   const prev = rows.get(incident.id);
+  if (prev && prev.el === null) {
+    // 띠에서 이미 뺀 답한 사고. 카드만 최신으로 맞추고 띠에는 다시 올리지 않는다
+    prev.incident = incident;
+    if (prev.card?.isConnected) fill(prev.card, incident);
+    return;
+  }
   const el = document.createElement('li');
   el.append(line(incident));
   if (prev) prev.el.replaceWith(el);
@@ -89,21 +97,25 @@ function upsert(incident) {
 
 function removeFromStrip(id) {
   const prev = rows.get(id);
-  if (!prev) return;
+  if (!prev || prev.el === null) return;
   prev.el.remove();
-  rows.delete(id);
+  prev.el = null;
   render();
 }
 
-// 서버의 열린 사고 목록에 맞춘다. 답한 사고는 결과를 보이는 동안 남기고, 닫힌 사고는 카드에 해결됨을 적는다
+// 서버의 열린 사고 목록에 맞춘다. 답한 사고는 결과를 보이는 동안 남기고, 닫힌 사고는 카드에 해결됨을 적는다.
+// 답한 뒤 닫힌 사고는 그때 잊는다(카드는 대화에 남는다)
 function sync(incidents) {
   const live = new Set(incidents.map((i) => i.id));
   incidents.forEach(upsert);
   for (const [id, { incident, card }] of rows) {
-    if (!live.has(id) && !incident.response) {
-      if (card?.isConnected) fill(card, { ...incident, closed_ms: Date.now() });
-      removeFromStrip(id);
+    if (live.has(id)) continue;
+    if (incident.response) {
+      rows.delete(id);
+      continue;
     }
+    if (card?.isConnected) fill(card, { ...incident, closed_ms: Date.now() });
+    removeFromStrip(id);
   }
   render();
 }

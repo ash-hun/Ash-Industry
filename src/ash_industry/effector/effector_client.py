@@ -22,13 +22,17 @@ class EffectorClient:
         base_url: str,
         timeout_sec: float = DEFAULT_TIMEOUT_SEC,
         transport: httpx.AsyncBaseTransport | None = None,
+        access_key: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = httpx.Timeout(timeout_sec, connect=CONNECT_TIMEOUT_SEC)
         self._transport = transport
+        self._headers = {"Authorization": f"Bearer {access_key}"} if access_key else {}
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout, transport=self._transport)
+        return httpx.AsyncClient(
+            base_url=self._base_url, timeout=self._timeout, transport=self._transport, headers=self._headers,
+        )
 
     async def tools(self) -> list[dict[str, Any]]:
         async with self._client() as client:

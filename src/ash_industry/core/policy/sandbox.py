@@ -5,8 +5,14 @@ import fnmatch
 from typing import Any
 from collections.abc import Awaitable, Callable
 
+from ash_industry.core.policy.approval_rules import (
+    ApprovalRule,
+    ApprovalRules,
+    approval_detail,
+    describe,
+    suggest_pattern,
+)
 from ash_industry.core.policy.pipeline import ApprovalResult, Decision, PolicyResult, SandboxBlocked, SandboxProtocol
-from ash_industry.core.policy.approval_rules import ApprovalRule, ApprovalRules, describe, suggest_pattern
 from ash_industry.ash_config import DEFAULT_DANGEROUS_COMMANDS
 from ash_industry.core.policy.decision_log import DecisionLog
 from ash_industry.core.policy.mcp_gate import McpGate
@@ -16,7 +22,8 @@ logger = get_logger(__name__)
 
 # 승인 콜백의 답. True/False 는 이번 한 번, "always" 는 제안된 패턴을 규칙으로 남긴다.
 ApprovalChoice = bool | str
-ApprovalCallback = Callable[[str, str, str], Awaitable[ApprovalChoice]]
+# (보일 한 줄, 이유, 항상 허용 패턴, 펼쳐 볼 전체 내용)
+ApprovalCallback = Callable[[str, str, str, str], Awaitable[ApprovalChoice]]
 ALWAYS = "always"
 # 승인 창이 시간 안에 답을 받지 못했다. 거부와 같지만 사용자에게 다르게 알린다
 TIMEOUT = "timeout"
@@ -89,10 +96,12 @@ class DefaultSandbox(SandboxProtocol):
         """command 에 걸리는 첫 위험 패턴. 없으면 None."""
         return next((p.pattern for p in self._patterns if p.search(command)), None)
 
-    async def request_approval(self, command: str, reason: str, always_pattern: str = "") -> ApprovalChoice:
+    async def request_approval(
+        self, command: str, reason: str, always_pattern: str = "", detail: str = "",
+    ) -> ApprovalChoice:
         """Human-in-the-loop 승인 요청. approval_callback이 없으면 자동 거부."""
         if self._approval_callback:
-            return await self._approval_callback(command, reason, always_pattern)
+            return await self._approval_callback(command, reason, always_pattern, detail)
         return False
 
     async def authorize(self, tool_name: str, params: dict[str, Any]) -> bool:
@@ -141,7 +150,9 @@ class DefaultSandbox(SandboxProtocol):
         if verdict is not None and self._mcp_gate is not None:
             shown = self._mcp_gate.describe(tool_name, params)
         reason = f"MCP 도구 · {verdict.reason}" if verdict is not None else f"Tool '{tool_name}' requires approval"
-        choice = await self.request_approval(command=shown, reason=reason, always_pattern=pattern)
+        choice = await self.request_approval(
+            command=shown, reason=reason, always_pattern=pattern, detail=approval_detail(tool_name, params),
+        )
         if choice == ALWAYS:
             if not pattern:
                 # 카드에 버튼이 없어도 답은 올 수 있다(음성, 옛 화면). 규칙 없이 이번 한 번만 허용한다

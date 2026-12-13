@@ -87,3 +87,18 @@ def test_notify_token_runs_read_tools_but_never_write_tools():
         verifier.verify(write, "bash", {"command": "ls"})
     acting = issuer.issue("bash", {"command": "ls"}, "c3", "main")
     assert verifier.verify(acting, "bash", {"command": "ls"}).run_kind == "act"
+
+
+def test_replay_guard_remembers_used_ids_across_restarts_and_drops_expired(tmp_path):
+    path = tmp_path / "replay.jsonl"
+    now = [100.0]
+    first = ReplayGuard(clock=lambda: now[0], path=path)
+    assert first.claim("c1", exp=200) is True
+    assert first.claim("c2", exp=105) is True
+
+    now[0] = 110.0
+    second = ReplayGuard(clock=lambda: now[0], path=path)
+
+    assert second.claim("c1", exp=200) is False, "재시작 뒤에도 쓴 token 은 거부"
+    assert second.claim("c2", exp=200) is True, "만료된 id 는 잊는다"
+    assert [line for line in path.read_text().splitlines() if '"c2"' in line and '"exp": 105' in line] == []

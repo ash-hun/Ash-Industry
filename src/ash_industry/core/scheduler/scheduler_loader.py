@@ -2,6 +2,7 @@
 
 import yaml
 from pathlib import Path
+from datetime import datetime
 
 from ash_industry.core.scheduler.task import ScheduledTask
 from ash_industry.common.logger import get_logger
@@ -22,12 +23,12 @@ def load_tasks(schedules_dir: str) -> list[ScheduledTask]:
                 data = yaml.safe_load(f)
             if isinstance(data, dict):
                 task = ScheduledTask.model_validate(data)
-                task._source = path
+                _attach(task, path)
                 tasks.append(task)
             elif isinstance(data, list):
                 for item in data:
                     task = ScheduledTask.model_validate(item)
-                    task._source = path
+                    _attach(task, path)
                     tasks.append(task)
         except Exception as exc:
             logger.info(f"[SchedulerLoader] Failed to load '{path}': {exc}")
@@ -46,8 +47,14 @@ def save_task(task: ScheduledTask, schedules_dir: str) -> Path:
     data = task.model_dump(mode="json", exclude_none=True)
     with open(path, "w") as f:
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
-    task._source = path
+    _attach(task, path)
     return path
+
+
+def _attach(task: ScheduledTask, path: Path) -> None:
+    """원본 파일과 그 수정 시각을 작업에 붙인다. 새로 넣은 스케줄의 지난 슬롯을 놓친 차례로 세지 않기 위해서다."""
+    task._source = path
+    task._since = datetime.fromtimestamp(path.stat().st_mtime)
 
 
 def write_enabled(task: ScheduledTask) -> bool:
@@ -68,6 +75,8 @@ def write_enabled(task: ScheduledTask) -> bool:
     target["enabled"] = task.enabled
     with open(path, "w") as f:
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+    # 다시 켠 작업도 꺼져 있던 동안의 슬롯은 차례가 아니다
+    _attach(task, path)
     return True
 
 

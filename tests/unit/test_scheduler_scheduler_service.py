@@ -10,7 +10,13 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from ash_industry.core.scheduler.scheduler_service import SchedulerService, TaskAgent, finished_run, job_outcome
+from ash_industry.core.scheduler.scheduler_service import (
+    QUIET_REPLY,
+    SchedulerService,
+    TaskAgent,
+    finished_run,
+    job_outcome,
+)
 from tests.fixtures.goal_helpers import REPLY, SAID, TEXT, goal_scheduler, goal_setup, registry
 from ash_industry.model_layer.model_types import ModelConfig, TextContent, ToolResultMessage
 from ash_industry.core.tools.tools_registry import AshTool, ToolRegistry
@@ -222,6 +228,13 @@ def test_prev_run_is_the_last_due_time_and_none_when_it_cannot_run():
     once = ScheduledTask(name="once", prompt="x", run_at=datetime(2026, 11, 17, 9, 0))
     assert SchedulerService.prev_run(once, datetime(2026, 11, 17, 10, 0)) == datetime(2026, 11, 17, 9, 0)
     assert SchedulerService.prev_run(once, datetime(2026, 11, 17, 8, 0)) is None
+
+
+def test_prev_run_ignores_slots_before_the_task_was_registered():
+    task = ScheduledTask(name="checkin", schedule="0 9,12,15,18,21 * * *", prompt="x")
+    task._since = datetime(2026, 12, 13, 19, 6)
+    assert SchedulerService.prev_run(task, datetime(2026, 12, 13, 20, 0)) is None
+    assert SchedulerService.prev_run(task, datetime(2026, 12, 13, 21, 30)) == datetime(2026, 12, 13, 21, 0)
 
 
 def test_next_run_follows_cron():
@@ -792,3 +805,17 @@ def test_add_task_is_a_name_upsert():
     svc.add_task(ScheduledTask(name="brief", prompt="v2"))
 
     assert [t.prompt for t in svc.list_tasks()] == ["v2"]
+
+
+async def test_task_answering_quiet_sends_nothing_and_counts_as_success():
+    svc = _service()
+    notify = _collect(svc)
+    board = JobBoard(clock=lambda: 1)
+    svc.set_job_board(board)
+    reply = MagicMock(error_message=None, text=lambda: f"  {QUIET_REPLY}  ")
+    with _fake_session(AsyncMock(return_value=reply)):
+        await svc._run(ScheduledTask(name="checkin", prompt="체크인"), 0)
+
+    notify.assert_not_called()
+    (record,) = board.records()
+    assert (record.last_ok, record.delivered, record.last_error) == (True, None, "")

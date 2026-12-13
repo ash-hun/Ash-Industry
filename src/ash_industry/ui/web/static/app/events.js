@@ -248,7 +248,7 @@ export function handleMessage(msg, { replay = false } = {}) {
     case 'approval_request': {
       // 말로 주고받는 중이면 모달과 함께 음성으로 되묻고 듣는다
       const byVoice = isConversing() || isVoiceMode();
-      showApproval(msg.id, msg.command, msg.reason, msg.always_pattern, { voice: byVoice });
+      showApproval(msg.id, msg.command, msg.reason, msg.always_pattern, { voice: byVoice, detail: msg.detail || '' });
       logActivity(`⚡ approval · ${msg.command || ''}`, 'tool');
       if (byVoice) {
         listenForApproval();

@@ -158,6 +158,7 @@ ASH_SECURITY__HARD_BLOCKED_TOOLS=[]        # 승인으로도 열리지 않는 �
 ASH_EFFECTOR__SIGNING_KEY=                 # 백엔드만. 비우면 docker compose 가 기동하지 않는다(로컬 실행은 임시 키)
 ASH_EFFECTOR__VERIFY_KEY=                  # effector 만
 ASH_EFFECTOR__URL=http://ash-effector:7790 # compose 가 준다. 비우면 같은 도구를 백엔드 안에서 같은 검사로 돌린다
+ASH_EFFECTOR__ACCESS_KEY=                  # 선택. 둘 다 같은 값이면 effector HTTP 전부가 Bearer 를 요구한다
 ASH_EFFECTOR__TOKEN_TTL_SEC=300            # 승인 뒤 이 안에 실행해야 한다
 ```
 

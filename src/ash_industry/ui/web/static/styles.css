@@ -1188,6 +1188,15 @@ body[data-focus="on"] .agent-nav { display: none; }
   word-break: break-all; max-height: 80px; overflow-y: auto;
   margin-bottom: 16px; letter-spacing: 0.04em;
 }
+/* 승인 카드의 "자세히". 펼치면 전체 내용이 스크롤 상자로 */
+.approval-detail { margin: -8px 0 14px; font-size: 10px; letter-spacing: 0.12em; color: var(--text-faint); }
+.approval-detail summary { cursor: pointer; }
+.approval-detail pre {
+  margin-top: 6px; padding: 8px 10px; max-height: 220px; overflow: auto;
+  background: var(--bg-0); border: 1px solid var(--hairline); color: var(--text-dim);
+  font-size: 11px; letter-spacing: 0; white-space: pre-wrap; word-break: break-all;
+}
+.approval-overlay.voice .approval-detail { display: none; }
 .approval-hint { font-size: 10px; color: var(--text-faint); margin-bottom: 18px; letter-spacing: 0.14em; }
 .approval-btns { display: flex; gap: 12px; justify-content: flex-end; }
 .btn-allow {
@@ -2029,6 +2038,15 @@ body:not([data-view="hud"]) .stage { visibility: hidden; }
 }
 .settings-row input:hover, .settings-row select:hover { border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
 .settings-row input[type="number"] { max-width: 120px; }
+/* 목록(줄마다 하나)과 선호 파일은 여러 줄 칸 */
+.settings-row textarea {
+  width: 100%; max-width: 320px; min-height: 56px; resize: vertical;
+  font: inherit; font-size: 11px; line-height: 1.5;
+  background: var(--bg-0); color: var(--text); border: 1px solid var(--hairline-strong); border-radius: 4px;
+  padding: 6px 8px;
+}
+.settings-row.prefs { align-items: start; }
+.settings-row.prefs textarea { max-width: none; min-height: 96px; }
 /* 설정 카드의 체크박스(폼, DESKTOP, AUTO MODE)는 스위치로. 켜지면 에이전트 색 */
 .settings-card input[type="checkbox"] {
   appearance: none; -webkit-appearance: none;

@@ -5,6 +5,8 @@ import { classifyReply } from './reply.js';
 const $overlay = document.getElementById('approval-overlay');
 const $reason  = document.getElementById('approval-reason');
 const $command = document.getElementById('approval-command');
+const $detailBox = document.getElementById('approval-detail');
+const $detail  = document.getElementById('approval-detail-text');
 const $hint    = document.getElementById('approval-hint');
 const $allow   = document.getElementById('btn-allow');
 const $deny    = document.getElementById('btn-deny');
@@ -36,12 +38,17 @@ function announce(detail) {
 }
 
 // voice 면 화면을 가리지 않는 아래쪽 띠로 띄운다. 묻고 답하기는 음성이 하고, 명령은 계속 보이게 둔다
-export function showApproval(id, command, reason, alwaysPattern, { voice = false } = {}) {
+export function showApproval(id, command, reason, alwaysPattern, { voice = false, detail = '' } = {}) {
   _currentId = id;
   _alwaysPattern = alwaysPattern || null;
   _currentCommand = command || '';
   $reason.textContent  = reason || '도구 실행 승인이 필요합니다.';
   $command.textContent = command;
+  // 무엇이 나가는지(쓰기 내용, 바꿀 글, 전체 명령)는 접어 두고 펼쳐 본다. 한 줄과 같으면 접힘 자체가 없다
+  const more = detail && detail !== command;
+  $detail.textContent = more ? detail : '';
+  $detailBox.hidden = !more;
+  $detailBox.open = false;
   // 항상 허용: 서버가 제안한 패턴이 있을 때만. 규칙은 사용자가 이 버튼을 눌러야 생긴다.
   if (alwaysPattern) {
     $always.textContent = `ALWAYS · ${alwaysPattern}`;
@@ -53,7 +60,7 @@ export function showApproval(id, command, reason, alwaysPattern, { voice = false
   $hint.textContent = voice ? (alwaysPattern ? HINT_VOICE_ALWAYS : HINT_VOICE) : HINT_CLICK;
   $overlay.classList.toggle('voice', voice);
   $overlay.classList.remove('hidden');
-  announce({ id, command: _currentCommand, reason: reason || '', always_pattern: _alwaysPattern || '' });
+  announce({ id, command: _currentCommand, reason: reason || '', always_pattern: _alwaysPattern || '', detail: more ? detail : '' });
 }
 
 // 다른 창이 먼저 답했거나 시간이 지났다. 같은 요청을 보여주고 있을 때만 닫는다

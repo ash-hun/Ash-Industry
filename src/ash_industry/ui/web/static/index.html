@@ -335,6 +335,11 @@
     <h3>⚡ AUTHORIZATION REQUIRED</h3>
     <p class="approval-reason" id="approval-reason"></p>
     <div class="approval-command" id="approval-command"></div>
+    <!-- 무엇이 나가는지 전체(쓰기 내용, 바꿀 글, 전체 명령). 글은 textContent 로만 넣는다 -->
+    <details class="approval-detail" id="approval-detail" hidden>
+      <summary>자세히</summary>
+      <pre id="approval-detail-text"></pre>
+    </details>
     <p class="approval-hint" id="approval-hint">이 명령을 허용하시겠습니까? (120초 후 자동 거부)</p>
     <div class="approval-btns">
       <button class="btn-always hidden" id="btn-always">ALWAYS</button>

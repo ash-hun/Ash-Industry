@@ -34,7 +34,7 @@ def _session(provider: ScriptedProvider, pipeline: SecurityPipeline, fx: dict[st
 async def test_rule_lists_approval_tools_and_denial_keeps_tool_usable(
     plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo
 ) -> None:
-    async def deny(command: str, reason: str, always_pattern: str = "") -> bool:
+    async def deny(command: str, reason: str, always_pattern: str = "", detail: str = "") -> bool:
         return False
 
     sandbox = DefaultSandbox(require_approval_for=["bash"])
@@ -73,7 +73,7 @@ async def test_dangerous_command_is_blocked_without_asking_even_when_approved(
 ) -> None:
     asked: list[str] = []
 
-    async def approve(command: str, reason: str, always_pattern: str = "") -> bool:
+    async def approve(command: str, reason: str, always_pattern: str = "", detail: str = "") -> bool:
         asked.append(command)
         return True
 

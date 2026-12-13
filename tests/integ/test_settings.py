@@ -133,3 +133,25 @@ def test_restart_outside_a_supervisor_is_refused(monkeypatch, tmp_path, settings
         res = c.post("/api/restart")
 
     assert res.status_code == 409 and res.json() == {"ok": False, "result": "no supervisor"}
+
+
+def test_put_security_lists_is_saved_but_waits_for_restart(client, settings_file):
+    body = client.put("/api/settings", json={"security": {"no_always_tools": ["send_*", " "]}}).json()
+
+    assert body["restart_required"] is True and body["restart_keys"] == ["security.no_always_tools"]
+    assert body["pending"] == {"security": {"no_always_tools": ["send_*", " "]}}
+    assert AshSettings().security.no_always_tools == ["send_*", " "]
+
+
+def test_preferences_file_round_trips_and_rejects_oversize(client, monkeypatch, tmp_path):
+    empty = client.get("/api/settings/preferences").json()
+    assert empty["text"] == "" and empty["max_chars"] == 4000
+
+    saved = client.put("/api/settings/preferences", json={"text": "  메일은 아침에만  "}).json()
+    again = client.put("/api/settings/preferences", json={"text": "메일은 아침에만"}).json()
+    too_long = client.put("/api/settings/preferences", json={"text": "x" * 4001})
+
+    assert (saved["changed"], saved["text"]) == (True, "메일은 아침에만")
+    assert again["changed"] is False
+    assert client.get("/api/settings/preferences").json()["text"] == "메일은 아침에만"
+    assert too_long.status_code == 422

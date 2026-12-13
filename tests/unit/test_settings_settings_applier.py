@@ -94,3 +94,19 @@ async def test_apply_rebinds_open_sessions_when_proactive_is_toggled(world):
 
     world.session.set_proactivity.assert_called_once_with(None)
     assert world.lifecycle.restart_daemon.await_count == 0
+
+
+async def test_security_lists_wait_for_restart_and_quiet_hours_rebind_sessions(world):
+    from ash_industry.app.settings_overlay import SecurityPatch
+
+    applier = SettingsApplier(world.state, world.lifecycle)
+
+    result = await applier.apply(SettingsPatch(
+        security=SecurityPatch(hard_blocked_tools=["*transfer*"]),
+        proactive=ProactivePatch(quiet_hours="22:00-08:00", daily_cap=3),
+    ))
+
+    assert result.restart_required == ["security.hard_blocked_tools"]
+    assert sorted(result.applied) == ["proactive.daily_cap", "proactive.quiet_hours"]
+    assert world.settings.security.hard_blocked_tools == [] and world.settings.proactive.daily_cap == 3
+    assert world.session.set_proactivity.call_count == 1

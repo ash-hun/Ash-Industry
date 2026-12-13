@@ -3,6 +3,7 @@
 import asyncio
 
 from ash_industry.model_layer.model_types import LLMContext, ModelConfig, UserMessage
+from ash_industry.agent_layer.turn_budget import TurnBudget, charge_message
 from ash_industry.model_layer.stream import stream_to_message
 from ash_industry.common.logger import get_logger
 
@@ -58,9 +59,10 @@ def clean_ack(raw: str) -> str:
 class AckWriter:
     """사고 모델에 한 번 묻는다. 실패하면 None 을 돌려주고, 부른 쪽이 FALLBACK_ACK 를 쓴다."""
 
-    def __init__(self, model: ModelConfig, persona: str) -> None:
+    def __init__(self, model: ModelConfig, persona: str, budget: TurnBudget | None = None) -> None:
         self._model = model
         self._persona = persona
+        self._budget = budget
 
     async def write(self, request: str, progress: str) -> str | None:
         prompt = build_ack_prompt(self._persona, request, progress)
@@ -71,6 +73,7 @@ class AckWriter:
         except Exception as exc:
             logger.info(f"[Turn] ack writer failed: {exc!r}")
             return None
+        await charge_message(self._budget, self._model.model, msg)
         # 프로바이더 오류는 예외가 아니라 빈 메시지의 error_message 로 온다. 남기지 않으면 고정 문장만 보인다
         if msg.error_message:
             logger.info(f"[Turn] ack writer failed: {msg.error_message[:200]}")

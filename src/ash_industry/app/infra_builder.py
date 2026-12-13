@@ -238,7 +238,9 @@ class InfraBuilder:
         if cfg.url and capability is not None:
             from ash_industry.effector.effector_client import EffectorClient, remote_tools
 
-            tools.extend(asyncio.run(remote_tools(EffectorClient(cfg.url, timeout_sec=cfg.timeout_sec))))
+            key = cfg.access_key.get_secret_value() if cfg.access_key is not None else None
+            client = EffectorClient(cfg.url, timeout_sec=cfg.timeout_sec, access_key=key)
+            tools.extend(asyncio.run(remote_tools(client)))
             logger.info(f"[Effector] {len(tools)} tools from {cfg.url}")
         else:
             from ash_industry.core.policy.capability import CapabilityVerifier
