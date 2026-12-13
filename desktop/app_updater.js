@@ -5,7 +5,7 @@ const path = require('node:path');
 const https = require('node:https');
 const { execFile } = require('node:child_process');
 
-const { UPDATE_REPO, isNewer, pickAsset, allowedUrl } = require('./update_rules');
+const { UPDATE_REPO, isNewer, pickAsset, allowedUrl, hostOf } = require('./update_rules');
 
 const CHECK_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -13,7 +13,7 @@ const MAX_REDIRECTS = 5;
 
 function request(url, { timeoutMs, headers }) {
   return new Promise((resolve, reject) => {
-    if (!allowedUrl(url)) { reject(new Error(`허용되지 않은 주소: ${url}`)); return; }
+    if (!allowedUrl(url)) { reject(new Error(`허용되지 않은 호스트: ${hostOf(url)}`)); return; }
     const req = https.get(url, { headers: { 'user-agent': 'ash-industry-desktop', ...headers } }, resolve);
     req.setTimeout(timeoutMs, () => req.destroy(new Error('시간 초과')));
     req.on('error', reject);

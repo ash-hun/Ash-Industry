@@ -1,7 +1,8 @@
 // 앱 업데이트의 순수 규칙: 버전 비교, Release 자산 고르기, 받아도 되는 호스트, 번들 경로. electron 없이 시험한다.
 const UPDATE_REPO = 'ash-hun/Ash-Industry';
-// Release 메타는 API 에서, 자산은 github.com 이 objects.githubusercontent.com 으로 돌려 준다
-const ALLOWED_HOSTS = Object.freeze(['api.github.com', 'github.com', 'objects.githubusercontent.com']);
+// Release 메타는 API 에서, 자산은 github.com 이 *.githubusercontent.com(objects, release-assets 등 바뀐다)으로 돌려 준다
+const ALLOWED_HOSTS = Object.freeze(['api.github.com', 'github.com']);
+const ALLOWED_SUFFIX = '.githubusercontent.com';
 
 // "v0.10.0", "0.9.1-pet.4" → [0, 10, 0]. 뒤에 붙은 프리릴리즈 꼬리는 버린다. 모양이 아니면 null
 function parseVersion(text) {
@@ -30,8 +31,13 @@ function pickAsset(assets, arch) {
 function allowedUrl(url) {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && ALLOWED_HOSTS.includes(u.hostname);
+    return u.protocol === 'https:' && (ALLOWED_HOSTS.includes(u.hostname) || u.hostname.endsWith(ALLOWED_SUFFIX));
   } catch { return false; }
+}
+
+// 오류 줄에 쓸 주소. 자산 주소에는 서명과 토큰이 붙어 호스트만 남긴다
+function hostOf(url) {
+  try { return new URL(url).hostname; } catch { return String(url).slice(0, 40); }
 }
 
 // "/Applications/Ash Industry.app/Contents/MacOS/Ash Industry" → "/Applications/Ash Industry.app". 번들이 아니면 null
@@ -40,4 +46,4 @@ function bundlePathOf(exePath) {
   return m ? m[1] : null;
 }
 
-module.exports = { UPDATE_REPO, ALLOWED_HOSTS, parseVersion, isNewer, pickAsset, allowedUrl, bundlePathOf };
+module.exports = { UPDATE_REPO, ALLOWED_HOSTS, parseVersion, isNewer, pickAsset, allowedUrl, hostOf, bundlePathOf };

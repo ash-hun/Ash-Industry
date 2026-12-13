@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { parseVersion, isNewer, pickAsset, allowedUrl, bundlePathOf } = require('../update_rules');
+const { parseVersion, isNewer, pickAsset, allowedUrl, hostOf, bundlePathOf } = require('../update_rules');
 
 test('parseVersion reads a semver triple with or without v and drops a prerelease tail', () => {
   assert.deepEqual(parseVersion('v0.10.0'), [0, 10, 0]);
@@ -32,6 +32,9 @@ test('pickAsset returns the zip for this architecture with its url and size', ()
 test('allowedUrl accepts only https on the release hosts', () => {
   assert.equal(allowedUrl('https://api.github.com/repos/ash-hun/Ash-Industry/releases/latest'), true);
   assert.equal(allowedUrl('https://objects.githubusercontent.com/x'), true);
+  assert.equal(allowedUrl('https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=x'), true);
+  assert.equal(allowedUrl('https://githubusercontent.com.evil.example/x'), false);
+  assert.equal(hostOf('https://release-assets.githubusercontent.com/a?jwt=secret'), 'release-assets.githubusercontent.com');
   assert.equal(allowedUrl('http://github.com/x'), false);
   assert.equal(allowedUrl('https://evil.example/x'), false);
   assert.equal(allowedUrl('not a url'), false);

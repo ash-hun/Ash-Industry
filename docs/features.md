@@ -349,7 +349,7 @@
 | 전역 단축키(기본 macOS `Command+Control+Shift+Enter`, 그 밖 OS `Control+Alt+Shift+Enter`) | 창을 앞으로, HUD 로 돌아가 듣기 토글. 기본값은 `desktop_settings.defaultHotkey(platform)` 이 정한다 |
 | 트레이 메뉴 | 열기, 듣기 시작, 펫 보이기 또는 펫 숨기기, (업데이트가 있으면) `vX.Y.Z 받기`, `받는 중…`, `vX.Y.Z 으로 다시 시작`, 종료 |
 | HUD `SET` 화면의 Desktop 카드 | 단축키, 로그인 때 자동 실행, 백엔드 주소(루프백만), 펫(`off`, `away`, `always`), 자동 업데이트(기본 켜짐) 저장 |
-| 백엔드에 붙은 직후와 6시간마다 | `GET https://api.github.com/repos/ash-hun/Ash-Industry/releases/latest`(10초 제한). `tag_name` 이 `app.getVersion()` 보다 크면(숫자 셋 비교. 로컬 빌드의 `0.9.1-pet.4` 도 `0.10.0` 으로 올라간다) 자동 업데이트가 켜져 있을 때 `AshIndustry-<버전>-<arch>.zip` 을 `userData/updates/` 에 받아(허용 호스트 `api.github.com`, `github.com`, `objects.githubusercontent.com`, 크기 대조) `ditto` 로 풀고 `/Applications/Ash Industry.app` 을 옆으로 민 뒤 새 번들을 둔다. 실패하면 옛 번들을 되돌린다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음 …` 한 줄. 꺼져 있으면 확인만 하고 트레이에 `받기` 항목 |
+| 백엔드에 붙은 직후와 6시간마다 | `GET https://api.github.com/repos/ash-hun/Ash-Industry/releases/latest`(10초 제한). `tag_name` 이 `app.getVersion()` 보다 크면(숫자 셋 비교. 로컬 빌드의 `0.9.1-pet.4` 도 `0.10.0` 으로 올라간다) 자동 업데이트가 켜져 있을 때 `AshIndustry-<버전>-<arch>.zip` 을 `userData/updates/` 에 받아(허용 호스트 `api.github.com`, `github.com`, `*.githubusercontent.com`(자산 리다이렉트 호스트가 `objects`, `release-assets` 로 바뀐다), 크기 대조) `ditto` 로 풀고 `/Applications/Ash Industry.app` 을 옆으로 민 뒤 새 번들을 둔다. 실패하면 옛 번들을 되돌린다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음 …` 한 줄. 꺼져 있으면 확인만 하고 트레이에 `받기` 항목 |
 | 받아 둔 뒤 HUD 창을 닫음(트레이) 또는 트레이 `다시 시작` | `app.relaunch()` 로 새 버전이 뜬다. 저장소에서 바로 띄운 앱(`npm start`)은 번들이 없어 업데이트하지 않는다 |
 | HUD `SET` 화면의 RESTART BACKEND | 저장했지만 반영되지 않은 설정이 있을 때 Ion(`POST /ion/restart`)으로 백엔드 재시작. 브라우저에서도 된다 |
 
