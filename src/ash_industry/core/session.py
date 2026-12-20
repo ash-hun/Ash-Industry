@@ -20,9 +20,10 @@ from ash_industry.agent_layer.agent_types import (
     BackgroundTaskEvent,
     InnerThoughtEvent,
     MessageUpdateEvent,
+    ProactiveMessageEvent,
     QueueChangedEvent,
     QueueDeliveredEvent,
-    ProactiveMessageEvent,
+    ReplyPolishedEvent,
     ThoughtEndEvent,
     ThoughtRouteEvent,
     ToolExecutionEndEvent,
@@ -85,6 +86,7 @@ from ash_industry.agent_layer.usermodel import UserModelStore
 from ash_industry.core.policy.decision_log import DecisionLog
 from ash_industry.memory.memory_service import MemoryService
 from ash_industry.agent_layer.harness import AgentHarness
+from ash_industry.agent_layer.polish import ReplyPolisher
 from ash_industry.core.plugins.runner import PluginRunner
 from ash_industry.core.goals.tool import standing_rule
 from ash_industry.core.policy.run_rules import RunKind
@@ -217,6 +219,7 @@ class AgentSession:
         turn_detach: TurnDetach | None = None,
         new_task_id: Callable[[], str] | None = None,
         steer_router: SteerRouter | None = None,
+        reply_polisher: ReplyPolisher | None = None,
         budget: BudgetLedger | None = None,
         decision_log: DecisionLog | None = None,
         capability: CapabilityIssuer | None = None,
@@ -242,6 +245,9 @@ class AgentSession:
         # 뒤에서 도는 작업. 대화가 한가할 때 온 말을 그 작업에 보낼지 SteerRouter 가 가르고, 사용자가 멈출 수 있다
         self._running: dict[str, RunningTask] = {}
         self._steer_router = steer_router
+        # 끝난 답을 뒤에서 윤문해 화면의 말풍선만 바꾼다. None 이면 원문 그대로다
+        self._reply_polisher = reply_polisher
+        self._polish_tasks: set[asyncio.Task[Any]] = set()
         # 서브 에이전트: 사용자는 인증이 아니라 부른 쪽 범위(prompt 의 caller_scope)에서 받는다.
         self._inherit_scope = inherit_scope
         self._plugins = plugin_runner
@@ -454,15 +460,35 @@ class AgentSession:
         try:
             # Focus 는 자기 진행 화면이 있어 떼어 내지 않는다
             if not detach or self._turn_detach is None or hook is not None:
-                return await run_main()
+                result = await run_main()
+                if detach and hook is None and not self._harness.aborted:
+                    self._spawn_polish(expanded, result)
+                return result
             self._channel = TurnChannel(self._harness.emit_event)
             outcome = await self._turn_detach.run(run_main, self._channel, expanded, early_ack)
             if isinstance(outcome, Detached):
                 return await self._hand_off(outcome, expanded)
+            if not self._harness.aborted:
+                self._spawn_polish(expanded, outcome)
             return outcome
         finally:
             if route is None and self._thought_timing == "after":
                 self._spawn_thought(expanded)
+
+    def _spawn_polish(self, request: str, reply: AssistantMessage | None) -> None:
+        """화면에 나간 답을 뒤에서 윤문한다. 사용자는 원문을 바로 읽고, 다 되면 말풍선이 바뀐다."""
+        if self._reply_polisher is None or reply is None or reply.error_message or reply.stop_reason != "stop":
+            return
+        task = asyncio.create_task(self._polish_reply(self._reply_polisher, request, reply.text()))
+        self._polish_tasks.add(task)
+        task.add_done_callback(self._polish_tasks.discard)
+
+    async def _polish_reply(self, polisher: ReplyPolisher, request: str, original: str) -> None:
+        polished = await polisher.polish(request, original)
+        if polished is not None:
+            await self._harness.emit_event(ReplyPolishedEvent(
+                session_id=self._session_id, original=original, text=polished,
+            ))
 
     # ── 일하는 동안 보낸 말 ─────────────────────────────────────────────────────
     async def enqueue(
@@ -567,12 +593,12 @@ class AgentSession:
             session_id=self._session_id, task_id=task_id, label=label, state="started",
         ))
         # ponytail: 프로세스가 죽으면 뒤에서 돌던 턴은 한 데까지만 남고 이어 돌지 않는다, 긴 작업이 잦아지면 재개한다
-        task = asyncio.create_task(self._finish_background(detached, running))
+        task = asyncio.create_task(self._finish_background(detached, running, request))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
         return ack
 
-    async def _finish_background(self, detached: Detached, running: RunningTask) -> None:
+    async def _finish_background(self, detached: Detached, running: RunningTask, request: str) -> None:
         """뒤에서 돈 턴이 끝나면 답을 알린다. 메시지는 루프가 도는 동안 그 턴의 turn_id 로 이미 남았고, 답이 없으면
         멈춤이나 실패나 빈 답 문구를 같은 턴으로 남긴다. 대화 중인 턴이 끝나기를 기다렸다 남긴다.
 
@@ -609,6 +635,8 @@ class AgentSession:
         await self._harness.emit_event(ProactiveMessageEvent(
             session_id=self._session_id, text=text, kind="answer", message_id=task_id,
         ))
+        if not running.stopped:
+            self._spawn_polish(request, result)
         self._running.pop(task_id, None)
         await self._harness.emit_event(BackgroundTaskEvent(
             session_id=self._session_id, task_id=task_id, label=label, state="finished",

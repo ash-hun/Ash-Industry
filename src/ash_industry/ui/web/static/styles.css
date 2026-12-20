@@ -640,10 +640,11 @@ body[data-ion="warning"] .ion-mark { color: var(--ion-warning); }
 .attach-chip {
   display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
   border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
-  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  background: var(--bg-2);
   color: var(--pri-bright); font-family: var(--mono); font-size: 11px; padding: 3px 6px;
 }
 .attach-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip .thumb { width: 44px; height: 44px; flex: none; object-fit: cover; border-radius: 4px; }
 .attach-chip.uploading { opacity: 0.6; }
 .attach-chip.error { border-color: #e5484d; color: #e5484d; }
 .attach-chip .remove { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 11px; padding: 0 2px; }
@@ -1404,6 +1405,7 @@ body[data-focus="on"] .agent-nav { display: none; }
   border-radius: 2px;
 }
 .copy-btn:hover { border-color: var(--primary); color: var(--pri-bright); }
+.polish-toggle { margin-top: 6px; letter-spacing: 0; }
 .code-block pre {
   margin: 0;
   padding: 12px 14px;

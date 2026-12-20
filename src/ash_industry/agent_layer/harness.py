@@ -205,6 +205,11 @@ class AgentHarness:
             self.background_turns.add(self._turn_id)
         return background_signal
 
+    @property
+    def aborted(self) -> bool:
+        """마지막 턴을 사용자가 멈췄는가. 다음 턴이 시작하면 풀린다."""
+        return self._signal.is_set()
+
     def abort(self) -> None:
         self._signal.set()
 

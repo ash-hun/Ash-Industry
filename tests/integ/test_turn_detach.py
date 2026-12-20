@@ -9,8 +9,8 @@ from ash_industry.agent_layer.agent_types import AgentEndEvent, BackgroundTaskEv
 from ash_industry.model_layer.model_types import AssistantMessage, LLMContext, ModelConfig, UserMessage
 from tests.fixtures.web_hud_helpers import scripted_env, use_provider, web_assembly, web_client
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn, tool_turn
+from ash_industry.model_layer.model_types import StreamEvent, StreamOptions, TextDeltaEvent
 from ash_industry.model_layer.model_types import Artifact, TextContent, ToolResultMessage
-from ash_industry.model_layer.model_types import StreamEvent, StreamOptions
 from ash_industry.core.tools.tools_registry import AshTool, ToolContext
 from ash_industry.agent_layer.thought.ack_writer import FALLBACK_ACK
 from ash_industry.agent_layer.agent_types import ArtifactsEvent
@@ -37,6 +37,17 @@ class GatedProvider(ScriptedProvider):
             await self.gate.wait()
         for event in self._turns[min(index, len(self._turns) - 1)]:
             yield event
+
+
+class SlowWriter(ScriptedProvider):
+    """답을 조금씩 오래 쓴다. 떼어 낼 시각이 글이 나오는 도중에 온다."""
+
+    async def stream(
+        self, model: ModelConfig, context: LLMContext, options: StreamOptions | None = None
+    ) -> AsyncIterator[StreamEvent]:
+        for _ in range(20):
+            yield TextDeltaEvent(delta="글")
+            await asyncio.sleep(0.01)
 
 
 class _Render(AshTool):
@@ -125,6 +136,25 @@ async def test_long_turn_acks_frees_session_and_delivers_answer(
         "영상 완성: out/qkv.mp4",
     ]
     assert all(isinstance(m, AssistantMessage) for m in history[1::2][:2])
+
+
+async def test_answer_being_written_past_the_limit_is_shown_once(
+    permissive_pipeline, plugin_runner, session_memory, tool_registry, skill_registry, jsonl_repo
+) -> None:
+    fx = {"pipeline": permissive_pipeline, "plugin_runner": plugin_runner, "memory": session_memory,
+          "tools": tool_registry, "skills": skill_registry, "repo": jsonl_repo}
+    await jsonl_repo.create(session_id=SID)
+    session = _session(SlowWriter([]), fx)
+    events: list[Any] = []
+
+    async def sink(event: Any) -> None:
+        events.append(event)
+
+    session.subscribe(sink)
+    reply = await asyncio.wait_for(session.prompt("이미지 읽어봐", detach=True), 3)
+    assert reply is not None and reply.text() == "글" * 20
+    assert not [e for e in events if isinstance(e, BackgroundTaskEvent | ProactiveMessageEvent)]
+    assert [m.text() for m in await jsonl_repo.get_messages(SID) if isinstance(m, AssistantMessage)] == ["글" * 20]
 
 
 async def test_short_turn_is_answered_in_place(

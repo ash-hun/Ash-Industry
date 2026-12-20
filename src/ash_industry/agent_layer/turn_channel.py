@@ -31,6 +31,8 @@ class TurnChannel:
         # 지금까지 화면에 흘린 답 글과 부른 도구. 선응답이 "무엇을 하는 중인지" 를 말할 근거다
         self.streamed_text = ""
         self.tools: list[str] = []
+        # 마지막으로 한 일이 글쓰기다. 도구를 부르기 시작하면 앞의 글은 답이 아니라 예고였다
+        self.writing = False
         # 루프가 이 턴에서 만든 메시지. 기록에는 만드는 대로 남았고, 세션은 끝난 뒤 답이 있었는지 볼 때 쓴다
         self.produced: list[Message] | None = None
         # 이 턴의 메시지가 기록에 남을 때 붙는 턴 id. 세션이 뒤 턴의 마무리 말을 같은 턴으로 남기는 데 쓴다
@@ -70,8 +72,10 @@ class TurnChannel:
             return
         if isinstance(event, MessageUpdateEvent) and event.text_delta:
             self.streamed_text += event.text_delta
+            self.writing = True
         elif isinstance(event, ToolExecutionStartEvent):
             self.tools.append(event.tool_name)
+            self.writing = False
         await self._foreground(event)
 
     def detach(self) -> bool:

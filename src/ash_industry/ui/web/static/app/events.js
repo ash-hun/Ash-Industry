@@ -2,7 +2,7 @@
 import { escapeHtml, renderMarkdown, attachCopyBtns } from './markdown.js';
 import { setStatus, setLinkState, logActivity, showLive, lastLine, CAPTION_HOLD_MS, SYSTEM } from './shell.js';
 import {
-  appendMsg, appendAgentMsg, appendThought, streamStart, streamDelta, streamEnd, lastStreamText,
+  appendMsg, appendAgentMsg, appendThought, streamStart, streamDelta, streamEnd, lastStreamText, replaceReply,
   startToolTrace, endToolTrace,
 } from './messages.js';
 import { updateUsage } from './usage.js';
@@ -63,7 +63,7 @@ function flashError(message) {
 export function resetAgentStack() { _agentStack = []; }
 
 function showBackgroundAnswer(text) {
-  const div = appendAgentMsg(renderMarkdown(text));
+  const div = appendAgentMsg(renderMarkdown(text), text);
   attachCopyBtns(div);
   logActivity(`✓ ${lastLine(text)}`, 'ok');
   showLive(lastLine(text), CAPTION_HOLD_MS);
@@ -283,6 +283,10 @@ export function handleMessage(msg, { replay = false } = {}) {
       setLinkState(false, '연결 끊김 — 재시작 중');
       logActivity('backend restarting', 'err', SYSTEM);
       break;
+    case 'reply_polished':
+      replaceReply(msg.original, msg.text);
+      break;
+
     case 'queue_changed':
       setQueue(msg.items);
       break;

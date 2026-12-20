@@ -16,10 +16,12 @@ Sleep = Callable[[float], Coroutine[Any, Any, None]]
 
 @dataclass(frozen=True)
 class DetachSettings:
-    """after_sec 가 지나도 턴이 안 끝나면 떼어 낸다. 선응답은 그보다 lead_sec 먼저 쓰기 시작해 제때 낸다."""
+    """after_sec 가 지나도 턴이 안 끝나면 떼어 낸다. 선응답은 그보다 lead_sec 먼저 쓰기 시작해 제때 낸다.
+    그때 답을 쓰는 중이면 글이 quiet_sec 동안 멎을 때까지 미룬다."""
 
     after_sec: float = 7.5
     lead_sec: float = 3.5
+    quiet_sec: float = 2.0
 
 
 def ack_schedule(settings: DetachSettings) -> tuple[float, float]:
@@ -89,17 +91,28 @@ class TurnDetach:
             else:
                 draft = asyncio.create_task(self._draft(request, channel.progress()))
                 try:
-                    forced = await self._wait(wait, channel)
+                    forced = await self._wait(wait, channel) or await self._wait_while_writing(channel)
                 finally:
                     if not draft.done():
                         draft.cancel()
-                # 제때 못 쓴 선응답은 기다리지 않는다. 사용자가 기다리는 시간은 after_sec 를 넘지 않는다
+                # 제때 못 쓴 선응답은 기다리지 않는다. 글이 안 나오는 채로 after_sec 넘게 기다리게 하지 않는다
                 written = draft.result() if draft.done() and not draft.cancelled() else None
                 ack = SEND_NOW_ACK if forced else (written or FALLBACK_ACK)
         # 확인과 떼어 내기 사이에 await 가 없다. 그 사이 턴이 끝나 답이 두 번 가는 일이 없다
         if task.done() or not channel.detach():
             return None
         return ack
+
+    async def _wait_while_writing(self, channel: TurnChannel) -> bool:
+        """답이 화면에 나오는 동안 기다린다. 도중에 떼면 쓰다 만 답 뒤에 같은 답이 처음부터 다시 온다."""
+        # ponytail: 답을 쓰다 quiet_sec 넘게 멎으면 떼어 내 앞부분이 두 번 보인다, 잦으면 화면에서 쓰다 만 답을 지운다
+        while channel.writing:
+            seen = len(channel.streamed_text)
+            if await self._wait(self._settings.quiet_sec, channel):
+                return True
+            if len(channel.streamed_text) == seen:
+                break
+        return False
 
     async def _wait(self, seconds: float, channel: TurnChannel) -> bool:
         """seconds 를 기다린다. 그 사이 지금 보내기가 오면 바로 돌아오고 True."""

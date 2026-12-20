@@ -2121,7 +2121,7 @@ POST /api/docs/templates
 
 ### POST /api/uploads
 
-채팅 첨부파일 하나를 `uploads/<내용 sha256 앞 12자>-<정리한 이름>` 에 저장한다. 형식은 가리지 않는다. HUD 입력창의 📎 와 끌어다 놓기가 부르고, 받은 `id` 를 ws `user_message.attachments` 에 넣는다. compose 는 호스트 임시 폴더(`ASH_UPLOAD_DIR`, 기본 `/tmp/ash-uploads`)를 백엔드와 ash-mcp 의 `/data/documents/uploads` 에 붙인다. 마지막으로 올린 뒤 `ASH_DOCS__UPLOAD_TTL_HOURS`(기본 24)시간이 지나면 지운다(올릴 때마다, 기동 때, 1시간마다 확인).
+채팅 첨부파일 하나를 `uploads/<내용 sha256 앞 12자>-<정리한 이름>` 에 저장한다. 형식은 가리지 않는다. HUD 입력창의 📎 와 끌어다 놓기가 부르고, 받은 `id` 를 ws `user_message.attachments` 에 넣는다. compose 는 호스트 폴더(`ASH_UPLOAD_DIR`, 기본 `~/.ash/uploads`)를 백엔드와 ash-mcp 의 `/data/documents/uploads` 에 붙인다. 마지막으로 올린 뒤 `ASH_DOCS__UPLOAD_TTL_HOURS`(기본 24)시간이 지나면 지운다(올릴 때마다, 기동 때, 1시간마다 확인).
 
 #### Endpoint
 
@@ -2755,6 +2755,7 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 | `approval_waiting` | `waiting[]{session_id, agent, count}` | 어느 세션이든 기다리는 승인 요청 수가 바뀔 때 열린 연결 전부에 목록 전체를 보낸다. 쌓아 두지 않는다. 화면은 지금 세션이 아닌 항목을 "승인 대기 · 이동" 띠로 보인다 |
 | `queue_changed` | `session_id`, `items[]{id, text}` | 그 세션의 대기열 전체. 담거나 되가져올 때, 다음 턴으로 넘길 때. 화면은 받은 것으로 덮어쓴다 |
 | `queue_delivered` | `session_id`, `items[]{id, text}`, `timestamp` | 대기 말이 모델에게 건네졌다(같은 턴의 도구 결과 뒤, 또는 다음 턴). 화면은 그 자리에 사용자 말로 붙인다. 진행 중인 턴의 재생(`in_flight`)에도 들어간다 |
+| `reply_polished` | `session_id`, `original`, `text`, `timestamp` | 끝난 답의 윤문본(설정 `polish`). `agent_end` 나 `proactive_message{kind:"answer"}` 뒤에 온다. 화면은 `original` 로 끝나는 가장 최근 에이전트 말풍선의 글을 `text` 로 바꾼다. 못 찾거나 이미 바꿨으면 무시한다. 대화 기록은 바뀌지 않는다 |
 | `artifacts` | `session_id`, `tool_name`, `artifacts[]{kind, path, title, store, pages}`, `timestamp` | 뒤로 넘긴 턴(선응답 뒤 이어 도는 턴)의 도구가 결과물을 만들었다. 그 턴의 `tool_execution_end` 는 화면에 오지 않아 결과물만 따로 낸다. 화면은 이것을 직접 띄우지 않고 아래 `artifacts_ready` 로 받는다 |
 | `artifacts_ready` | `session_id`, `agent`, `artifacts[]{kind, path, title, store, pages}` | 열린 HUD 전부에 보낸다(SessionRelay). 어느 세션, 어느 에이전트의 도구가 만든 결과물이든(오류 없는 `tool_execution_end.artifacts`, `artifacts`) 사용자가 어느 화면에 있든 결과물 창(문서 창, 플레이어)을 띄운다. 맡긴 쪽과 맡은 쪽이 같은 결과물을 차례로 내므로 같은 `store:path` 는 20초 안에 한 번만 보낸다 |
 | `session_message` | `session_id`, `agent`, `kind`(`proactive` \| `answer`), `text` | 열린 HUD 전부에 보낸다. 먼저 건넨 말과 뒤에서 끝난 답. 에이전트끼리의 대화 세션(`peer-`)과 대기 안내(`filler`)는 보내지 않는다. 화면은 지금 보는 세션 것은 `proactive_message` 로 이미 받았으니 버리고, 다른 세션 것은 활동 줄과 안 읽음 점으로 알린다 |

@@ -298,6 +298,24 @@ class ThoughtConfig(BaseModel):
     composer: str = "default"  # default | interpretation_only — 메인 프롬프트 조립 전략
 
 
+class PolishConfig(BaseModel):
+    """끝난 답의 윤문. 화면에 보이는 글만 바꾼다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    # 윤문 규칙을 적은 마크다운. 비우면 내장 규칙을 쓴다.
+    # 상대 경로는 프로필 설정 파일(ASH_PROFILE_SETTINGS_FILE) 옆에서 찾는다
+    rules_file: str = ""
+    skip_agents: list[str] = Field(default_factory=list)  # 윤문하지 않을 에이전트 id. 기본은 모두 윤문한다
+    provider: str = ""  # provider 와 model 을 비우면 그 에이전트의 것을 쓴다
+    model: str = ""
+    min_chars: int = Field(default=400, ge=1)  # 이보다 짧은 답은 두고
+    max_chars: int = Field(default=6000, ge=1)  # 이보다 긴 답도 둔다
+    max_code_ratio: float = Field(default=0.5, ge=0.0, le=1.0)
+    timeout_sec: float = Field(default=60.0, gt=0.0)
+
+
 class OpenLoopConfig(BaseModel):
     """Open-loop 추적 영속화 설정 (Tier 2)."""
 
@@ -558,7 +576,7 @@ class DocsConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     dir: str = "/data/documents"
-    # 채팅 첨부(<dir>/uploads, compose 는 호스트 임시 폴더를 붙인다)를 마지막으로 올린 뒤 이만큼 지나면 지운다
+    # 채팅 첨부(<dir>/uploads, compose 는 호스트 폴더를 붙인다)를 마지막으로 올린 뒤 이만큼 지나면 지운다
     upload_ttl_hours: float = 24.0
 
 
@@ -594,6 +612,7 @@ class AshSettings(BaseSettings):
     shortcuts: ShortcutsConfig = Field(default_factory=ShortcutsConfig)
     thought: ThoughtConfig = Field(default_factory=ThoughtConfig)
     proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
+    polish: PolishConfig = Field(default_factory=PolishConfig)
     openloop: OpenLoopConfig = Field(default_factory=OpenLoopConfig)
     user_model: UserModelConfig = Field(default_factory=UserModelConfig)
     external: ExternalTriggerConfig = Field(default_factory=ExternalTriggerConfig)

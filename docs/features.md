@@ -65,9 +65,10 @@
 | `thought` | 요청 시점과 성찰 시점의 inner thought, router 판정, 짧은 답 분류 | ws `inner_thought`, `thought_route`, `thought_end`, `reply_classify` | 구현됨 |
 | `tools` | 파일, 셸, 검색, 웹 내장 도구와 파일 기반 사용자 도구 | `GET /api/tools`, `/tools`, `~/.ash/tools/` | 구현됨 |
 | `turn_detach` | Dual-Channel: 오래 걸리는 턴은 작은 모델의 선응답으로 먼저 닫고 코어 모델은 뒤에서 이어 돌아 끝나면 답한다. 도는 작업은 HUD 리액터 둘레의 별로 보인다 | ws `user_message`(7.5초 넘는 턴), `connected.background_tasks`, ws `background_tasks` | 구현됨 |
+| `polish` | 끝난 답을 에이전트의 개성과 업무 특성을 지키며 읽기 쉽게 윤문해 HUD 의 말풍선을 바꾼다. 기록은 원문 그대로다 | 설정 `polish`, ws `reply_polished` | 구현됨 |
 | `usermodel` | 누적 기억에서 사용자 모델을 증류한다 | `/usermodel` | 구현됨 |
 | `voice` | 서버와 브라우저 STT/TTS, 읽기 문구, 웨이크워드 | ws `voice_tts_request`, `voice_stt_submit`, 바이너리 프레임, `GET /api/voice/phrases/{name}` | 구현됨 |
-| `upload` | HUD 채팅에 파일을 첨부해 에이전트에게 경로와 그림으로 건넨다 | 입력 독 📎, 끌어다 놓기, `POST /api/uploads`, ws `user_message.attachments` | 구현됨 |
+| `upload` | HUD 채팅에 파일을 첨부해 에이전트에게 경로와 그림으로 건넨다 | 입력 독 📎, 끌어다 놓기, 붙여넣기, `POST /api/uploads`, ws `user_message.attachments` | 구현됨 |
 | `web_hud` | 브라우저 HUD 화면 셸, 화면 전환(HUD, FLOW, SET), FastAPI 앱 기동 | `ash-industry`, `/` 화면 | 구현됨 |
 | `workflow` | 에이전트 사이 위임을 관계 그래프로, 지금 세션의 위임을 시간과 토큰이 적힌 에이전트 지도로, 백그라운드 작업의 마지막 실행을 접힌 표로 보인다 | `GET /api/workflow?session=`, `GET /api/jobs`, ws `workflow_changed`, `job_changed`, HUD `FLOW` 화면 | 구현됨 |
 
@@ -2094,12 +2095,13 @@
 | 입력 | 결과 |
 |---|---|
 | ws `user_message`, 턴이 7.5초 안에 끝남 | 지금과 같다 |
-| ws `user_message`, 턴이 7.5초를 넘김 | 그 순간 스트림에 선응답이 붙고 `agent_end{final_message: 선응답}` 으로 턴이 닫히며 입력이 풀린다. 선응답은 4초(`detach_after_sec - ack_lead_sec`)에 쓰기 시작하고, 7.5초까지 못 쓰면 고정 문장 `시간이 조금 걸리는 작업이라 뒤에서 이어서 할게요. 끝나면 바로 알려 드릴게요.` 를 쓴다. 열린 HUD 전부에 `background_tasks` 가 가 리액터 위와 좌우에 별이 뜨고(마우스를 올리면 옆에 `<에이전트> · <요청>`), FLOW 작업 표에 `background` 작업이, FLOW 의 AGENT MAP 과 그래프에 `background` 위임(받는 쪽 `background:<에이전트>`, 화면 이름 "뒤에서 이어 하기")이 진행 중으로 생긴다 |
+| ws `user_message`, 7.5초에 답을 쓰는 중 | 떼어 내지 않고 그 자리에서 끝까지 답한다. 글이 2초 동안 멎거나 도구로 넘어가면 그때(2초 간격으로 확인) 아래처럼 떼어 낸다. 쓰다 만 답 뒤에 같은 답이 다시 오지 않게 한다 |
+| ws `user_message`, 글 없이 턴이 7.5초를 넘김 | 그 순간 스트림에 선응답이 붙고 `agent_end{final_message: 선응답}` 으로 턴이 닫히며 입력이 풀린다. 선응답은 4초(`detach_after_sec - ack_lead_sec`)에 쓰기 시작하고, 7.5초까지 못 쓰면 고정 문장 `시간이 조금 걸리는 작업이라 뒤에서 이어서 할게요. 끝나면 바로 알려 드릴게요.` 를 쓴다. 열린 HUD 전부에 `background_tasks` 가 가 리액터 위와 좌우에 별이 뜨고(마우스를 올리면 옆에 `<에이전트> · <요청>`), FLOW 작업 표에 `background` 작업이, FLOW 의 AGENT MAP 과 그래프에 `background` 위임(받는 쪽 `background:<에이전트>`, 화면 이름 "뒤에서 이어 하기")이 진행 중으로 생긴다 |
 | 뒤에서 돈 턴이 끝남 | 그 턴의 메시지(도구 호출과 결과, 답)가 대화 기록 끝에 남고 `proactive_message{kind:"answer"}` 가 대화에 붙으며 외부 알림 채널로도 간다. 별은 한 번 밝아졌다 사라진다(실패면 붉게) |
 | 뒤에서 도는 턴의 승인 요청 | 그 세션의 승인 창으로 간다. 다른 세션을 보고 있으면 승인 대기 띠(`approval_waiting`) |
 | 에이전트 사이 위임(`ask_agent`), 스케줄, Focus | 떼어 내지 않는다. 답을 받아 써야 하는 쪽이라 끝까지 기다린다 |
 
-**처리 흐름**: `ws_tasks.run_prompt` 가 `AgentSession.prompt(detach=True)` 로, `ProactivityCore.plan_request` 가 사고 프레임의 미리 본 계획을 주고, `TurnDetach.run` 이 턴(`run_main`)과 시계를 함께 돌린다. 시간이 되면 `AckWriter` 가 쓴 선응답으로 `TurnChannel.detach()` 가 그 턴의 이벤트를 화면에서 떼고, 세션의 `_hand_off` 가 선응답을 스트림과 기록에 남기고 바쁨을 푼다. 뗀 턴의 메시지도 루프가 만드는 대로 그 턴의 `turn_id` 로 기록에 남는다. 떼어 낸 순간부터 선응답이 기록될 때까지는 기록을 멈춰(`channel.recordable`) 선응답이 늘 그 턴의 메시지 앞에 온다. `_finish_background` 는 턴이 끝나면 `answer` 와 `background_task` 이벤트를 내고, 답이 없으면(멈춤, 실패, 빈 답) 그 문구를 같은 턴으로 남긴다. `BackgroundBoard` 가 그 이벤트로 FLOW 작업과 HUD 별 목록을 갱신한다.
+**처리 흐름**: `ws_tasks.run_prompt` 가 `AgentSession.prompt(detach=True)` 로, `ProactivityCore.plan_request` 가 사고 프레임의 미리 본 계획을 주고, `TurnDetach.run` 이 턴(`run_main`)과 시계를 함께 돌린다. 시간이 됐을 때 답을 쓰는 중(`TurnChannel.writing`)이면 글이 멎을 때까지 미루고, 그다음 `AckWriter` 가 쓴 선응답으로 `TurnChannel.detach()` 가 그 턴의 이벤트를 화면에서 떼고, 세션의 `_hand_off` 가 선응답을 스트림과 기록에 남기고 바쁨을 푼다. 뗀 턴의 메시지도 루프가 만드는 대로 그 턴의 `turn_id` 로 기록에 남는다. 떼어 낸 순간부터 선응답이 기록될 때까지는 기록을 멈춰(`channel.recordable`) 선응답이 늘 그 턴의 메시지 앞에 온다. `_finish_background` 는 턴이 끝나면 `answer` 와 `background_task` 이벤트를 내고, 답이 없으면(멈춤, 실패, 빈 답) 그 문구를 같은 턴으로 남긴다. `BackgroundBoard` 가 그 이벤트로 FLOW 작업과 HUD 별 목록을 갱신한다.
 
 **설정**: `ASH_PROACTIVE__DETACH_AFTER_SEC`(기본 7.5, 0 이면 끔), `ASH_PROACTIVE__ACK_LEAD_SEC`(기본 3.5. gpt-4o-mini 가 선응답에 2.6초 걸렸다). 먼저 말 걸기(`proactive.enabled`, 에이전트 정의의 `proactive`)와 상관없이 모든 에이전트에 쓴다(Kiri, Evi, Ion 처럼 먼저 말 걸기를 끈 에이전트도). `thought.enabled` 가 꺼져 있으면 선응답은 늘 고정 문장이다.
 
@@ -2126,10 +2128,50 @@
 | 단위 | `tests/unit/test_turn_ack_writer.py` |
 | 단위 | `tests/unit/test_web_hud_background_board.py` |
 | 단위 | `tests/unit/test_agent_registry_agent_profile.py`(먼저 말 걸기를 끈 에이전트도 떼어 내기를 갖는다) |
-| 통합 | `tests/integ/test_turn_detach.py`(선응답으로 닫힘, 그동안 다음 말에 답함, 끝난 답의 기록 순서, HUD 의 별과 답) |
+| 통합 | `tests/integ/test_turn_detach.py`(선응답으로 닫힘, 쓰는 중인 답은 떼지 않고 한 번만 보임, 그동안 다음 말에 답함, 끝난 답의 기록 순서, HUD 의 별과 답) |
 | 통합 | `tests/integ/test_proactive.py`(사고가 미리 길다고 본 턴은 filler 로 바로 떼어 냄) |
 
-**제약과 미구현**: 백엔드가 재시작되면 뒤에서 돌던 턴은 그때까지 한 것만 기록에 남고 이어 돌지 않으며 FLOW 에 멈춘 작업으로 남는다. 결과 없는 도구 호출은 다음 턴이 중단으로 모델에 알린다(agent_loop). 뒤에서 도는 턴은 별 메시지의 멈추기(`background_stop`)로 멈춘다(`abort` 는 지금 대화 턴만 멈춘다). 뗀 턴의 도구 호출과 결과는 바로 기록에 남지만 턴이 끝날 때까지 다음 턴의 맥락에서 빠지므로, 그 사이 다음 턴의 모델은 그 작업이 무엇을 했는지 선응답만 보고 안다. 화면 이력과 내보내기에는 그 턴이 적은 데까지가 마지막 항목 자리에 보인다. 한 세션에서 동시에 뒤에서 도는 턴의 수에 상한이 없다.
+**제약과 미구현**: 백엔드가 재시작되면 뒤에서 돌던 턴은 그때까지 한 것만 기록에 남고 이어 돌지 않으며 FLOW 에 멈춘 작업으로 남는다. 결과 없는 도구 호출은 다음 턴이 중단으로 모델에 알린다(agent_loop). 뒤에서 도는 턴은 별 메시지의 멈추기(`background_stop`)로 멈춘다(`abort` 는 지금 대화 턴만 멈춘다). 뗀 턴의 도구 호출과 결과는 바로 기록에 남지만 턴이 끝날 때까지 다음 턴의 맥락에서 빠지므로, 그 사이 다음 턴의 모델은 그 작업이 무엇을 했는지 선응답만 보고 안다. 화면 이력과 내보내기에는 그 턴이 적은 데까지가 마지막 항목 자리에 보인다. 한 세션에서 동시에 뒤에서 도는 턴의 수에 상한이 없다. 답을 쓰다가 2초 넘게 멎은 턴은 떼어 내므로 그 앞부분이 끝난 답과 겹쳐 보인다.
+
+### polish: 답 윤문
+
+**설명**: HUD 대화에서 끝난 답을 작은 모델이 윤문 규칙 글로 다듬어 화면의 말풍선만 바꾼다. 사용자는 원문을 바로 읽고 2~12초 뒤 다듬은 글을 본다. 모든 에이전트에 쓰며, 에이전트마다의 개성(`persona`)과 업무 지시(`system_prompt`)가 윤문 규칙보다 앞선다. 호칭, 말투, 농담, 정해 둔 답 형식은 윤문해도 남는다. 기본은 켜짐이고 내장 규칙을 쓴다. 프로필이 자기 규칙 글을 둘 수 있다.
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| HUD 대화의 답이 끝남(400자 이상 6000자 이하, 코드 블록 절반 이하) | 답은 그대로 나가고, 뒤이어 `reply_polished{original, text}` 가 온다. 말풍선이 다듬은 글로 바뀌고 `원문 보기` 버튼이 붙는다 |
+| 뒤로 넘긴 턴(`turn_detach`)의 답 | 끝난 답을 같은 방식으로 윤문한다. 선응답은 윤문하지 않는다 |
+| 윤문본에 원문에 없는 숫자, 코드, 주소, 경로, 서식이 있거나, 코드 블록이 달라졌거나, 1.2배보다 길어짐 | 버린다. 화면은 원문 그대로다 |
+| 모델 실패, 60초 초과, 출력이 잘림, 고칠 곳 없음 | 원문 그대로다 |
+| 멈춘 답, 위임(`ask_agent`), 스케줄, Focus, 먼저 건넨 말 | 윤문하지 않는다 |
+
+**처리 흐름**: `AgentSession._prompt` 와 `_finish_background` 가 답을 내보낸 뒤 `_spawn_polish` 로 `ReplyPolisher.polish` 를 뒤에서 돌린다. `worth_polishing` 으로 고르고, 에이전트 특성과 규칙 글을 시스템 프롬프트로 모델을 한 번 부르고, `clean_polished` 와 `rejection` 을 지나면 `ReplyPolishedEvent` 를 낸다. 화면은 `original` 로 끝나는 가장 최근 말풍선을 찾아 바꾼다.
+
+**설정**: `ASH_POLISH__ENABLED`(기본 true), `RULES_FILE`(비우면 내장 규칙. 상대 경로는 프로필 설정 파일 옆, 머리의 `---` 블록은 뗀다), `SKIP_AGENTS`(뺄 에이전트 id), `PROVIDER`, `MODEL`(비우면 그 에이전트의 모델), `MIN_CHARS`, `MAX_CHARS`, `MAX_CODE_RATIO`, `TIMEOUT_SEC`. 적은 규칙 파일이 없으면 경고를 남기고 내장 규칙을 쓴다.
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `src/ash_industry/agent_layer/polish/polish_rules.py` | agent_layer | 윤문할 답 고르기, 출력 다듬기, 버릴 이유(순수) |
+| `src/ash_industry/agent_layer/polish/default_rules.py` | agent_layer | 내장 윤문 규칙 글 |
+| `src/ash_industry/agent_layer/polish/reply_polisher.py` | agent_layer | 지시문과 모델 호출. 실패는 None |
+| `src/ash_industry/app/agent_profile.py` | app | 에이전트마다 `ReplyPolisher` 조립(`reply_polisher`), 개성과 업무 지시(`traits`) |
+| `src/ash_industry/core/session.py` | core | 답이 나간 뒤 윤문을 띄우고 이벤트 내기 |
+| `src/ash_industry/ui/web/static/app/messages.js` | ui | 말풍선 바꾸기와 `원문 보기`(`replaceReply`) |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `tests/unit/test_polish_polish_rules.py` |
+| 단위 | `tests/unit/test_polish_reply_polisher.py` |
+| 단위 | `tests/unit/test_agent_registry_agent_profile.py`(에이전트마다의 특성이 규칙보다 앞, 뺀 에이전트, 내장 규칙, 끄기) |
+| 통합 | `tests/integ/test_polish.py`(답이 먼저, 기록은 원문, 뒤로 넘긴 답, 위임은 윤문 안 함) |
+
+**제약과 미구현**: 윤문본은 저장하지 않아 새로 고치거나 세션을 바꿨다 오면 원문이 보인다. 음성은 원문을 읽는다. 외부 알림도 원문이다. 숫자와 코드는 코드가 확인하지만 단정 강도("대개", "~할 수 있다")는 모델 지시로만 지킨다. 400자가 넘는 답마다 모델을 한 번 더 부른다.
 
 ### usermodel: 사용자 모델
 
@@ -2230,15 +2272,16 @@
 
 ### upload: 채팅 첨부
 
-**설명**: HUD 입력 독에서 고른 파일을 `uploads/`(호스트 임시 폴더, 24시간 보관)에 내용 해시 이름으로 저장하고, 보낸 메시지 끝에 경로 안내를 붙여 에이전트가 문서 도구나 미디어 도구로 열게 한다. 이미지는 이번 턴 모델 호출에 그림으로도 붙는다.
+**설명**: HUD 입력 독에서 고른 파일을 `uploads/`(호스트 폴더, 24시간 보관)에 내용 해시 이름으로 저장하고, 보낸 메시지 끝에 경로 안내를 붙여 에이전트가 문서 도구나 미디어 도구로 열게 한다. 이미지는 이번 턴 모델 호출에 그림으로도 붙는다.
 
 **입력과 결과**
 
 | 입력 | 결과 |
 |---|---|
-| 📎, 끌어다 놓기 | `POST /api/uploads` 로 `uploads/<sha256 12자>-<정리한 이름>` 에 저장. 50MB 까지, 형식 무관. 같은 내용은 파일 하나 |
+| 📎, 끌어다 놓기, 붙여넣기(Ctrl+V, Cmd+V) | `POST /api/uploads` 로 `uploads/<sha256 12자>-<정리한 이름>` 에 저장. 50MB 까지, 형식 무관. 같은 내용은 파일 하나 |
 | 시간이 지남 | 마지막으로 올린 뒤 `ASH_DOCS__UPLOAD_TTL_HOURS`(기본 24)시간이 지난 첨부를 지운다. 백엔드 기동 때, 1시간마다, 업로드할 때 확인한다. 같은 파일을 다시 올리면 기한을 다시 센다. 지운 첨부의 id 로 보내면 그 첨부는 빠진다 |
 | `user_message{attachments:[id]}` | 메시지 끝에 `[첨부] <이름> | 경로 uploads/... (문서 폴더 기준) | <kind> | <크기>` 줄. 글 없이 첨부만 보내도 된다 |
+| 업로드 실패 | 모델을 부르지 않고 화면이 에이전트 말풍선으로 이유를 바로 말한다. 실패한 첨부를 빼기 전에는 보내지 않고 쓴 글은 입력창에 남는다 |
 | 이미지(png, jpeg, webp, gif, 5MB 이하) | 이번 턴 모델 호출의 마지막 사용자 메시지에 그림으로 붙는다. 기록에는 글만 남는다 |
 
 **처리 흐름**: `attachments.js` 가 올리고 칩을 그린 뒤 `composer.js` 가 id 를 보낸다. `ws_router` 가 `UploadStore.find` 로 실제 파일만 골라 `describe` 글을 붙이고 이미지를 `ImageContent` 로 만들어 `run_prompt`, `AgentSession.prompt(images=)`, `AgentHarness.run(images=)` 의 `with_images` 로 넘긴다.
@@ -2251,10 +2294,10 @@
 | `src/ash_industry/ui/web/router/upload_router.py` | ui | `POST /api/uploads`(받는 도중 50MB 넘으면 413) |
 | `src/ash_industry/ui/web/router/ws_router.py` | ui | `attachments_of`, `images_of`, 첨부 안내 붙이기 |
 | `src/ash_industry/agent_layer/harness.py` | agent | `with_images`: 마지막 사용자 메시지에 그림을 붙인 새 목록 |
-| `src/ash_industry/ui/web/static/app/attachments.js` | ui | 📎, 끌어다 놓기, 업로드, 칩 |
+| `src/ash_industry/ui/web/static/app/attachments.js` | ui | 📎, 끌어다 놓기, 붙여넣기, 업로드, 칩과 이미지 썸네일 |
 | `src/ash_industry/ui/web/static/app/composer.js` | ui | 첨부와 함께 보내기, USER 말풍선의 `📎 이름` |
 | `src/ash_industry/ui/web/web_lifecycle.py` | ui | 기동 때와 1시간마다 `UploadStore.purge` |
-| `docker-compose.yml` | 설정 | 호스트 `ASH_UPLOAD_DIR`(기본 `/tmp/ash-uploads`)를 백엔드와 ash-mcp 의 `/data/documents/uploads` 에 마운트. 백엔드가 쓰는 곳은 이것뿐 |
+| `docker-compose.yml` | 설정 | 호스트 `ASH_UPLOAD_DIR`(기본 `~/.ash/uploads`)를 백엔드와 ash-mcp 의 `/data/documents/uploads` 에 마운트. 백엔드가 쓰는 곳은 이것뿐 |
 
 **테스트**
 
@@ -2264,7 +2307,7 @@
 | 단위 | `tests/unit/test_agent_loop_harness.py`(`with_images`) |
 | 통합 | `tests/integ/test_upload.py` |
 
-**제약과 미구현**: 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(Evi 의 쓰기 도구). 호스트 `/tmp` 는 macOS 재시작 때도 비워질 수 있다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
+**제약과 미구현**: 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(Evi 의 쓰기 도구). `ASH_UPLOAD_DIR` 을 `/tmp` 아래로 두지 않는다. macOS 가 폴더를 지우면 컨테이너를 다시 만들 때까지 업로드가 500 으로 실패한다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
 
 ---
 

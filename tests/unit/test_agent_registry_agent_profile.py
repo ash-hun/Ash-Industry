@@ -2,6 +2,7 @@
 
 import pytest
 from pydantic import SecretStr
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 from ash_industry.app.agent_profile import (
@@ -10,11 +11,14 @@ from ash_industry.app.agent_profile import (
     TEAM_RULE,
     AgentProfile,
     compose_system_prompt,
+    polish_rules_path,
+    strip_frontmatter,
     team_rule,
 )
 from tests.fixtures.agent_loop_helpers import ScriptedProvider, register, text_turn
+from ash_industry.agent_layer.polish.default_rules import DEFAULT_RULES
+from ash_industry.ash_config import AshSettings, PolishConfig
 from ash_industry.model_layer.model_types import ModelConfig
-from ash_industry.ash_config import AshSettings
 
 MAIN = ModelConfig(provider="anthropic", model="claude", api_key="mainkey", base_url="https://main", temperature=0.3,
                    max_tokens=123)
@@ -151,3 +155,31 @@ def test_team_rule_is_empty_without_teammates_and_with_team_is_idempotent():
     assert team_rule("main", [main]) == "" and main.with_team("") is main
     once = clerk.with_team(rule)
     assert once.system_prompt == f"일\n\n{rule}" and once.with_team(rule) is once
+
+
+def test_every_agent_is_polished_with_its_own_traits_unless_skipped(tmp_path):
+    rules = tmp_path / "rules.md"
+    rules.write_text("---\nname: x\n---\n\n윤문 규칙 글", encoding="utf-8")
+    cfg = PolishConfig(enabled=True, rules_file=str(rules), skip_agents=["quiet"])
+    prompt = compose_system_prompt("건조한 농담", "출처를 꼭 적는다")
+    helper = replace(_profile(), agent_id="helper", system_prompt=prompt).with_team(f"{TEAM_RULE}\n팀:\n- main")
+    polisher = helper.reply_polisher(cfg)
+    assert polisher is not None
+    system = polisher._system_prompt
+    assert system.index("건조한 농담") < system.index("출처를 꼭 적는다") < system.index("윤문 규칙 글")
+    assert TEAM_RULE not in system and "name: x" not in system
+    assert _profile().reply_polisher(cfg) is not None
+    assert replace(helper, agent_id="quiet").reply_polisher(cfg) is None
+
+
+def test_polisher_is_on_by_default_with_builtin_rules_and_can_be_turned_off(tmp_path):
+    for cfg in (PolishConfig(), PolishConfig(rules_file=str(tmp_path / "none.md"))):
+        polisher = _profile().reply_polisher(cfg)
+        assert polisher is not None and DEFAULT_RULES.strip() in polisher._system_prompt
+    assert _profile().reply_polisher(PolishConfig(enabled=False)) is None
+
+
+def test_polish_helpers_resolve_path_and_frontmatter():
+    assert str(polish_rules_path("a.md", "/app/profile/settings.yaml")) == "/app/profile/a.md"
+    assert str(polish_rules_path("/x/a.md", "/app/profile/settings.yaml")) == "/x/a.md"
+    assert strip_frontmatter("본문") == "본문"

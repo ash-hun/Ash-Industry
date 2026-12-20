@@ -23,7 +23,7 @@ def build_upload_router(state: WebState) -> APIRouter:
         "/api/uploads",
         summary="채팅 첨부파일 올리기",
         description=(
-            "multipart/form-data 의 file 하나를 uploads/<내용 해시 12자>-<이름> 에 저장한다(호스트 임시 폴더,"
+            "multipart/form-data 의 file 하나를 uploads/<내용 해시 12자>-<이름> 에 저장한다(호스트 폴더,"
             " 마지막으로 올린 뒤 24시간이 지나면 지운다)."
             " 형식은 가리지 않고 50MB 까지. 같은 내용을 다시 올리면 같은 id 와 경로를 돌려주고 파일을 더 만들지 않는다."
             " 받은 id 를 ws user_message 의 attachments 에 넣어 보낸다."

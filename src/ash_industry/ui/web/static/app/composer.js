@@ -99,8 +99,9 @@ async function submitMessage() {
   if (_slashVisible) return; // 팝업이 열려 있으면 keydown 이 처리한다
   $input.value = '';
   updateHighlight();
-  // 올리는 중인 파일은 끝날 때까지 기다린다. 실패한 파일은 칩으로 남는다
+  // 올리는 중인 파일은 끝날 때까지 기다린다. 실패한 파일이 있으면 보내지 않고 쓴 글을 되돌린다
   const attachments = await takeAttachments();
+  if (!attachments) { fillInput(text); return; }
   if (!text && !attachments.length) return;
   if (!_turnBusy) {
     const body = [escapeHtml(text), attachmentLines(attachments)].filter(Boolean).join('<br>');

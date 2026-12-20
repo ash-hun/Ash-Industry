@@ -193,6 +193,16 @@ class ArtifactsEvent(BaseModel):
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
 
 
+class ReplyPolishedEvent(BaseModel):
+    """끝난 답의 윤문본. 화면만 바꾼다. 대화 기록과 모델이 보는 맥락은 original 그대로다."""
+
+    type: Literal["reply_polished"] = "reply_polished"
+    session_id: str
+    original: str  # 화면이 어느 말풍선인지 찾는 열쇠
+    text: str
+    timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
+
+
 AgentEvent = (
     AgentStartEvent
     | TurnStartEvent
@@ -212,6 +222,7 @@ AgentEvent = (
     | QueueChangedEvent
     | QueueDeliveredEvent
     | ArtifactsEvent
+    | ReplyPolishedEvent
 )
 
 

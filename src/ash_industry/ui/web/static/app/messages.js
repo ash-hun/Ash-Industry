@@ -12,6 +12,7 @@ let _streamDiv = null;
 let _streamText = '';
 let _lastStreamText = '';  // voice TTS용 마지막 완성 텍스트
 let _awaitDiv = null;      // 전송 직후 ~ 첫 agent_start 사이의 thinking 자리표시
+const _rawOf = new WeakMap();  // 끝난 에이전트 말풍선 → 화면에 나간 원문. 윤문본이 올 자리를 찾는다
 const _toolMsgs = new Map(); // tool_call_id → { div, name }
 
 function incMsgCount() {
@@ -66,9 +67,32 @@ function agentShell(extraClass = '') {
   return div;
 }
 
+// 윤문본이 왔다. 원문으로 끝나는 가장 최근 말풍선의 글을 바꾸고, 원문을 다시 볼 버튼을 단다.
+// 말풍선이 없으면(세션을 바꿨거나 다시 접속함) 그대로 둔다
+export function replaceReply(original, polished) {
+  const div = [...$messages.querySelectorAll('.msg.agent')].reverse().find((d) => _rawOf.get(d)?.trimEnd().endsWith(original.trimEnd()));
+  if (!div || div.querySelector('.polish-toggle')) return;
+  const raw = _rawOf.get(div);
+  const head = raw.trimEnd().slice(0, -original.trimEnd().length);  // 도구를 부르기 전에 한 말
+  const textEl = div.querySelector('.agent-text');
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'copy-btn polish-toggle';
+  let showRaw = false;
+  const draw = () => {
+    textEl.innerHTML = renderMarkdown(showRaw ? raw : head + polished);
+    attachCopyBtns(textEl);
+    toggle.textContent = showRaw ? '다듬은 글 보기' : '원문 보기';
+  };
+  toggle.addEventListener('click', () => { showRaw = !showRaw; draw(); });
+  draw();
+  textEl.after(toggle);
+}
+
 // 먼저 건네는 말과 대기 안내. 사람이 말하듯 에이전트의 보통 답과 같은 모양으로 보인다
-export function appendAgentMsg(bodyHtml) {
+export function appendAgentMsg(bodyHtml, raw = '') {
   const div = agentShell();
+  if (raw) _rawOf.set(div, raw);
   div.querySelector('.agent-text').innerHTML = bodyHtml;
   $messages.appendChild(div);
   scrollToEnd();
@@ -104,6 +128,7 @@ export function streamEnd() {
     } else {
       textEl.innerHTML = renderMarkdown(_streamText);
       attachCopyBtns(textEl);
+      _rawOf.set(_streamDiv, _streamText);
     }
   }
   _lastStreamText = _streamText;
@@ -173,6 +198,7 @@ export function appendHistory(messages) {
       const div = agentShell();
       const textEl = div.querySelector('.agent-text');
       textEl.innerHTML = renderMarkdown(msg.text);
+      _rawOf.set(div, msg.text);  // 윤문하는 사이 다시 접속해도 바꿀 자리를 찾는다
       attachCopyBtns(textEl);
       $messages.appendChild(div);
       incMsgCount();

@@ -97,6 +97,7 @@ class SessionBuilder:
             loop_judge=thought.loop_judge,
             turn_detach=self._profile.turn_detach(guard),
             steer_router=self._profile.steer_router(),
+            reply_polisher=self._profile.reply_polisher(settings.polish, guard),
         )
         # 먼저 거는 말은 열린 화면뿐 아니라 외부 채널에도 간다. 서브 에이전트와 스케줄 세션은 이 경로를 타지 않는다
         if self._ctx.notifier is not None:

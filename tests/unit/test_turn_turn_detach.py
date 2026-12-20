@@ -2,6 +2,7 @@
 
 import asyncio
 
+from ash_industry.agent_layer.agent_types import MessageUpdateEvent, ToolExecutionStartEvent
 from ash_industry.core.turn import DetachSettings, Detached, TurnDetach, ack_schedule
 from ash_industry.agent_layer.thought.ack_writer import FALLBACK_ACK, SEND_NOW_ACK
 from ash_industry.model_layer.model_types import AssistantMessage, TextContent
@@ -100,4 +101,40 @@ async def test_send_now_request_detaches_at_once_without_waiting_for_writer():
     channel.request_detach()
     outcome = await asyncio.wait_for(run, 1)
     assert isinstance(outcome, Detached) and outcome.ack == SEND_NOW_ACK
+    gate.set()
+
+
+async def test_turn_still_writing_its_answer_is_not_detached():
+    async def run_main(channel: TurnChannel) -> AssistantMessage:
+        for _ in range(15):
+            await channel.emit(MessageUpdateEvent(text_delta="글"))
+            await asyncio.sleep(0.01)
+        return _reply("글" * 15)
+
+    channel = TurnChannel(_sink)
+    settings = DetachSettings(after_sec=0.05, lead_sec=0.03, quiet_sec=0.1)
+    outcome = await TurnDetach(settings, _Writer("안 쓰임")).run(run_main, channel, "요청")
+    assert isinstance(outcome, AssistantMessage) and outcome.text() == "글" * 15
+    assert channel.detached is False
+
+
+async def test_turn_detaches_once_its_text_goes_quiet_or_a_tool_starts():
+    gate = asyncio.Event()
+
+    async def goes_quiet(channel: TurnChannel) -> AssistantMessage:
+        await channel.emit(MessageUpdateEvent(text_delta="찾아볼게요"))
+        await gate.wait()
+        return _reply("끝")
+
+    async def starts_tool(channel: TurnChannel) -> AssistantMessage:
+        await channel.emit(MessageUpdateEvent(text_delta="찾아볼게요"))
+        await channel.emit(ToolExecutionStartEvent(tool_call_id="t", tool_name="web_search", args={}))
+        await gate.wait()
+        return _reply("끝")
+
+    quiet = TurnDetach(DetachSettings(after_sec=0.05, lead_sec=0.03, quiet_sec=0.05), _Writer("찾는 중"))
+    tool = TurnDetach(DetachSettings(after_sec=0.05, lead_sec=0.03, quiet_sec=60), _Writer("찾는 중"))
+    for detach, run_main in ((quiet, goes_quiet), (tool, starts_tool)):
+        outcome = await asyncio.wait_for(detach.run(run_main, TurnChannel(_sink), "요청"), 1)
+        assert isinstance(outcome, Detached) and outcome.ack == "찾는 중"
     gate.set()

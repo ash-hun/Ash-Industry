@@ -1,21 +1,30 @@
 """[app] AgentProfile: 에이전트 한 명분의 정체성, 모델, 사고와 proactive 설정, 피드백 학습기."""
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 from dataclasses import dataclass, replace
 from collections.abc import Callable, Iterable
 
+from ash_industry.common.logger import get_logger
+
 if TYPE_CHECKING:
-    from ash_industry.ash_config import BrandConfig, AshSettings, ProactiveConfig, ThoughtConfig
+    from ash_industry.ash_config import BrandConfig, AshSettings, PolishConfig, ProactiveConfig, ThoughtConfig
     from ash_industry.core.proactive.proactive_core import EmitProactive, ProactivityCore
     from ash_industry.agent_layer.thought.steer_router import SteerRouter
     from ash_industry.agent_layer.thought.reply import ReplyClassifier
     from ash_industry.core.proactive.feedback import FeedbackLearner
     from ash_industry.model_layer.model_types import ModelConfig
     from ash_industry.agent_layer.turn_budget import TurnBudget
+    from ash_industry.agent_layer.polish import ReplyPolisher
     from ash_industry.core.turn import TurnDetach
+
+logger = get_logger(__name__)
 
 # 사고 모델(속생각, 답 분류, 선응답)의 출력 상한. 짧은 JSON 과 한두 문장이라 이것으로 넉넉하다
 THOUGHT_MAX_TOKENS = 4096
+# 윤문 모델의 출력 상한. 긴 답 전체를 다시 쓰고, 추론 토큰도 여기 든다
+POLISH_MAX_TOKENS = 12_000
 
 # 지금은 에이전트가 하나다. 기존 메모리와 세션 데이터가 이 id 로 쌓여 있으므로 바꾸지 않는다
 MAIN_AGENT_ID = "main"
@@ -138,6 +147,22 @@ class AgentProfile:
 
         return SteerRouter(self.thought_model(), self.brand.persona)
 
+    def traits(self) -> str:
+        """이 에이전트다운 답이 무엇인지: 개성(말투)과 업무 지시. 윤문과 상관없는 팀 명단은 뺀다."""
+        return (self.system_prompt or self.brand.persona).partition(TEAM_RULE)[0].strip()
+
+    def reply_polisher(self, cfg: "PolishConfig", budget: "TurnBudget | None" = None) -> "ReplyPolisher | None":
+        """끝난 답을 이 에이전트의 특성을 지키며 윤문한다. 꺼져 있거나 뺀 에이전트이면 None."""
+        if not cfg.enabled or self.agent_id in cfg.skip_agents:
+            return None
+        from ash_industry.agent_layer.polish import PolishSettings, ReplyPolisher
+        from ash_industry.app.agent_registry import agent_model
+
+        limits = PolishSettings(cfg.min_chars, cfg.max_chars, cfg.max_code_ratio, cfg.timeout_sec)
+        rules = load_polish_rules(cfg.rules_file, os.environ.get("ASH_PROFILE_SETTINGS_FILE", ""))
+        model = agent_model(self.model, cfg.provider or None, cfg.model or None, POLISH_MAX_TOKENS)
+        return ReplyPolisher(model, rules, self.traits(), limits, budget)
+
     def proactivity_factory(self) -> "ProactivityFactory | None":
         """proactive 와 사고가 둘 다 켜져 있을 때만, 세션의 emit 에 묶을 ProactivityCore 팩토리."""
         pcfg = self.proactive
@@ -166,6 +191,35 @@ class AgentProfile:
             return DefaultProactivityCore(emit_proactive=emit, policy=policy)
 
         return factory
+
+
+def polish_rules_path(rules_file: str, profile_settings_file: str) -> "Path":
+    """절대 경로와 ~ 는 그대로, 상대 경로는 프로필 설정 파일이 있는 폴더 기준."""
+    path = Path(rules_file).expanduser()
+    if path.is_absolute() or not profile_settings_file:
+        return path
+    return Path(profile_settings_file).expanduser().parent / path
+
+
+def load_polish_rules(rules_file: str, profile_settings_file: str) -> str:
+    """규칙 파일의 글. 정하지 않았거나 파일이 없으면 내장 규칙."""
+    from ash_industry.agent_layer.polish.default_rules import DEFAULT_RULES
+
+    if not rules_file:
+        return DEFAULT_RULES
+    path = polish_rules_path(rules_file, profile_settings_file)
+    if not path.is_file():
+        logger.warning(f"[Polish] 규칙 파일이 없어 내장 규칙을 쓴다: {path}")
+        return DEFAULT_RULES
+    return strip_frontmatter(path.read_text(encoding="utf-8"))
+
+
+def strip_frontmatter(text: str) -> str:
+    """스킬 파일을 그대로 규칙으로 쓸 수 있게 머리의 --- 블록을 뗀다. 순수 함수."""
+    if not text.startswith("---\n"):
+        return text
+    _, closed, body = text[4:].partition("\n---\n")
+    return body.lstrip() if closed else text
 
 
 def thought_model_config(tcfg: "ThoughtConfig", main: "ModelConfig") -> "ModelConfig":

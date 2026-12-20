@@ -164,6 +164,21 @@ ASH_EFFECTOR__TOKEN_TTL_SEC=300            # 승인 뒤 이 안에 실행해야 
 
 `API_KEYS` 를 비우면 Web 인증이 꺼진다. 키를 두면 `/api/*` 와 `/ws` 가 키를 요구하고, HUD 는 처음 거절될 때 접근 키 창을 띄운다([접근 키 넣기](../start/web-hud.md#접근-키-넣기)). `/api/health` 와 정적 화면 파일은 키 없이 열려 있다. 인증을 켜고 끄는 다른 스위치는 없다. `REQUIRE_AUTH` 와 `ALLOWED_ROLES` 는 설정에 있지만 읽는 코드가 없다. 실행 전 안전장치는 `REQUIRE_APPROVAL_FOR` 의 승인과 승인 규칙이다. 키가 곧 사용자 식별자이므로 길고 무작위인 값을 쓴다.
 
+## 답 윤문
+
+```bash
+ASH_POLISH__ENABLED=true         # 끝난 답을 다듬어 HUD 말풍선을 바꾼다. false 면 끈다
+ASH_POLISH__RULES_FILE=          # 윤문 규칙 마크다운. 비우면 내장 규칙. 상대 경로는 프로필 설정 파일 옆
+ASH_POLISH__SKIP_AGENTS=[]       # 윤문하지 않을 에이전트 id
+ASH_POLISH__PROVIDER=            # PROVIDER 와 MODEL 을 비우면 그 에이전트의 모델
+ASH_POLISH__MODEL=
+ASH_POLISH__MIN_CHARS=400        # 이보다 짧은 답은 그대로
+ASH_POLISH__MAX_CHARS=6000       # 이보다 긴 답도 그대로
+ASH_POLISH__TIMEOUT_SEC=60
+```
+
+에이전트의 개성과 업무 지시가 규칙보다 앞선다. 대상이 되는 답마다 모델을 한 번 더 부른다.
+
 ## MCP 서버
 
 `mcp_servers` 는 목록 설정이다. 항목마다 `name`, `transport`(`stdio`, `http`, `streamable-http`), `command`, `url`, `env`, `headers`, `auth_token`, `timeout`(30)을 둔다. 항목 예시는 [Extension](../concepts/extension.md) 에 있다.
@@ -172,7 +187,7 @@ ASH_EFFECTOR__TOKEN_TTL_SEC=300            # 승인 뒤 이 안에 실행해야 
 ASH_SECURITY__MCP_POLICY_PATH=~/.ash/mcp_policy.yaml  # MCP 도구별 allow, ask, deny 와 에이전트별 서버
 ASH_SECURITY__MCP_AUDIT_PATH=~/.ash/mcp_audit.jsonl   # MCP 호출 판정, auto mode 허용, 결과 기록
 ASH_DOCS_DIR=~/Documents/ash   # compose 전용. 문서 도구가 읽고 쓰는 폴더. ash-mcp 컨테이너의 /data/documents 로 붙는다
-ASH_UPLOAD_DIR=/tmp/ash-uploads   # compose 전용. 채팅 첨부를 두는 호스트 폴더
+ASH_UPLOAD_DIR=~/.ash/uploads   # compose 전용. 채팅 첨부를 두는 호스트 폴더
 ASH_DOCS__UPLOAD_TTL_HOURS=24     # 첨부를 지우는 기한(시간)
 ```
 
