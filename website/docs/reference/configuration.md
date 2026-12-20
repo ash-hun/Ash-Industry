@@ -66,6 +66,9 @@ ASH_PROACTIVE__ENABLED=true
 ASH_PROACTIVE__CONFIDENCE_THRESHOLD=0.85  # decision model 을 쓰면 대신 DECISION_THRESHOLD 를 쓴다
 ASH_PROACTIVE__COOLDOWN_SEC=300
 ASH_PROACTIVE__IGNORE_AFTER_SEC=600  # 🔔 뒤 답이 없으면 이만큼 지나 약한 무시로 학습
+ASH_PROACTIVE__AWAITING_EXPIRE_SEC=1800  # 답을 못 받은 🔔 의 대기를 이만큼 지나면 푼다
+ASH_PROACTIVE__DETACH_AFTER_SEC=7.5      # 답이 이만큼 걸리면 짧은 말을 먼저 하고 뒤에서 잇는다. 0 이면 끈다. ENABLED 와 무관
+ASH_PROACTIVE__ACK_LEAD_SEC=3.5          # 그 짧은 말을 이만큼 먼저 쓰기 시작한다
 ASH_PROACTIVE__PREFERENCES_PATH=~/.ash/proactive_preferences.md  # 글로 쓰는 먼저 말하기 기준. 성찰마다 읽는다
 ASH_PROACTIVE__QUIET_HOURS=            # "22:00-08:00" 이면 그 사이엔 먼저 말하지 않는다(이벤트는 뒤에 다시 본다). 비우면 없음
 ASH_PROACTIVE__DAILY_CAP=0             # 에이전트별 하루 먼저 말하기 상한. 0 이면 없음
@@ -174,6 +177,7 @@ ASH_POLISH__PROVIDER=            # PROVIDER 와 MODEL 을 비우면 그 에이�
 ASH_POLISH__MODEL=
 ASH_POLISH__MIN_CHARS=400        # 이보다 짧은 답은 그대로
 ASH_POLISH__MAX_CHARS=6000       # 이보다 긴 답도 그대로
+ASH_POLISH__MAX_CODE_RATIO=0.5   # 코드블록이 이 비율을 넘는 답은 그대로
 ASH_POLISH__TIMEOUT_SEC=60
 ```
 
@@ -191,7 +195,7 @@ ASH_UPLOAD_DIR=~/.ash/uploads   # compose 전용. 채팅 첨부를 두는 호스
 ASH_DOCS__UPLOAD_TTL_HOURS=24     # 첨부를 지우는 기한(시간)
 ```
 
-Docker Compose 의 기본 `ASH_MCP_SERVERS` 에는 Google Workspace 서버(`ash-mcp:8000`)와 문서 도구 서버 `docs`(`ash-mcp:8001`, 시간 제한 180초)가 들어 있다. `ASH_MCP_SERVERS` 를 직접 적으면 이 기본 목록을 통째로 바꾸므로 쓰려는 서버를 모두 적는다. 정책 파일의 형식은 [Tool & Approve System](../concepts/conversation/tools-and-approval.md#mcp-도구-정책), 문서 도구는 [Document Tools](../concepts/conversation/documents.md) 에 있다.
+Docker Compose 의 기본 `ASH_MCP_SERVERS` 에는 Google Workspace 서버(`ash-mcp:8000`)와 문서 도구 서버 `docs`(`ash-mcp:8001`, 시간 제한 180초)가 들어 있다. `ASH_MCP_SERVERS` 를 직접 적으면 이 기본 목록을 통째로 바꾸므로 쓰려는 서버를 모두 적는다. 정책 파일의 형식은 [Tool & Approve System](../concepts/conversation/tools-and-approval.md#mcp-도구-정책), 문서 도구는 [Document Tools](../concepts/conversation/documents.md), Mac 앱을 다루는 `desktop` 서버는 [Mac 앱 조작](../concepts/conversation/mac-apps.md) 에 있다.
 
 ## 절차 학습, 알림, 플러그인
 
@@ -204,6 +208,7 @@ ASH_NOTIFY__SLACK_WEBHOOK_URL=
 ASH_NOTIFY__DISCORD_WEBHOOK_URL=
 ASH_NOTIFY__AVATAR_BASE_URL=
 ASH_NOTIFY__KINDS=["reminder","proactive","spoken"]
+ASH_NOTIFY__RETRIES=2                    # 보내기에 실패하면 더 보내는 횟수(0~5)
 ASH_NOTIFY__DISCORD_BOT_TOKEN=           # 셋 다 있으면 음성 채널에 있는 사용자에게 봇이 읽는다. 없으면 webhook 글
 ASH_NOTIFY__DISCORD_GUILD_ID=
 ASH_NOTIFY__DISCORD_USER_ID=
@@ -221,7 +226,7 @@ ASH_PLUGIN__EXTENSIONS_DIR=~/.ash/extensions  # 에이전트 전용 도구와 �
 ASH_AGENTS__ENABLED=true                 # 서브 에이전트(멀티 에이전트 패턴)
 ASH_AGENTS__AGENTS_DIR=~/.ash/agents
 ASH_AGENTS__SUPERVISOR_PROMPT=           # supervisor 패턴의 감독자 지시문. 문자열이나 파일 경로. 비우면 기본 문구
-ASH_TEAM__DIR=~/.ash/team             # 팀 에이전트 정의(Docker 는 /app/team). 예시는 examples/team/
+ASH_TEAM__DIR=~/.ash/team             # 팀 에이전트 정의(Docker 는 ASH_PROFILE_DIR 의 team/). 예시는 examples/team/
 
 ASH_SCHEDULER__ENABLED=true
 ASH_SCHEDULER__SCHEDULES_DIR=~/.ash/schedules
@@ -244,7 +249,7 @@ ASH_BUDGET__DAILY_USD=0                  # 에이전트별 하루 추정 비용 
 ASH_BUDGET__PATH=~/.ash/budget_spent.jsonl
 ```
 
-루프의 모델 호출마다 `/cost` 와 같은 단가표로 추정한 비용을 에이전트의 오늘 합에 더하고, 상한에 닿으면 모델을 부르지 않고 턴을 닫는다. 기능 담당 sub-agent, 뒤에서 도는 턴, 스케줄 작업, 목표 차례는 그 에이전트의 합에 들어간다. 사고 모델, 임베딩, 정리 호출은 세지 않는다. 날짜는 컨테이너의 로컬 시각 기준이다.
+루프의 모델 호출마다 `/cost` 와 같은 단가표로 추정한 비용을 에이전트의 오늘 합에 더하고, 상한에 닿으면 모델을 부르지 않고 턴을 닫는다. 기능 담당 sub-agent, 뒤에서 도는 턴, 스케줄 작업, 목표 차례는 그 에이전트의 합에 들어간다. 사고 모델, 먼저 하는 짧은 말, 약속 판단, 답 윤문, 정리 호출도 그 에이전트의 합에 들어간다. 임베딩, router 와 decision model, 음성 번역은 세지 않는다. 날짜는 컨테이너의 로컬 시각 기준이다.
 
 ## 음성
 
@@ -268,6 +273,8 @@ ASH_VOICE__ENGLISH_STYLE=           # 영어로 옮길 때의 말투(번역 프�
 ASH_VOICE__ENGLISH_FALLBACK=        # 옮기지 못했을 때 읽을 영어 문장
 ASH_VOICE__ENGLISH_UNCLEAR=         # 알아듣지 못했을 때 읽을 영어 문장
 ASH_VOICE__WAKE_THRESHOLD=0.5
+ASH_VOICE__COMMAND_MAX_SEC=12       # 이보다 긴 녹음은 에이전트에게 한 말이 아니라고 보고 버린다
+ASH_VOICE__COMMAND_MAX_CHARS=120    # 받아 적은 글이 이보다 길어도 버린다
 ASH_VOICE__STT_FALLBACK=whisper     # whisper | 빈 값. 브라우저 STT 가 없거나 실패하면(데스크톱 앱 포함) HUD 가 녹음하고 서버가 whisper 로 받아 적는다
 ```
 

@@ -308,7 +308,7 @@ $ curl -s http://localhost:7777/api/agenda
 
 ### GET /api/health
 
-백엔드가 떠 있는지와 패키지 버전. 데스크톱 셸(`desktop/backend_launcher.js`)이 백엔드를 띄울지 정할 때 쓴다.
+백엔드가 떠 있는지와 패키지 버전. 데스크톱 앱(`desktop/backend_probe.js`)이 백엔드가 떴는지 볼 때 쓴다.
 
 #### Endpoint
 
@@ -2579,7 +2579,7 @@ $ curl -s 'http://localhost:7777/api/mcp/audit?limit=2'
 
 ### GET /api/desktop/live
 
-Jarvis 가 조작 중인 Mac 창의 그림 한 장. 이어 보려면 받은 뒤 다시 부른다.
+에이전트가 조작 중인 Mac 창의 그림 한 장. 이어 보려면 받은 뒤 다시 부른다.
 
 #### Endpoint
 

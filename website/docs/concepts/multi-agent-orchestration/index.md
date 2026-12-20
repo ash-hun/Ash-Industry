@@ -84,7 +84,7 @@ sequenceDiagram
 
 ### 정의 파일
 
-`ASH_TEAM__DIR`(기본 `~/.ash/team`, docker 는 저장소의 `team/`)의 `<id>.yaml` 하나가 에이전트 하나다. 파일 이름이 id 이고, 비운 항목은 main 설정을 이어받는다.
+`ASH_TEAM__DIR`(기본 `~/.ash/team`, docker 는 `ASH_PROFILE_DIR` 의 `team/`)의 `<id>.yaml` 하나가 에이전트 하나다. 파일 이름이 id 이고, 비운 항목은 main 설정을 이어받는다.
 
 ```yaml
 # team/scribe.yaml

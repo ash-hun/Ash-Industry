@@ -29,6 +29,7 @@ Ash Industry 는 여러 AI 에이전트를 한 곳에서 띄우고 운영하는 
 - 파일, 셸, 웹 검색을 도구로 쓰는 에이전트가 필요하지만, 위험한 명령은 사람이 승인하길 바라는 개발자
 - DOCX, XLSX, HWPX 행정문서를 서식 그대로 고치거나 자주 쓰는 양식을 값만 말해 채우고 싶은 사람([Document Tools](../concepts/conversation/documents.md))
 - 스케줄 알림, 약속 추적, 맡겨 두면 알아서 챙기는 목표, 먼저 말을 거는 비서가 필요한 사람
+- Mac 앱에 대신 적고 누르는 일을 맡기되, 쓸 앱과 작업마다 직접 허락하고 싶은 사람([Mac 앱 조작](../concepts/conversation/mac-apps.md))
 - 역할이 다른 에이전트 여럿을 정의 파일과 확장 패키지로 늘려 한 화면에서 운영하려는 팀
 
 ## 인터페이스
@@ -38,7 +39,7 @@ Ash Industry 는 여러 AI 에이전트를 한 곳에서 띄우고 운영하는 
 | 화면 | 실행 | 특징 |
 |---|---|---|
 | Web HUD | `ash-industry` 또는 `docker compose --profile web up` | http://localhost:7777. 리액터 구체를 가운데 두고 AGENDA, ACTIVITY, SESSIONS, CONVERSATION 카드를 둘렀다. SYSTEM 과 설정은 SET 화면에 있다. 구체를 누르면 말로 대화를 시작하고, 답을 읽은 뒤 다시 듣는다. `/focus` 로 Focus 레이아웃 |
-| 데스크톱 앱 | `cd desktop && npm install && npm start` | HUD 를 창 하나로 연다. 트레이에 남아 OS 알림을 띄우고, 전역 단축키(macOS `Command+Control+Shift+Enter`, 그 밖 OS `Control+Alt+Shift+Enter`)로 창을 불러 바로 듣는다. 백엔드가 없으면 `web` 프로파일을 띄운다 |
+| 데스크톱 앱 | `cd desktop && npm install && npm start` | HUD 를 창 하나로 연다. 트레이에 남아 OS 알림을 띄우고, 전역 단축키(macOS `Command+Control+Shift+Enter`, 그 밖 OS `Control+Alt+Shift+Enter`)로 창을 불러 바로 듣는다. 백엔드는 띄우지 않으므로 `docker compose --profile web up -d` 로 먼저 띄운다 |
 
 두 화면은 같은 백엔드에 붙어 같은 세션 저장소를 읽는다. 화면을 하나도 열지 않아도 스케줄 결과와 먼저 건네는 말을 Slack, Discord, 모바일 앱 Web Push 로 받을 수 있다.
 

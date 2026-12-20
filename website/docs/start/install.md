@@ -64,7 +64,7 @@ ASH_LLM__MODEL=gemma4:e4b
 
    ```bash
    git clone https://github.com/ash-hun/Ash-Industry.git
-   cd ash-industry
+   cd Ash-Industry
    uv sync --extra web --extra scheduler
    ```
 
@@ -111,7 +111,7 @@ ASH_LLM__MODEL=gemma4:e4b
 |---|---|---|
 | `web` | nginx, ash-backend, ash-effector, ash-mcp, ash-ion, postgres | http://localhost:7777 |
 
-`web` 백엔드 이미지는 `web`, `scheduler`, `voice`, `piper`, `wake`, `discord` extra 와 ffmpeg 를 넣어 빌드하므로 따로 설치할 것이 없다. 저장소의 `team/`(팀 에이전트 정의)과 `models/`(음성 모델)는 읽기 전용으로 마운트한다. 둘 다 git 에 들어 있지 않으니 필요하면 직접 만든다. 예시 정의는 `examples/team/` 에 있다.
+`web` 백엔드 이미지는 `web`, `scheduler`, `voice`, `piper`, `wake`, `discord` extra 와 ffmpeg 를 넣어 빌드하므로 따로 설치할 것이 없다. 팀 에이전트 정의, 스킬, 확장은 프로필 디렉터리(`ASH_PROFILE_DIR`, 기본은 저장소의 `examples/`)에서, 음성 모델은 저장소의 `models/` 에서 읽기 전용으로 마운트한다. `models/` 는 git 에 들어 있지 않으니 필요하면 직접 만든다.
 
 백엔드 컨테이너는 `./src` 를 그대로 마운트한다. 파이썬을 고친 뒤에는 이미지를 다시 만들지 않고 `docker compose restart ash-backend` 로 반영한다. 정적 파일은 nginx 가 바로 서빙하므로 새로고침만 하면 된다.
 
@@ -126,7 +126,7 @@ ASH_LLM__MODEL=gemma4:e4b
 
 ## 데스크톱 앱으로 쓰기
 
-`desktop/` 의 Electron 앱은 HUD 를 창 하나로 연다. 백엔드가 떠 있지 않으면 `docker compose --profile web up -d` 를 대신 실행하고, 창을 닫아도 트레이에 남아 먼저 건네는 말과 알림을 OS 알림으로 띄운다. 전역 단축키(macOS 는 `Command+Control+Shift+Enter`, Windows 와 Linux 는 `Control+Alt+Shift+Enter`)를 누르면 창이 앞으로 오고 바로 듣기 시작한다. SET 화면의 Desktop 카드에서 바꿀 수 있다. 에이전트마다 작은 리액터 창(펫)을 띄워 다른 앱 위에서 상태와 승인을 보는 것도 데스크톱 앱만의 기능이다([Web HUD → 데스크톱 펫](web-hud.md#데스크톱-펫)). 설치한 앱은 공개 저장소의 새 Release 를 스스로 받아 둔다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음` 이 뜨면 창을 닫거나 트레이 메뉴의 `다시 시작` 으로 새 버전을 쓴다. SET 의 Desktop 카드 `자동 업데이트` 로 끌 수 있다.
+`desktop/` 의 Electron 앱은 HUD 를 창 하나로 연다. 앱은 백엔드를 띄우지 않는다. `docker compose --profile web up -d` 로 먼저 띄우고, 앱을 먼저 열었다면 백엔드가 뜰 때 스스로 연결한다. 창을 닫아도 트레이에 남아 먼저 건네는 말과 알림을 OS 알림으로 띄운다. 전역 단축키(macOS 는 `Command+Control+Shift+Enter`, Windows 와 Linux 는 `Control+Alt+Shift+Enter`)를 누르면 창이 앞으로 오고 바로 듣기 시작한다. SET 화면의 Desktop 카드에서 바꿀 수 있다. 에이전트마다 작은 리액터 창(펫)을 띄워 다른 앱 위에서 상태와 승인을 보는 것도 데스크톱 앱만의 기능이다([Web HUD → 데스크톱 펫](web-hud.md#데스크톱-펫)). 설치한 앱은 공개 저장소의 새 Release 를 스스로 받아 둔다. HUD ACTIVITY 에 `desktop · vX.Y.Z 받음` 이 뜨면 창을 닫거나 트레이 메뉴의 `다시 시작` 으로 새 버전을 쓴다. SET 의 Desktop 카드 `자동 업데이트` 로 끌 수 있다.
 
 ```bash
 cd desktop && npm install && npm start

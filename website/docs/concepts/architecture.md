@@ -210,6 +210,9 @@ main 이 남기는 데이터는 아래 위치에 저장된다.
 | 사고 템플릿 | `~/.ash/inner_thought.md`, `inner_thought_reflection.md` |
 | 외부 소스 | `~/.ash/external_sources/*.yaml`, 본 것(전한 뒤에 적는다)은 `external_seen.jsonl` |
 | 결정 기록 | `~/.ash/decisions.jsonl`(도구 승인 판정, 성찰의 말할지 판정) |
+| MCP 정책, 호출 기록 | `~/.ash/mcp_policy.yaml`, `~/.ash/mcp_audit.jsonl` |
+| auto mode | `~/.ash/auto_approve.yaml` |
+| 채팅 첨부 | `~/.ash/uploads/`(24시간 뒤 지운다) |
 | 비용 원장 | `~/.ash/budget_spent.jsonl`(`ASH_BUDGET__DAILY_USD` 를 켰을 때) |
 
 Docker 에서는 `~/.ash` 가 `ash_data` 볼륨이다.

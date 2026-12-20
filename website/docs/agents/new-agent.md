@@ -21,7 +21,7 @@ Ash Industry 는 main 하나에 모든 일을 몰지 않고, 목적이 다른 �
 | 실행 방식 | 팀 디렉터리 |
 |---|---|
 | 로컬 (uv) | `~/.ash/team` |
-| Docker | 저장소의 `team/` (컨테이너의 `/app/team`, 읽기 전용 마운트) |
+| Docker | 프로필 디렉터리(`ASH_PROFILE_DIR`, 기본은 저장소의 `examples/`)의 `team/` (컨테이너의 `/app/profile/team`, 읽기 전용 마운트) |
 
 다른 위치를 쓰려면 `ASH_TEAM__DIR` 을 바꾼다.
 
@@ -65,6 +65,8 @@ tools: [read_file, write_file, list_dir]
 | `persona` | | 개성 없음 | 말투와 성격. 대화 답변(시스템 프롬프트 맨 앞)과 먼저 건네는 말, filler 에 같이 쓰인다. main 의 개성은 이어받지 않는다 |
 | `system_prompt` | | 비움 | 이 에이전트의 역할과 규칙. 말투는 `persona` 에 둔다. 모든 에이전트의 시스템 프롬프트 끝에는 "답은 간결하게" 공통 규칙(`agent_profile.ANSWER_RULE`)이 붙는다 |
 | `model` | | main 모델 | 모델 이름만 바꾼다. 프로바이더, 키, 주소는 main 것을 쓴다 |
+| `provider` | | main 프로바이더 | main 과 다른 프로바이더를 쓴다. main 의 키와 주소는 넘기지 않고 `OPENAI_API_KEY` 같은 그 프로바이더의 환경변수 키와 기본 주소를 쓴다. `model` 도 함께 적는다 |
+| `max_tokens` | | main 값 | 한 번의 답이 쓸 수 있는 출력 상한(256~200,000). 긴 코드를 쓰는 에이전트에 늘린다 |
 | `tools` | | 앱의 도구 전체 | 쓸 도구 이름 목록 |
 | `proactive` | | main 설정 | `false` 면 혼자 먼저 말을 걸지 않고 성찰도 건너뛴다 |
 | `boundaries` | | 경계 없음 | 스스로 할 때의 경계. `ask` 는 목표 차례, 스케줄 작업, 먼저 해 두기에서 하지 않는 도구, `never` 는 어디서도 쓰지 않는 도구다([Goals](../concepts/conversation/goals.md#경계)) |

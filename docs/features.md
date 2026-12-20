@@ -469,9 +469,9 @@
 | `read_app(task)` | 화면 글(12,000자까지). 그 앱에 "화면 글을 Anthropic에 보내기" 를 켰을 때만 |
 | `finish_app_task(task)` | 작업을 끝낸다. 이미 끝났으면 그대로 |
 
-**처리 흐름**: 백엔드가 MCP 로 `desktop_worker` 를 부르고, `GatewayClient` 가 `~/.ash/desktop-gateway/gateway.sock`(0600, 같은 사용자만)으로 한 줄 JSON 을 보낸다. `TaskService` 가 동작마다 허용 목록을 다시 읽고 `AppDriver` 로 화면을 새로 읽어, `judgePress`, `checkType` 이 허용한 것만 실행한다. 누르거나 입력하기 전에 Jarvis 의 커서(`AgentCursor`)가 그 자리로 움직인다. 화면에 그린 그림이라 사용자의 마우스는 움직이지 않고, 조작 중인 앱 창이 있는 데스크탑에만 보인다. 앱을 앞으로 가져오지 않으므로 사용자는 다른 앱이나 다른 데스크탑에서 일할 수 있다. 조작 중인 앱을 사용자가 직접 쓰면 작업이 끝나고, 이어서 하려면 다시 승인받는다.
+**처리 흐름**: 백엔드가 MCP 로 `desktop_worker` 를 부르고, `GatewayClient` 가 `~/.ash/desktop-gateway/gateway.sock`(0600, 같은 사용자만)으로 한 줄 JSON 을 보낸다. `TaskService` 가 동작마다 허용 목록을 다시 읽고 `AppDriver` 로 화면을 새로 읽어, `judgePress`, `checkType` 이 허용한 것만 실행한다. 누르거나 입력하기 전에 에이전트의 커서(`AgentCursor`)가 그 자리로 움직인다. 화면에 그린 그림이라 사용자의 마우스는 움직이지 않고, 조작 중인 앱 창이 있는 데스크탑에만 보인다. 앱을 앞으로 가져오지 않으므로 사용자는 다른 앱이나 다른 데스크탑에서 일할 수 있다. 조작 중인 앱을 사용자가 직접 쓰면 작업이 끝나고, 이어서 하려면 다시 승인받는다.
 
-**작업 화면 보기**: 작업이 도는 동안 HUD 왼쪽 열의 LIVE 카드에 조작 중인 앱 창이 1초에 네댓 장씩 보인다. HUD 가 `GET /api/desktop/live` 를 부르면 `DesktopLive` 가 워커의 `/live` 로, 워커가 게이트웨이의 `frame` 으로 옮긴다. 게이트웨이가 승인된 작업이 도는지, 그 앱에 "HUD에 화면 보이기"(기본 꺼짐)를 켰는지 장마다 다시 보고, 그 창 하나만 찍어(`WindowCamera`) Jarvis 커서를 그려 넣는다. 다른 데스크탑에 있는 창도 찍힌다. 그림은 모델에 보내지 않도록 MCP 도구로 내지 않고, 파일과 대화 기록에도 남기지 않는다. 작업이 끝나거나 멈추면 그림도 바로 끊긴다.
+**작업 화면 보기**: 작업이 도는 동안 HUD 왼쪽 열의 LIVE 카드에 조작 중인 앱 창이 1초에 네댓 장씩 보인다. HUD 가 `GET /api/desktop/live` 를 부르면 `DesktopLive` 가 워커의 `/live` 로, 워커가 게이트웨이의 `frame` 으로 옮긴다. 게이트웨이가 승인된 작업이 도는지, 그 앱에 "HUD에 화면 보이기"(기본 꺼짐)를 켰는지 장마다 다시 보고, 그 창 하나만 찍어(`WindowCamera`) 에이전트 커서를 그려 넣는다. 다른 데스크탑에 있는 창도 찍힌다. 그림은 모델에 보내지 않도록 MCP 도구로 내지 않고, 파일과 대화 기록에도 남기지 않는다. 작업이 끝나거나 멈추면 그림도 바로 끊긴다.
 
 **허용 목록**: 게이트웨이가 만든 키체인 항목에 둔다. 메뉴 막대의 "허용 앱 목록" 창에서만 바꾸고, 저장할 때 Touch ID 나 암호를 묻는다. 새 앱은 찾기만 켜진 채로 들어간다. 개발사 서명이 없는 앱은 넣을 수 없다.
 
@@ -2548,6 +2548,8 @@
 | `src/ash_industry/ui/web/ws_tasks.py` | ws 메시지가 띄우는 프롬프트, STT, TTS, 분류 작업 | agent_loop, voice, thought, proactive |
 | `src/ash_industry/ui/web/adapter.py` | 에이전트 이벤트를 연결 하나로 보내는 어댑터 | web_hud 의 모든 ws 이벤트 |
 | `src/ash_industry/ui/web/session_registry.py` | Web 세션 생성, 조회, 삭제, 스케줄 결과를 건넬 세션 고르기 | session, scheduler, agent_registry, web_hud |
+| `src/ash_industry/ui/web/session_relay.py` | 다른 세션 화면을 보고 있어도 놓치면 안 되는 결과물과 답을 열린 HUD 전부에 전달 | web_hud, session |
+| `src/ash_industry/ui/web/router/creative_router.py` | `GET /api/creative/files/{path}`: 에이전트가 만든 영상, 음악, 이미지 파일 | web_hud, extension |
 | `src/ash_industry/ui/web/web_schema.py` | REST 요청 본문 모델 | session, openloop, scheduler, notify |
 | `src/ash_industry/ui/web/router/agenda_router.py` | `GET /api/agenda`, `POST /api/openloops/{loop_id}`, `POST /api/schedules/{name}` | openloop, scheduler, goal |
 | `src/ash_industry/ui/web/router/tool_router.py` | `GET /api/tools`, `GET /api/slash-commands` | tools, 모든 슬래시 명령 기능 |

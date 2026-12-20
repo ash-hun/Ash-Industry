@@ -34,6 +34,7 @@ Ash Industry 의 가장 기본이 되는 기능인 Conversation을 소개한다.
 | [Open Loop](./open-loop.md) | 약속 판정(근거, 같은 약속), 자동 닫힘, 임베딩 설정 |
 | [MCP Events](./mcp.md) | MCP 도구를 주기적으로 불러 새 항목을 성찰의 재료로 넣는 방식 |
 | [Document Tools](./documents.md) | DOCX, XLSX, HWPX, PPTX, PDF 문서를 읽고, 미리보기 뒤 승인받아 고치고, 양식 템플릿을 값만으로 채우는 docs MCP 서버 |
+| [Mac 앱 조작](./mac-apps.md) | Mac 화면의 자리를 가리키고, 허용한 앱에서 누르고 입력하고, 그 화면을 HUD 에서 보는 방법 |
 | [Scheduling](./scheduling.md) | `/schedule` 을 이용해 정한 시각에 알림이나 작업을 돌리고, 화면 앞에 없어도 결과를 전한다. |
 | [Goals](./goals.md) | 한 번 맡긴 일을 대화가 없는 동안에도 차례마다 진행한다 |
 | [Voice Interface](./voice.md) | STT, TTS, 영어 음성, 말로 이어 가는 대화, 음성 승인 |

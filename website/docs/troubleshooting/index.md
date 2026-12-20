@@ -17,4 +17,5 @@ Ash Industry 를 쓰면서 자주 만나는 증상과 그 runbook 을 모았다.
 | 고친 화면이 반영되지 않고 옛 화면이 보인다 | [화면이 옛날 것이다](./stale-ui.md) |
 | SESSIONS 카드에 저장된 세션이 보이지 않는다 | [세션이 안 보인다](./sessions.md) |
 | 알려 준 작업 방식을 다음에 따르지 않는다 | [작업 패턴](./task-patterns.md) |
+| Mac 앱 조작이 시작되지 않거나 중간에 멈춘다 | [Mac 앱 조작](../concepts/conversation/mac-apps.md#막혔을-때) |
 | 음성 입력이나 읽기가 되지 않는다 | [음성](./voice.md) |

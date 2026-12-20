@@ -24,6 +24,8 @@ title: 전체 용어집
 | 스케줄 (Scheduling) | | 정한 시각이나 주기에 도는 알림(reminder)이나 작업(task) | [Scheduling](../concepts/conversation/scheduling.md) |
 | 외부 이벤트 (MCP Events) | | MCP 도구를 주기적으로 불러 얻은 새 항목. 성찰의 재료가 된다 | [MCP Events](../concepts/conversation/mcp.md) |
 | 승인 | | 위험할 수 있는 도구를 실행하기 전에 사람에게 묻는 일 | [Tool & Approve System](../concepts/conversation/tools-and-approval.md) |
+| Mac 앱 조작 | | 허용한 Mac 앱에서 에이전트가 자기 커서로 누르고 입력하는 일. 작업마다 Touch ID 로 승인한다 | [Mac 앱 조작](../concepts/conversation/mac-apps.md) |
+| 답 윤문 | | 끝난 긴 답을 에이전트의 말투를 지키며 다듬어 HUD 말풍선을 바꾸는 일. 기록에는 원문이 남는다 | [Web HUD 사용가이드](../start/web-hud.md#다듬은-답-보기) |
 | 승인 기억 | | 승인 화면의 `ALWAYS` 로 남긴 명령 패턴. 다음부터 같은 패턴은 묻지 않는다 | [Tool & Approve System → 승인 기억](../concepts/conversation/tools-and-approval.md#승인-기억) |
 | 절차 학습 | | 같은 종류로 세 번 성공한 작업을 절차 초안으로 남기고, 승인하면 절차 도구로 쓰는 일 | [Tool & Approve System → 절차 학습](../concepts/conversation/tools-and-approval.md#절차-학습) |
 | 작업 패턴 | | 사용자가 알려 준 일하는 방식. 에이전트마다 따로 기억한다 | [Memory Management → 작업 패턴](../concepts/memory.md#작업-패턴) |
