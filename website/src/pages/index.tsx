@@ -312,7 +312,7 @@ export default function Home(): ReactNode {
                 <span className={styles.shotDots} aria-hidden="true" />
                 <span>main / HUD</span>
               </figcaption>
-              <img src={useBaseUrl('/img/agents/ash-hud.png')} alt="main 세션의 Web HUD. 리액터 구체와 AGENDA, ACTIVITY, SYSTEM, SESSIONS, CONVERSATION 카드" />
+              <img src={useBaseUrl('/img/agents/ash-hud.png')} alt="main 세션의 Web HUD. 리액터 구체와 AGENDA, ACTIVITY, SESSIONS, CONVERSATION 카드" />
             </figure>
           </div>
         </section>

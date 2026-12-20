@@ -1,5 +1,5 @@
 // 문서 창의 편집 보기. 구조는 /api/docs/* 로 받아 글자(textContent)로만 넣는다.
-// 고친 곳은 [저장](plan_edit 뒤 apply_edit)으로 새 파일에 저장한다. 말로 맡기는 편집은 채팅에서 Evi 가 받는다.
+// 고친 곳은 [저장](plan_edit 뒤 apply_edit)으로 새 파일에 저장한다. 말로 맡기는 편집은 채팅에서 문서 에이전트가 받는다.
 import { logActivity } from './shell.js';
 import { el, button, callApi, postJson, errorLines } from './doc-ui.js';
 import { showMedia, adoptDocument } from './media.js';

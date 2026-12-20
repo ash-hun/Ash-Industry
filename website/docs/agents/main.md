@@ -7,7 +7,7 @@ title: main 에이전트
 
 main 은 처음부터 있는 기본 에이전트다(id `main`). 사용자의 기본 대화 상대이면서, 팀 에이전트가 더 잘하는 일은 나눠 맡기는 창구다. 묻는 말에 답하는 데서 그치지 않고, 묻기 전에 먼저 생각하고 필요하면 먼저 말을 건다. 기본 브랜드 이름은 `A.S.H.` 이고 설정으로 바꾼다.
 
-![main 세션의 Web HUD. 리액터 구체와 AGENDA, ACTIVITY, SYSTEM, SESSIONS, CONVERSATION 카드](/img/agents/ash-hud.png)
+![main 세션의 Web HUD. 리액터 구체와 AGENDA, ACTIVITY, SESSIONS, CONVERSATION 카드](/img/agents/ash-hud.png)
 
 ## 맡은 일
 

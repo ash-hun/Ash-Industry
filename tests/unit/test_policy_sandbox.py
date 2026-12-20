@@ -52,7 +52,7 @@ async def test_every_decision_is_recorded_with_its_source(tmp_path):
     rules = ApprovalRules(str(tmp_path / "a.yaml"))
     sandbox = DefaultSandbox(
         require_approval_for=["bash"], approval_callback=_Recorder(False), approval_rules=rules, decision_log=log,
-        agent_id="kiri",
+        agent_id="studio",
     )
 
     await sandbox.decide("bash", {"command": "sudo rm -rf /"})
@@ -60,9 +60,9 @@ async def test_every_decision_is_recorded_with_its_source(tmp_path):
     await sandbox.decide("bash", {"command": "ls"})
 
     assert [(e["agent"], e["tool"], e["decision"], e["source"]) for e in log.recent()[::-1]] == [
-        ("kiri", "bash", "blocked", "dangerous"),
-        ("kiri", "read_file", "allow", "no_approval_needed"),
-        ("kiri", "bash", "deny", "denied"),
+        ("studio", "bash", "blocked", "dangerous"),
+        ("studio", "read_file", "allow", "no_approval_needed"),
+        ("studio", "bash", "deny", "denied"),
     ]
 
 

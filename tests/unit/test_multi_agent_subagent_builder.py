@@ -132,7 +132,7 @@ def test_build_session_with_parent_inherits_persona_model_memory_and_tool_pool(c
         AgentDefinition(
             name="housing", description="d", parent="scribe", tools=["read_file", "bash"], system_prompt="문서 규칙"
         ),
-        "agent_housing__s1",
+        "agent_billing__s1",
     )
 
     assert captured["system_prompt"].startswith("스크라이브처럼 말한다.") and "문서 규칙" in captured["system_prompt"]

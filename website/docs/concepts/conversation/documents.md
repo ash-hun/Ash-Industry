@@ -73,7 +73,7 @@ PDF 폼 필드를 채우면 보는 프로그램이 값의 외형을 다시 그�
 - 서식은 python-docx, python-pptx, openpyxl 의 기본 템플릿을 따른다. PPTX 는 4:3 이고, `bullets` 나 `table` 이 없는 슬라이드는 표지 레이아웃이다. 한 슬라이드에 `bullets` 와 `table` 을 함께 넣지 않는다
 - 이미 있는 파일은 덮어쓰지 않고 오류를 돌려준다. 같은 경로에 같은 내용으로 다시 부르면 파일을 더 만들지 않고 처음 결과를 돌려준다(`ash-mcp` 가 다시 뜨기 전까지)
 - 확장자와 칸이 맞지 않거나(DOCX 에 `slides`), 빈 슬라이드, 겹치는 시트 이름이 있으면 파일을 만들지 않고 문제를 돌려준다
-- 결과는 `{path, format, paragraphs, tables, slides}` 다. Evi 는 만든 뒤 `render_document(png)` 로 그려 HUD 문서 창에 띄운다
+- 결과는 `{path, format, paragraphs, tables, slides}` 다. 문서 에이전트는 만든 뒤 `render_document(png)` 로 그려 HUD 문서 창에 띄운다
 
 ## 템플릿
 

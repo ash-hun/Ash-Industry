@@ -68,8 +68,8 @@ test('load keeps valid keys from a partly broken file', () => {
 
 test('normalize accepts pet modes and integer positions per agent, rejects the rest', () => {
   assert.equal(normalize({ pet: 'always' }).settings.pet, 'always');
-  const positions = normalize({ petPositions: { main: { x: 10, y: -5, z: 1 }, kiri: { x: 0, y: 0 } } }).settings.petPositions;
-  assert.deepEqual(positions, { main: { x: 10, y: -5 }, kiri: { x: 0, y: 0 } });
+  const positions = normalize({ petPositions: { main: { x: 10, y: -5, z: 1 }, studio: { x: 0, y: 0 } } }).settings.petPositions;
+  assert.deepEqual(positions, { main: { x: 10, y: -5 }, studio: { x: 0, y: 0 } });
   assert.deepEqual(normalize({ petPositions: {} }).settings.petPositions, {});
   const bad = normalize({ pet: 'on', petPositions: { main: { x: 1.5, y: 2 } } });
   assert.equal(bad.errors.length, 2);
@@ -86,8 +86,8 @@ test('normalize keeps autoUpdate as a boolean', () => {
 test('normalize keeps the dock spot and the detached list, deduplicated and validated', () => {
   assert.deepEqual(normalize({ petDock: { x: 5, y: 6 } }).settings.petDock, { x: 5, y: 6 });
   assert.equal(normalize({ petDock: null }).settings.petDock, null);
-  assert.deepEqual(normalize({ petDetached: ['kiri', 'kiri', 'evi'] }).settings.petDetached, ['kiri', 'evi']);
-  const bad = normalize({ petDock: { x: 1 }, petDetached: ['Kiri'] });
+  assert.deepEqual(normalize({ petDetached: ['studio', 'studio', 'clerk'] }).settings.petDetached, ['studio', 'clerk']);
+  const bad = normalize({ petDock: { x: 1 }, petDetached: ['Studio'] });
   assert.equal(bad.errors.length, 2);
   assert.deepEqual(bad.settings, DEFAULTS);
 });

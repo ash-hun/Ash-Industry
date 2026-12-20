@@ -17,7 +17,7 @@ def test_tool_and_proactive_lines_carry_their_fields_without_values(tmp_path):
 
     params = {"to": "a@x", "body": "secret"}
     log.tool("main", "send_mail", params, "allow", "approved", mcp=True)
-    log.proactive("kiri", "s1", False, "cooldown", 0.8, 0.6, 2, outcome="blocked")
+    log.proactive("studio", "s1", False, "cooldown", 0.8, 0.6, 2, outcome="blocked")
 
     lines = [json.loads(line) for line in path.read_text().splitlines()]
     assert lines[0] == {
@@ -25,7 +25,7 @@ def test_tool_and_proactive_lines_carry_their_fields_without_values(tmp_path):
         "decision": "allow", "source": "approved", "mcp": True,
     }
     assert lines[1] == {
-        "ts": 1000, "type": "proactive", "agent": "kiri", "session": "s1", "speak": False, "reason": "cooldown",
+        "ts": 1000, "type": "proactive", "agent": "studio", "session": "s1", "speak": False, "reason": "cooldown",
         "confidence": 0.8, "threshold": 0.6, "events": 2, "outcome": "blocked",
     }
     assert "secret" not in path.read_text()

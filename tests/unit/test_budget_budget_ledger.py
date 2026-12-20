@@ -23,13 +23,13 @@ def test_spent_is_per_agent_and_per_day_and_exhausted_at_the_limit():
     ledger = BudgetLedger(daily_usd=1.0, path=None, clock=clock)
 
     ledger.spend("main", 0.6)
-    ledger.spend("kiri", 0.1)
+    ledger.spend("studio", 0.1)
     assert ledger.exhausted("main") is None
     ledger.spend("main", 0.4)
 
     assert ledger.spent_today("main") == pytest.approx(1.0)
     assert ledger.exhausted("main") is not None and "main" in ledger.exhausted("main")
-    assert ledger.exhausted("kiri") is None
+    assert ledger.exhausted("studio") is None
     clock.t += DAY
     assert ledger.spent_today("main") == 0.0 and ledger.exhausted("main") is None
 
@@ -65,7 +65,7 @@ def test_rewrite_keeps_only_today(tmp_path, monkeypatch):
     ledger.spend("main", 1.0)
     clock.t += DAY
     ledger.spend("main", 1.0)
-    ledger.spend("kiri", 1.0)
+    ledger.spend("studio", 1.0)
 
     assert len(path.read_text().splitlines()) == 2
     assert BudgetLedger(daily_usd=10.0, path=str(path), clock=clock).spent_today("main") == 1.0

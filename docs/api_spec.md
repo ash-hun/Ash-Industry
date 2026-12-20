@@ -136,7 +136,7 @@ GET /api/auto-approve
 
 ```bash
 $ curl -s http://localhost:7777/api/auto-approve
-{"agents":[{"id":"main","name":"A.S.H.","enabled":false},{"id":"evi","name":"E.V.I.","enabled":true}]}
+{"agents":[{"id":"main","name":"A.S.H.","enabled":false},{"id":"clerk","name":"CLERK","enabled":true}]}
 ```
 
 #### 특이사항
@@ -181,8 +181,8 @@ PUT /api/auto-approve/{agent}
 #### 호출 예시
 
 ```bash
-$ curl -s -X PUT http://localhost:7777/api/auto-approve/evi -H 'Content-Type: application/json' -d '{"enabled":true}'
-{"agents":[{"id":"main","name":"A.S.H.","enabled":false},{"id":"evi","name":"E.V.I.","enabled":true}]}
+$ curl -s -X PUT http://localhost:7777/api/auto-approve/clerk -H 'Content-Type: application/json' -d '{"enabled":true}'
+{"agents":[{"id":"main","name":"A.S.H.","enabled":false},{"id":"clerk","name":"CLERK","enabled":true}]}
 ```
 
 #### 특이사항
@@ -2151,7 +2151,7 @@ POST /api/uploads
 |---|---|---|
 | `id` | string | 내용 sha256 앞 12자. 같은 내용이면 같다 |
 | `name` | string | 정리한 이름 |
-| `path` | string | 문서 폴더 기준 상대 경로(`uploads/<id>-<name>`). Evi 문서 도구에 그대로 넘긴다 |
+| `path` | string | 문서 폴더 기준 상대 경로(`uploads/<id>-<name>`). 문서 에이전트의 도구에 그대로 넘긴다 |
 | `size` | integer | 바이트 |
 | `mime` | string | 브라우저가 준 형식, 없거나 `application/octet-stream` 이면 이름으로 짐작 |
 | `kind` | string | `image`, `audio`, `video`, `document`(DOCX, XLSX, PPTX, HWP(X), PDF, TXT, CSV), `other` |

@@ -180,7 +180,7 @@ services:
       - mcp_data:/data
       # 행정문서 폴더. docs MCP 서버는 이 안만 읽고 쓴다(결과는 원본 옆 .edited-<시각>, 렌더는 .render/)
       - ${ASH_DOCS_DIR:-~/Documents/ash}:/data/documents
-      # 채팅 첨부. 백엔드와 같은 uploads/ 경로로 보여 Evi 가 첨부를 그대로 연다
+      # 채팅 첨부. 백엔드와 같은 uploads/ 경로로 보여 문서 에이전트가 첨부를 그대로 연다
       - ${ASH_UPLOAD_DIR:-~/.ash/uploads}:/data/documents/uploads
     ports:
       # Google OAuth 콜백(http://localhost:<MCP_GOOGLE_PORT>/oauth2callback)이 브라우저에서 와야 한다. 호스트 밖에는 열지 않는다

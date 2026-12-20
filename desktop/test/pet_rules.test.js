@@ -59,10 +59,10 @@ test('dockSize grows with the number of docked pets', () => {
 });
 
 test('fleetPlan docks every pet unless detached, opens and closes standalone windows to match', () => {
-  const agents = [{ id: 'main' }, { id: 'kiri', pet: true }, { id: 'ion', pet: false }, { id: 'evi' }];
-  assert.deepEqual(fleetPlan(agents, [], []), { wanted: ['main', 'kiri', 'evi'], docked: ['main', 'kiri', 'evi'], detached: [], open: [], close: [] });
-  assert.deepEqual(fleetPlan(agents, ['main'], ['kiri', 'ion', 'ghost']), {
-    wanted: ['main', 'kiri', 'evi'], docked: ['main', 'evi'], detached: ['kiri'], open: ['kiri'], close: ['main'],
+  const agents = [{ id: 'main' }, { id: 'studio', pet: true }, { id: 'ion', pet: false }, { id: 'clerk' }];
+  assert.deepEqual(fleetPlan(agents, [], []), { wanted: ['main', 'studio', 'clerk'], docked: ['main', 'studio', 'clerk'], detached: [], open: [], close: [] });
+  assert.deepEqual(fleetPlan(agents, ['main'], ['studio', 'ion', 'ghost']), {
+    wanted: ['main', 'studio', 'clerk'], docked: ['main', 'clerk'], detached: ['studio'], open: ['studio'], close: ['main'],
   });
   assert.deepEqual(fleetPlan([], ['main'], ['main']).close, ['main']);
 });
@@ -76,7 +76,7 @@ test('insideRect and centerOf', () => {
 
 test('validAction keeps known actions with their fields and an agent id, drops the rest', () => {
   assert.deepEqual(validAction({ type: 'approve', extra: 1 }), { type: 'approve' });
-  assert.deepEqual(validAction({ type: 'approve', agent: 'kiri' }), { type: 'approve', agent: 'kiri' });
+  assert.deepEqual(validAction({ type: 'approve', agent: 'studio' }), { type: 'approve', agent: 'studio' });
   assert.deepEqual(validAction({ type: 'say', text: '  계속해 ', agent: '../x' }), { type: 'say', text: '계속해' });
   assert.deepEqual(validAction({ type: 'goto', session_id: 'peer-a.b' }), { type: 'goto', session_id: 'peer-a.b' });
   assert.equal(validAction({ type: 'say', text: '' }), null);
@@ -87,9 +87,9 @@ test('validAction keeps known actions with their fields and an agent id, drops t
 });
 
 test('validDrag keeps start, move, end with an agent and rounded cursor coordinates', () => {
-  assert.deepEqual(validDrag({ phase: 'start', agent: 'kiri', x: 10.6, y: 20.2 }), { phase: 'start', agent: 'kiri', x: 11, y: 20 });
-  assert.equal(validDrag({ phase: 'hover', agent: 'kiri', x: 1, y: 1 }), null);
-  assert.equal(validDrag({ phase: 'end', agent: 'Kiri', x: 1, y: 1 }), null);
-  assert.equal(validDrag({ phase: 'end', agent: 'kiri', x: 'a', y: 1 }), null);
+  assert.deepEqual(validDrag({ phase: 'start', agent: 'studio', x: 10.6, y: 20.2 }), { phase: 'start', agent: 'studio', x: 11, y: 20 });
+  assert.equal(validDrag({ phase: 'hover', agent: 'studio', x: 1, y: 1 }), null);
+  assert.equal(validDrag({ phase: 'end', agent: 'Studio', x: 1, y: 1 }), null);
+  assert.equal(validDrag({ phase: 'end', agent: 'studio', x: 'a', y: 1 }), null);
   assert.equal(validDrag(null), null);
 });

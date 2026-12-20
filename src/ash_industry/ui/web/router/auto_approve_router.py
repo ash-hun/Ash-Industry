@@ -8,7 +8,7 @@ from pydantic import BaseModel, StrictBool, ConfigDict
 from ash_industry.ui.web.web_state import WebState
 
 AUTO_EXAMPLE = {"agents": [
-    {"id": "main", "name": "A.S.H.", "enabled": False}, {"id": "evi", "name": "E.V.I.", "enabled": True},
+    {"id": "main", "name": "A.S.H.", "enabled": False}, {"id": "clerk", "name": "CLERK", "enabled": True},
 ]}
 
 

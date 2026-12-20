@@ -57,7 +57,7 @@ def kind_of(mime: str, name: str) -> str:
 
 
 def describe(uploads: list[Upload]) -> str:
-    """메시지 끝에 붙이는 첨부 안내. 경로는 문서 폴더 기준이라 Evi 문서 도구에 그대로 넘긴다. 순수 함수."""
+    """메시지 끝에 붙이는 첨부 안내. 경로는 문서 폴더 기준이라 문서 도구에 그대로 넘긴다. 순수 함수."""
     lines = [f"[첨부] {u.name} | 경로 {u.path}(문서 폴더 기준) | {u.kind} | {u.size:,}바이트" for u in uploads]
     return "\n".join(lines)
 

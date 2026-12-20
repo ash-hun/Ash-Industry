@@ -173,7 +173,7 @@
 
 ### agent_registry: 최상위 에이전트 등록
 
-**설명**: `~/.ash/team/*.yaml` 정의 파일 한 장이 최상위 에이전트 하나가 된다. 에이전트마다 이름, 명언, 색, 모델, 개성, 도구 목록, 도구 경계(`ask`, `never`), 층별 기억 읽기 정책(`memory.read`), 데스크톱 펫 여부(`pet`, 기본 켜짐)를 갖고, 비운 항목은 main 설정을 이어받는다. `model` 은 모델 이름만 바꾸고 프로바이더, 키, 주소는 main 것을 쓴다. `max_tokens` 는 한 번의 답(도구 호출 인자 포함) 출력 상한을 main 값 대신 쓴다(Kiri 는 16000. 설명 영상의 장면 코드 여럿이 4096 에 잘렸다). `provider` 가 main 과 다르면 main 의 키와 주소를 넘기지 않고 그 SDK 의 환경변수 키(`OPENAI_API_KEY` 등)와 기본 주소를 쓴다(`agent_model`). Web HUD 는 세션 에이전트의 브랜드로 칠해진다.
+**설명**: `~/.ash/team/*.yaml` 정의 파일 한 장이 최상위 에이전트 하나가 된다. 에이전트마다 이름, 명언, 색, 모델, 개성, 도구 목록, 도구 경계(`ask`, `never`), 층별 기억 읽기 정책(`memory.read`), 데스크톱 펫 여부(`pet`, 기본 켜짐)를 갖고, 비운 항목은 main 설정을 이어받는다. `model` 은 모델 이름만 바꾸고 프로바이더, 키, 주소는 main 것을 쓴다. `max_tokens` 는 한 번의 답(도구 호출 인자 포함) 출력 상한을 main 값 대신 쓴다(긴 코드를 쓰는 에이전트는 16000 처럼 늘린다. 코드 여럿이 4096 에 잘렸다). `provider` 가 main 과 다르면 main 의 키와 주소를 넘기지 않고 그 SDK 의 환경변수 키(`OPENAI_API_KEY` 등)와 기본 주소를 쓴다(`agent_model`). Web HUD 는 세션 에이전트의 브랜드로 칠해진다.
 
 **입력과 결과**
 
@@ -594,7 +594,7 @@
 | `make_placeholder_copy(path, fields)` | 빈 양식 옆에 `<이름>.template.<확장자>`(HWP 는 .hwpx) 사본을 만들고 fields 의 자리마다 `{{필드 이름}}` 을 넣어 `{source, path, placeholders, created, next, preview}`. 자리는 table_cell, anchor_text, sheet_cell, shape_text, inline_slot 만(checkbox, form_field 는 `error`). 자리가 문서에 없으면 `error` 와 `issues`. 같은 자리표시자를 가진 사본이 이미 있으면 다시 만들지 않고 `created: false`, 다른 사본이면 덮어쓰지 않고 `error`. 쓰기 도구(readOnlyHint 거짓) |
 | `fill_template(template_id, values)` | 값 검사에 걸리면 `error` 와 `issues`(파일 없음). 통과하면 원본 자리 옆 `<이름>.filled-<시각>.<확장자>` 에 저장하고 `{template_id, fill_id, path, verify{ok, issues}, preview}`. 검증이 실패해도 파일은 남기고 이유를 싣는다. 같은 템플릿과 같은 값이면 같은 `fill_id` 라 다시 불러도 처음 결과를 그대로 돌려주고 파일을 더 만들지 않는다. 같은 초에 다른 값으로 채워 이름이 겹치면 `-<fill_id>` 를 붙인다 |
 | `create_document(path, title, blocks, slides, sheets)` | 확장자로 형식을 정해 DOCX 는 `title`, `blocks[{type: heading \| paragraph \| bullets \| table, text, level, items, rows}]`, PPTX 는 `slides[{title, subtitle, bullets, table, notes}]`, XLSX 는 `sheets[{name, rows}]` 로 새 파일을 만들고 `{path, format, paragraphs, tables, slides, preview}`. 확장자와 칸이 맞지 않거나 빈 슬라이드, 겹치는 시트 이름이면 `error`(파일 없음). 이미 있는 파일은 덮어쓰지 않고 `error`. 같은 경로와 같은 내용으로 다시 부르면 처음 결과를 그대로 돌려준다(프로세스 메모리) |
-| 사용자 "발표 자료 PPTX 만들어줘" | Evi 가 구성을 보여 확인받고 create_document(승인)로 문서 폴더에 만들면 결과의 `preview` 가 HUD 문서 창에 뜬다 |
+| 사용자 "발표 자료 PPTX 만들어줘" | 문서 에이전트가 구성을 보여 확인받고 create_document(승인)로 문서 폴더에 만들면 결과의 `preview` 가 HUD 문서 창에 뜬다 |
 | 사용자 "출장신청서 써줘. 12월 3일부터 5일까지" | 에이전트가 list_templates, get_template_schema 로 필드를 보고 빠진 필수 값을 묻고, 다 모이면 fill_template(승인) 결과의 경로와 검증을 전한다 |
 | 사용자 "이 빈 양식 등록해줘" | 에이전트가 detect_fields 를 불러 화면에 양식 등록 창(`kind: form` 첨부)이 열리고 후보를 한 줄씩(이름, 라벨, 형식, 위치) 보인다. 창에서 고쳐 직접 등록하거나, 사용자가 빼거나 고쳐 확정한 목록으로만 register_template(blank_form, 승인) |
 | 사용자 "출장신청서 기간을 12월 3일에서 5일로 바꿔" | 에이전트가 inspect 로 id 를 고르고 plan_edit 결과를 "대상 id: 전 → 후" 로 보인 뒤, 사용자가 맞다고 하면 apply_edit |
@@ -958,7 +958,7 @@
 |---|---|
 | 설정 `mcp_servers`(`ASH_MCP_SERVERS` JSON 배열) | 서버마다 툴이 에이전트 도구로 보인다. `transport` 는 `stdio`, `http`(SSE), `streamable-http`(`/mcp`) |
 | 에이전트의 MCP 툴 호출 | MCP 서버 응답을 도구 결과로 |
-| Docker: `mcp/servers.yaml` | `ash-mcp` 컨테이너가 항목마다 프로세스 하나를 포트 하나에 띄운다(`mcp/mcp_launcher.py`, 죽으면 2, 5, 15, 30초 backoff 로 다시). 백엔드는 `http://ash-mcp:<포트>/mcp` 로 붙는다. 첫 항목은 Google Workspace(`workspace-mcp` 2.5.0, Gmail 과 Calendar), 둘째는 행정문서 `docs`(`packages/docs_mcp`, 포트 8001, `evi` 절) |
+| Docker: `mcp/servers.yaml` | `ash-mcp` 컨테이너가 항목마다 프로세스 하나를 포트 하나에 띄운다(`mcp/mcp_launcher.py`, 죽으면 2, 5, 15, 30초 backoff 로 다시). 백엔드는 `http://ash-mcp:<포트>/mcp` 로 붙는다. 첫 항목은 Google Workspace(`workspace-mcp` 2.5.0, Gmail 과 Calendar), 둘째는 행정문서 `docs`(`packages/docs_mcp`, 포트 8001) |
 | Docker: `mcp/external_sources/*.yaml` | 백엔드의 `~/.ash/external_sources` 에 읽기 전용으로 붙어 `external` 기능의 주기 조회가 된다. 개인 값(라벨, 계정)이 들어가 `*.yaml` 은 git 에 올리지 않고 `google.yaml.example` 을 복사해 쓴다(안 읽은 메일 5분, 다가오는 일정 10분) |
 
 **처리 흐름**: `InfraBuilder` 에서 `MCPToolLoader` 로, `_open_session`(transport 별 연결과 초기화), 툴 열거, `MCPToolWrapper` 등록, 호출 중계 순. 열거와 호출이 같은 세션 열기를 쓴다.
@@ -2210,7 +2210,7 @@
 
 **처리 흐름**: `ws_tasks.run_prompt` 가 `AgentSession.prompt(detach=True)` 로, `ProactivityCore.plan_request` 가 사고 프레임의 미리 본 계획을 주고, `TurnDetach.run` 이 턴(`run_main`)과 시계를 함께 돌린다. 시간이 됐을 때 답을 쓰는 중(`TurnChannel.writing`)이면 글이 멎을 때까지 미루고, 그다음 `AckWriter` 가 쓴 선응답으로 `TurnChannel.detach()` 가 그 턴의 이벤트를 화면에서 떼고, 세션의 `_hand_off` 가 선응답을 스트림과 기록에 남기고 바쁨을 푼다. 뗀 턴의 메시지도 루프가 만드는 대로 그 턴의 `turn_id` 로 기록에 남는다. 떼어 낸 순간부터 선응답이 기록될 때까지는 기록을 멈춰(`channel.recordable`) 선응답이 늘 그 턴의 메시지 앞에 온다. `_finish_background` 는 턴이 끝나면 `answer` 와 `background_task` 이벤트를 내고, 답이 없으면(멈춤, 실패, 빈 답) 그 문구를 같은 턴으로 남긴다. `BackgroundBoard` 가 그 이벤트로 FLOW 작업과 HUD 별 목록을 갱신한다.
 
-**설정**: `ASH_PROACTIVE__DETACH_AFTER_SEC`(기본 7.5, 0 이면 끔), `ASH_PROACTIVE__ACK_LEAD_SEC`(기본 3.5. gpt-4o-mini 가 선응답에 2.6초 걸렸다). 먼저 말 걸기(`proactive.enabled`, 에이전트 정의의 `proactive`)와 상관없이 모든 에이전트에 쓴다(Kiri, Evi, Ion 처럼 먼저 말 걸기를 끈 에이전트도). `thought.enabled` 가 꺼져 있으면 선응답은 늘 고정 문장이다.
+**설정**: `ASH_PROACTIVE__DETACH_AFTER_SEC`(기본 7.5, 0 이면 끔), `ASH_PROACTIVE__ACK_LEAD_SEC`(기본 3.5. gpt-4o-mini 가 선응답에 2.6초 걸렸다). 먼저 말 걸기(`proactive.enabled`, 에이전트 정의의 `proactive`)와 상관없이 모든 에이전트에 쓴다(먼저 말 걸기를 끈 에이전트도). `thought.enabled` 가 꺼져 있으면 선응답은 늘 고정 문장이다.
 
 **구현 파일**
 
@@ -2415,7 +2415,7 @@
 | 단위 | `tests/unit/test_agent_loop_harness.py`(`with_images`) |
 | 통합 | `tests/integ/test_upload.py` |
 
-**제약과 미구현**: 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(Evi 의 쓰기 도구). `ASH_UPLOAD_DIR` 을 `/tmp` 아래로 두지 않는다. macOS 가 폴더를 지우면 컨테이너를 다시 만들 때까지 업로드가 500 으로 실패한다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
+**제약과 미구현**: 24시간이 지나 지운 첨부는 대화 기록에 경로만 남아 에이전트가 다시 열지 못한다. 남겨야 할 파일은 에이전트에게 문서 폴더로 옮겨 달라고 한다(문서 에이전트의 쓰기 도구). `ASH_UPLOAD_DIR` 을 `/tmp` 아래로 두지 않는다. macOS 가 폴더를 지우면 컨테이너를 다시 만들 때까지 업로드가 500 으로 실패한다. Ollama, vLLM 프로바이더는 그림을 버린다. 올린 파일 내용은 신뢰하지 않는 입력이다.
 
 ---
 

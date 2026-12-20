@@ -36,15 +36,15 @@ def _doc() -> Artifact:
 
 async def test_artifacts_from_any_session_are_broadcast_once_within_window():
     relay, sent, now = _relay()
-    evi, main = _Session(), _Session()
-    relay.watch("peer-main-evi", "evi", evi)
+    clerk, main = _Session(), _Session()
+    relay.watch("peer-main-clerk", "clerk", clerk)
     relay.watch("default", "main", main)
-    await evi.emit(ToolExecutionEndEvent(tool_call_id="r", tool_name="render_document", is_error=False,
+    await clerk.emit(ToolExecutionEndEvent(tool_call_id="r", tool_name="render_document", is_error=False,
                                          artifacts=[_doc()]))
     await main.emit(ToolExecutionEndEvent(tool_call_id="a", tool_name="ask_agent", is_error=False,
                                           artifacts=[_doc()]))
     await main.emit(ArtifactsEvent(session_id="default", tool_name="ask_agent", artifacts=[_doc()]))
-    assert [(p["type"], p["session_id"], p["agent"]) for p in sent] == [(ARTIFACTS_EVENT, "peer-main-evi", "evi")]
+    assert [(p["type"], p["session_id"], p["agent"]) for p in sent] == [(ARTIFACTS_EVENT, "peer-main-clerk", "clerk")]
     assert sent[0]["artifacts"][0]["pages"] == [PAGE]
     now[0] = REPEAT_SEC + 1
     await main.emit(ArtifactsEvent(session_id="default", tool_name="render_document", artifacts=[_doc()]))
@@ -64,11 +64,11 @@ async def test_proactive_and_answer_are_broadcast_but_not_filler_or_peer():
     relay, sent, _ = _relay()
     main, peer = _Session(), _Session()
     relay.watch("default", "main", main)
-    relay.watch("peer-main-evi", "evi", peer)
+    relay.watch("peer-main-clerk", "clerk", peer)
     await main.emit(ProactiveMessageEvent(session_id="default", text="발표 자료를 만들었어요", kind="answer"))
     await main.emit(ProactiveMessageEvent(session_id="default", text="잠시만요", kind="filler"))
     await main.emit(ProactiveMessageEvent(session_id="default", text="  ", kind="proactive"))
-    await peer.emit(ProactiveMessageEvent(session_id="peer-main-evi", text="렌더했어요", kind="answer"))
+    await peer.emit(ProactiveMessageEvent(session_id="peer-main-clerk", text="렌더했어요", kind="answer"))
     assert sent == [{
         "type": MESSAGE_EVENT, "session_id": "default", "agent": "main", "kind": "answer",
         "text": "발표 자료를 만들었어요",

@@ -26,16 +26,16 @@ async def test_turns_are_charged_and_the_agent_is_stopped_at_the_daily_limit(
     await jsonl_repo.create(session_id="budget-s2")
     ledger = BudgetLedger(daily_usd=0.00001, path=str(tmp_path / "spent.jsonl"))
     provider = ScriptedProvider([text_turn("첫 답"), text_turn("둘째 답")])
-    kiri = _session(provider, fx, ledger, SID, "kiri")
-    # 기능 담당 sub-agent 는 부모(kiri)의 상한을 나눠 쓴다
-    helper = _session(provider, fx, ledger, "budget-s2", "kiri_helper", memory_agent="kiri")
+    studio = _session(provider, fx, ledger, SID, "studio")
+    # 기능 담당 sub-agent 는 부모(studio)의 상한을 나눠 쓴다
+    helper = _session(provider, fx, ledger, "budget-s2", "studio_helper", memory_agent="studio")
 
-    first = await kiri.prompt("안녕")
+    first = await studio.prompt("안녕")
     assert first is not None and first.text() == "첫 답"
-    assert ledger.spent_today("kiri") > 0
+    assert ledger.spent_today("studio") > 0
 
     blocked = await helper.prompt("도와줘")
 
     assert blocked is not None and blocked.text().startswith(BUDGET_REPLY.split("(")[0])
     assert len(provider.calls) == 1
-    assert BudgetLedger(daily_usd=0.00001, path=str(tmp_path / "spent.jsonl")).exhausted("kiri") is not None
+    assert BudgetLedger(daily_usd=0.00001, path=str(tmp_path / "spent.jsonl")).exhausted("studio") is not None
