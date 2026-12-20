@@ -3,7 +3,7 @@
 import time
 from typing import Any
 from dataclasses import dataclass
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 
 from ash_industry.core.policy.mcp_policy import Kind, McpPolicy, Mode, Verdict, decide, describe_call, kind_of
 from ash_industry.core.policy.mcp_policy_store import McpPolicyStore
@@ -29,6 +29,7 @@ class McpGate:
         self._clock = clock or time.time
         self._index: dict[str, McpToolInfo] = {}
         self._policy = store.load()
+        self._on_start: list[Callable[[str, str], Awaitable[None]]] = []
 
     @property
     def policy(self) -> McpPolicy:
@@ -93,6 +94,18 @@ class McpGate:
     def describe(self, tool: str, params: Mapping[str, Any]) -> str:
         info = self._index.get(tool)
         return describe_call(info.server if info else "mcp", tool, params)
+
+    def on_start(self, listener: Callable[[str, str], Awaitable[None]]) -> None:
+        """도구가 승인을 지나 실제로 시작될 때 (서버, 도구)로 부른다. 어느 세션이든, 뒤로 넘긴 턴이든 온다."""
+        self._on_start.append(listener)
+
+    async def started(self, tool: str) -> None:
+        info = self._index.get(tool)
+        for listener in self._on_start if info is not None else ():
+            try:
+                await listener(info.server if info else "", tool)
+            except Exception as exc:  # 알림이 실패해도 도구는 그대로 돈다
+                logger.warning(f"[MCP] start listener failed for {tool}: {exc}")
 
     def record_result(self, tool: str, ok: bool, error: str = "") -> None:
         info = self._index.get(tool)

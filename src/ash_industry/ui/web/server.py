@@ -14,6 +14,7 @@ from ash_industry.ui.web.router.doc_edit_router import build_doc_edit_router
 from ash_industry.ui.web.router.platform_router import build_platform_router
 from ash_industry.ui.web.router.settings_router import build_settings_router
 from ash_industry.ui.web.router.workflow_router import build_workflow_router
+from ash_industry.ui.web.router.desktop_router import build_desktop_router
 from ash_industry.ui.web.router.session_router import build_session_router
 from ash_industry.ui.web.router.agenda_router import build_agenda_router
 from ash_industry.ui.web.router.upload_router import build_upload_router
@@ -83,6 +84,7 @@ def create_app(
     app.include_router(build_auto_approve_router(state))
     app.include_router(build_workflow_router(state))
     app.include_router(build_mcp_router(state))
+    app.include_router(build_desktop_router(state))
     app.include_router(build_platform_router(state))
     app.include_router(build_settings_router(
         state, SettingsOverlay(settings_file_path()), SettingsApplier(state, lifecycle), restart or ProcessRestart()

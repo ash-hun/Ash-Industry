@@ -1,0 +1,28 @@
+# Mac 호스트에서 도는 화면 안내 워커. 컨테이너는 Mac 화면을 볼 수 없어 Docker 밖에서 돌고, 앱과 따로 의존성을 잠근다.
+# 백엔드는 MCP(streamable-http, host.docker.internal:8772)로 붙는다.
+[project]
+name = "ash-desktop-worker"
+version = "0.1.0"
+requires-python = "==3.11.*"
+dependencies = [
+  "mcp>=2.0,<3",
+  "uvicorn>=0.30",
+  "pyobjc-framework-vision>=11.0; sys_platform == 'darwin'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27"]
+
+[project.scripts]
+desktop-worker = "desktop_worker.desktop_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["desktop_worker"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -64,6 +64,8 @@ class AgentSpec(BaseModel):
     memory: MemoryPolicy = Field(default_factory=MemoryPolicy)
     # 데스크톱 앱의 펫 창. 프로필을 만들면 바로 생기고, false 면 이 에이전트의 펫은 띄우지 않는다
     pet: bool = True
+    # 담당도 도구도 없는 일(앱 조작 등)을 팀 총괄에게 넘긴다. false 면 넘기지 않는다
+    hands_over: bool = True
 
 
 def load_agent_specs(team_dir: str) -> dict[str, AgentSpec]:
@@ -121,6 +123,7 @@ def profile_from_spec(agent_id: str, spec: AgentSpec, main: AgentProfile) -> Age
         ask_tools=tuple(spec.boundaries.ask),
         never_tools=tuple(spec.boundaries.never),
         pet=spec.pet,
+        hands_over=spec.hands_over,
     )
 
 

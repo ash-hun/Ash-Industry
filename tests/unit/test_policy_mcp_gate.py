@@ -63,3 +63,19 @@ def test_record_result_keeps_server_and_short_error(tmp_path: Path):
     gate.record_result("send_gmail_message", ok=False, error="x" * 300)
     entry = gate.audit.recent()[0]
     assert (entry["type"], entry["server"], entry["ok"], len(entry["error"])) == ("result", "google", False, 200)
+
+
+async def test_started_tells_listeners_and_survives_a_failing_one(tmp_path: Path):
+    gate, seen = _gate(tmp_path), []
+
+    async def broken(server: str, tool: str) -> None:
+        raise RuntimeError("x")
+
+    async def listen(server: str, tool: str) -> None:
+        seen.append((server, tool))
+
+    gate.on_start(broken)
+    gate.on_start(listen)
+    await gate.started("send_gmail_message")
+    await gate.started("bash")
+    assert seen == [("google", "send_gmail_message")]

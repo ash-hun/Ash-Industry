@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+CONNECT_TIMEOUT_SEC = 3.0
+CONNECT_RETRIES = 2
+
 
 # 결과물 파일을 화면이 받아 볼 수 있는 서버와 그 결과에서 첨부를 고르는 규칙. 미디어 워커의 파일은
 # /api/creative/files/, docs 서버의 렌더 파일은 /api/docs/files/ 로 내준다. 다른 서버의 글은 첨부하지 않는다
@@ -49,14 +52,17 @@ class MCPToolWrapper(AshTool):
     async def execute(self, tool_call_id: str, params: dict[str, Any], signal: Any = None) -> "ToolResultMessage":
         from ash_industry.model_layer.model_types import TextContent, ToolResultMessage
 
+        if self._gate is not None:
+            await self._gate.started(self.name)
         try:
             result = await asyncio.wait_for(
                 call_mcp_tool_result(self._server, self.name, params),
                 timeout=self._server.timeout,
             )
             if self._gate is not None:
-                self._gate.record_result(self.name, ok=True)
-            rule = ARTIFACT_RULES.get(self._server.name)
+                why = result.text if result.is_error else ""
+                self._gate.record_result(self.name, ok=not result.is_error, error=why)
+            rule = None if result.is_error else ARTIFACT_RULES.get(self._server.name)
             artifacts = rule(result.text) if rule is not None else []
             collect_peer_artifacts(artifacts)
             # 그림은 이번 턴 모델 호출에만 간다. 기록에는 글만 남는다(harness 가 떼어 낸다)
@@ -65,6 +71,7 @@ class MCPToolWrapper(AshTool):
                 tool_name=self.name,
                 content=[TextContent(text=result.text), *result.images],
                 artifacts=artifacts,
+                is_error=result.is_error,
             )
         except TimeoutError:
             if self._gate is not None:
@@ -144,6 +151,19 @@ class MCPToolLoader:
         return loaded
 
 
+def _http_client(headers: dict[str, str] | None) -> Any:
+    """mcp 의 기본 시간 제한에 짧은 연결 제한과 재시도를 더한 클라이언트.
+
+    Docker 에서 호스트(host.docker.internal)로 맺는 연결이 가끔 응답 없이 멈춘다. retries 는 연결을 맺지 못했을 때만
+    다시 하므로 요청이 나가기 전이고, 쓰기 도구도 두 번 실행되지 않는다."""
+    import httpx2
+    return httpx2.AsyncClient(
+        headers=headers,
+        timeout=httpx2.Timeout(30.0, read=300.0, connect=CONNECT_TIMEOUT_SEC),
+        transport=httpx2.AsyncHTTPTransport(retries=CONNECT_RETRIES),
+    )
+
+
 @contextlib.asynccontextmanager
 async def _open_session(server: "MCPServerConfig") -> AsyncIterator[Any]:
     """transport 에 맞는 연결을 열고 초기화한 ClientSession 을 낸다. 열거와 호출이 같은 길을 쓴다."""
@@ -171,11 +191,9 @@ async def _open_session(server: "MCPServerConfig") -> AsyncIterator[Any]:
         return
 
     if server.transport == "streamable-http":
-        # create_mcp_http_client 는 mcp 가 __all__ 에 올리지 않았다. 헤더(Bearer)를 실으려면 이 클라이언트가 필요하다
         from mcp.client.streamable_http import streamable_http_client
-        from mcp.client.streamable_http import create_mcp_http_client  # type: ignore[attr-defined]
         async with (
-            create_mcp_http_client(headers=headers) as http,
+            _http_client(headers) as http,
             streamable_http_client(server.url, http_client=http) as streams,
             ClientSession(streams[0], streams[1]) as session,
         ):
@@ -198,6 +216,8 @@ class McpToolResult:
 
     text: str
     images: list["ImageContent"] = field(default_factory=list)
+    # 서버가 거절했거나 실패했다. text 가 까닭이다
+    is_error: bool = False
 
 
 async def call_mcp_tool(server: "MCPServerConfig", tool_name: str, params: dict[str, Any]) -> str:
@@ -247,6 +267,11 @@ def _annotations_dict(annotations: Any) -> dict[str, Any] | None:
     return dump(by_alias=True, exclude_none=True) if callable(dump) else None
 
 
+def _failed(result: Any) -> bool:
+    """SDK 판에 따라 is_error 나 isError 로 온다."""
+    return getattr(result, "is_error", None) is True or getattr(result, "isError", None) is True
+
+
 def _result_of(result: Any) -> McpToolResult:
     """글 블록은 줄로 잇고, 그림 블록(base64)은 따로 모은다. 그 밖의 블록은 JSON 글로."""
     from ash_industry.model_layer.model_types import ImageContent
@@ -263,4 +288,4 @@ def _result_of(result: Any) -> McpToolResult:
                 parts.append(json.dumps(block.model_dump()))
             except Exception:
                 parts.append(str(block))
-    return McpToolResult("\n".join(parts) or "(empty)", images)
+    return McpToolResult("\n".join(parts) or "(empty)", images, _failed(result))

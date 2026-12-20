@@ -97,6 +97,34 @@ parameters:
 
 서버 하나가 실패하거나 타임아웃이 나도 다른 서버 로딩은 막히지 않는다. `timeout`(기본 30초) 안에 응답이 없으면 그 서버만 건너뛴다.
 
+#### 화면 안내 워커 (Mac)
+
+"다크 모드 어디서 켜?" 처럼 물으면 그 앱의 창에서 글자를 찾아 안내용 포인터로 자리를 가리킨다. 클릭과 입력은 하지 않는다.
+
+```bash
+services/desktop_worker/install-launchd.sh   # Cua Driver 를 받아 설치하고 접근 키를 만들어 로그인할 때 띄운다
+```
+
+1. 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 녹음에서 CuaDriver 를 켠다. 손쉬운 사용은 켜지 않는다. 안내에는 필요 없고, 켜면 다른 프로그램도 그 권한으로 클릭할 수 있다
+2. `ASH_MCP_SERVERS` 에 `{"name":"desktop","transport":"streamable-http","url":"http://host.docker.internal:8772/mcp","timeout":30,"auth_token":"<~/.ash/desktop-worker/access_key 의 값>"}` 을 더하고 백엔드를 다시 만든다(`docker compose up -d`)
+
+화면은 macOS 글자 인식으로 Mac 안에서만 읽는다. 모델 제공자에게는 질문, 앱 이름, 찾는 글자, 찾았는지와 몇 곳인지만 가고, 창의 그림과 읽은 글은 가지 않는다. 그래서 글자 없는 아이콘은 찾지 못하고 화면 내용을 묻는 질문에는 답하지 못한다. 기본은 찾을 때마다 승인을 묻고, auto mode 를 켠 에이전트는 묻지 않는다. 비밀번호 관리 앱은 읽지 않는다. 더 막을 앱은 `~/.ash/desktop-worker/worker.env` 에 `DESKTOP_EXCLUDED_APPS="카카오톡,메시지"` 처럼 적고 `install-launchd.sh` 를 다시 돌린다.
+
+#### 화면 조작 게이트웨이 (Mac)
+
+"메모에 장보기 목록 적어 줘" 처럼 시키면 허용한 앱에서 버튼을 누르고 글을 넣는다. 화면 안내 워커를 먼저 설치한다. Xcode 와 코드 서명 인증서(Apple Development)가 필요하다.
+
+```bash
+services/desktop_gateway/build.sh   # 빌드하고 서명해 /Applications 에 설치하고 로그인할 때 띄운다
+```
+
+1. 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Ash Desktop Gateway 를 켠다
+2. 메뉴 막대의 손가락 아이콘 > 허용 앱 목록에서 앱을 추가하고, 허용할 동작을 고른 뒤 저장한다
+3. Jarvis 가 일할 데스크탑을 따로 두려면 그 데스크탑에서 Dock 의 앱 아이콘을 오른쪽 클릭하고 옵션 > 이 데스크탑을 고른다. Jarvis 의 커서는 그 데스크탑에서 사용자의 마우스와 따로 움직인다
+4. HUD 에서 작업 화면을 보려면 허용 앱 목록에서 그 앱의 "HUD에 화면 보이기" 를 켜고, 시스템 설정의 화면 및 시스템 오디오 녹음에서 Ash Desktop Gateway 를 켠다. 작업하는 동안 그 앱 창만 HUD 의 LIVE 카드에 보이고 모델에는 가지 않는다. HUD 접근 키가 있는 다른 기기에서도 보인다
+
+작업을 시작할 때마다 Touch ID 나 로그인 암호로 승인한다. auto mode 를 켜도 묻는다. 보내기, 삭제, 결제 같은 버튼은 누르지 않고 테두리로 가리킨다. 작업 중에 다른 앱이나 다른 데스크탑을 써도 된다. 조작 중인 앱을 직접 쓰면 멈춘다. 앱의 화면 글은 "화면 글을 Anthropic에 보내기" 를 켠 앱만 모델에 보낸다. 터미널, 코드 편집기, 비밀번호 앱, 시스템 설정은 추가할 수 없다.
+
 ### 스킬(슬래시 커맨드)
 
 `~/.ash/skills/` 에 Markdown 파일을 둔다. frontmatter 의 `name` 이 `/name` 커맨드가 된다. 사용자가 커맨드 뒤에 쓴 글이 `{{args}}`(또는 `{{input}}`) 자리에 들어가고, 펼쳐진 본문이 LLM 프롬프트가 된다.
@@ -165,6 +193,7 @@ def register(ctx) -> None:
 |---|---|
 | `ctx.agent_tools` | 에이전트 전용 도구 레지스트리(`ToolRegistry`). 여기 넣은 도구는 main 레지스트리에 들어가지 않고, 정의 파일의 `tools` 에 그 이름을 적은 팀 에이전트와 그 에이전트의 담당 서브 에이전트만 받는다 |
 | `ctx.memory` | 장기 기억 서비스(`MemoryService`). 없으면 `None` |
+| `ctx.mcp_audit` | MCP 도구 호출 기록(`McpAudit`). `recent(limit)` 로 읽기만 한다. MCP 서버가 없으면 `None` |
 | `ctx.loops` | 약속 저장소(`OpenLoopStore`). 없으면 `None` |
 | `ctx.add_command(name, handler, description)` | `/name` 슬래시 명령을 더한다. `handler` 는 `async (args: str, scope: MemoryScope) -> str` 이다. 디스패처가 만들어진 뒤에 등록된다 |
 

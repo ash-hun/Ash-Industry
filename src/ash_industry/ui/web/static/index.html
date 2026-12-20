@@ -137,6 +137,13 @@
       </div>
     </section>
 
+    <!-- Jarvis 가 조작하는 Mac 창(app/live-view.js). 작업이 도는 동안만 보인다 -->
+    <section class="hud-card live-card" id="live-card" aria-label="Jarvis 가 조작하는 창" hidden>
+      <div class="panel-head"><span>Live</span><span class="count" id="live-app"></span></div>
+      <button class="live-open" id="live-open" type="button" title="크게 보기" hidden><img id="live-image" alt="Jarvis 가 조작하는 창의 지금 화면"></button>
+      <p class="live-note" id="live-note" hidden></p>
+    </section>
+
     <section class="hud-card log-card">
       <div class="panel-head"><span>Activity</span><span class="count">LOG</span></div>
       <ol class="activity-log" id="activity-log"></ol>
@@ -171,6 +178,8 @@
     </section>
   </div>
 </main>
+
+<dialog class="live-dialog" id="live-dialog" aria-label="Jarvis 가 조작하는 창 크게 보기"><img id="live-large" alt=""></dialog>
 
 <!-- WORKFLOW VIEW — 에이전트 관계 그래프, 최근 위임, 백그라운드 작업 -->
 <section class="view-panel" id="view-workflow" data-view-panel="workflow" aria-label="Workflow" hidden>

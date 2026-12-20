@@ -69,6 +69,7 @@ tools: [read_file, write_file, list_dir]
 | `proactive` | | main 설정 | `false` 면 혼자 먼저 말을 걸지 않고 성찰도 건너뛴다 |
 | `boundaries` | | 경계 없음 | 스스로 할 때의 경계. `ask` 는 목표 차례, 스케줄 작업, 먼저 해 두기에서 하지 않는 도구, `never` 는 어디서도 쓰지 않는 도구다([Goals](../concepts/conversation/goals.md#경계)) |
 | `pet` | | `true` | 데스크톱 앱이 이 에이전트의 펫 창(작은 리액터)을 띄운다. `false` 면 띄우지 않는다 |
+| `hands_over` | | `true` | 담당도 없고 자기 도구로도 할 수 없는 일(Mac 앱 조작 등)을 팀 총괄에게 맡긴다. 감시처럼 실행을 맡지 않는 에이전트는 `false` |
 | `memory` | | 자기 기억만 | `read.edm`, `read.pdm` 에 이 에이전트가 더 읽을 에이전트 id 를 적는다. 사용자 프로필은 적지 않아도 모두 읽는다([Memory Management → 읽기 권한](../concepts/memory.md#읽기-권한)) |
 
 목록에 없는 항목을 넣으면 그 파일은 잘못된 파일로 처리된다.

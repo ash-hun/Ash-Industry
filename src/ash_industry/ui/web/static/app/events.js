@@ -21,6 +21,7 @@ import { hasPhrase } from './phrases.js';
 import { onWake } from './wake.js';
 import { onWorkflowEdge, onJobChanged } from './workflow.js';
 import { onToolArtifacts, onReplyText } from './media.js';
+import { onDesktopTask } from './live-view.js';
 
 const ERROR_FLASH_MS = 3000;
 // thought_end 가 오지 않으면(연결 끊김 등) 이만큼 뒤에 사고 중 표시를 푼다
@@ -303,6 +304,11 @@ export function handleMessage(msg, { replay = false } = {}) {
     // 어느 세션, 어느 에이전트의 도구가 만든 결과물이든 열린 HUD 전부에 온다(SessionRelay). 같은 것은 서버가 한 번만
     case 'artifacts_ready':
       if (!replay) onToolArtifacts(msg.artifacts);
+      break;
+
+    // 어느 세션, 어느 에이전트든 앱 조작 도구가 시작됐다. 열린 HUD 전부에 온다
+    case 'desktop_task':
+      onDesktopTask();
       break;
 
     // 빈 입력창에서 ↑ 로 되가져온 대기 말. 이 화면의 입력창으로

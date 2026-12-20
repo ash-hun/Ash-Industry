@@ -260,7 +260,10 @@ class InfraBuilder:
         from ash_industry.app.extension_loader import ExtensionContext, ExtensionLoader
         from ash_industry.core.tools.tools_registry import ToolRegistry
 
-        ext = ExtensionContext(agent_tools=ToolRegistry(), memory=memory, loops=loops)
+        ext = ExtensionContext(
+            agent_tools=ToolRegistry(), memory=memory, loops=loops,
+            mcp_audit=self._mcp_gate.audit if self._mcp_gate is not None else None,
+        )
         ExtensionLoader(self._settings.plugin.extensions_dir).load(ext)
         return ext
 

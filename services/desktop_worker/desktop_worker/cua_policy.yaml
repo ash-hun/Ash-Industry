@@ -1,0 +1,17 @@
+# Cua Driver 가 받을 호출의 전부. 여기 없는 도구(클릭, 입력, 스크립트, 클립보드, 전체 화면)는 Cua Driver 가 거부한다.
+allow:
+  tools: [list_windows, start_session, end_session]
+  rules:
+    - tool: get_window_state
+      constraints:
+        # 화면을 파일로 남기지 않는다
+        screenshot_out_file: { optional: true, allowed: [] }
+        # 버튼 목록은 손쉬운 사용 권한이 있어야 읽힌다. 권한이 있어도 읽지 않는다
+        include_accessibility_tree: { allowed: [false] }
+    - tool: move_cursor
+      constraints:
+        # desktop 은 사용자의 실제 마우스를 움직인다
+        scope: { optional: true, allowed: [window] }
+        delivery_mode: { optional: true, allowed: [] }
+        # 창을 대상으로 주면 그 앱에 마우스 올림 신호가 간다. 화면 좌표로 포인터 그림만 옮긴다
+        target: { optional: true, allowed: [] }

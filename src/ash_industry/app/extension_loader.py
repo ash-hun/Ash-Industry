@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ash_industry.core.tools.tools_registry import ToolRegistry
     from ash_industry.core.slash.dispatcher import ScopedHandler
     from ash_industry.memory.memory_service import MemoryService
+    from ash_industry.core.policy.mcp_audit import McpAudit
 
 # 확장 이름이 표준 모듈이나 플랫폼 패키지를 덮지 않도록 접두를 붙여 sys.modules 에 넣는다
 EXTENSION_MODULE_PREFIX = "ash_ext_"
@@ -37,6 +38,8 @@ class ExtensionContext:
     agent_tools: "ToolRegistry"
     memory: "MemoryService | None" = None
     loops: "OpenLoopStore | None" = None
+    # MCP 도구 호출 기록(읽기용). mcp_servers 가 없으면 None
+    mcp_audit: "McpAudit | None" = None
     commands: list[ExtensionCommand] = field(default_factory=list)
 
     def add_command(self, name: str, handler: "ScopedHandler", description: str = "") -> None:

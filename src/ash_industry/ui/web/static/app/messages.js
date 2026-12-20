@@ -1,7 +1,7 @@
 // CONVERSATION 카드의 메시지 DOM — 일반 메시지, 💭, 스트리밍 응답, 도구 흔적, 대기 자리표시, 히스토리.
 import { AGENT_NAME } from './brand.js';
 import { escapeHtml, renderMarkdown, attachCopyBtns } from './markdown.js';
-import { showLive, lastLine, CAPTION_HOLD_MS } from './shell.js';
+import { showLive, replaceLive, lastLine, CAPTION_HOLD_MS } from './shell.js';
 import { extractArtifact, showArtifact } from './artifact.js';
 
 const $messages = document.getElementById('messages');
@@ -87,6 +87,7 @@ export function replaceReply(original, polished) {
   toggle.addEventListener('click', () => { showRaw = !showRaw; draw(); });
   draw();
   textEl.after(toggle);
+  replaceLive(lastLine(original), lastLine(polished));
 }
 
 // 먼저 건네는 말과 대기 안내. 사람이 말하듯 에이전트의 보통 답과 같은 모양으로 보인다

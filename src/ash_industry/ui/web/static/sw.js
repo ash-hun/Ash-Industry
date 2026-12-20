@@ -45,6 +45,7 @@ const SHELL = [
   'app/focus.js',
   'app/header.js',
   'app/ion.js',
+  'app/live-view.js',
   'app/main.js',
   'app/markdown.js',
   'app/messages.js',

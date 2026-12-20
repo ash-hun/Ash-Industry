@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| Last Updated | 2026-12-13 |
+| Last Updated | 2026-12-20 |
 | Base URL | `http://localhost:7777` (Docker `web` 프로파일, nginx 가 `/api/`, `/ws`, `/brand.js`, `/manifest.json` 을 백엔드로 프록시하고 `/m/` 에서 모바일 앱 빌드 결과를 서빙. 포트는 127.0.0.1 에만 열리고 밖에서는 `tailscale serve` 로 들어온다) |
 | 데이터 포맷 | JSON (UTF-8) |
 | 인증 | 기본 없음. `ASH_SECURITY__API_KEYS` 가 비어 있지 않으면 `/api/*` 와 `/ws` 가 키를 요구한다 |
@@ -60,6 +60,7 @@
    - [GET /api/mcp/policy](#get-apimcppolicy)
    - [PUT /api/mcp/policy](#put-apimcppolicy)
    - [GET /api/mcp/audit](#get-apimcpaudit)
+   - [GET /api/desktop/live](#get-apidesktoplive)
    - [GET /brand.js](#get-brandjs)
    - [GET /manifest.json](#get-manifestjson)
    - [WS /ws](#ws-ws)
@@ -2576,6 +2577,61 @@ $ curl -s 'http://localhost:7777/api/mcp/audit?limit=2'
 
 ---
 
+### GET /api/desktop/live
+
+Jarvis 가 조작 중인 Mac 창의 그림 한 장. 이어 보려면 받은 뒤 다시 부른다.
+
+#### Endpoint
+
+```
+GET /api/desktop/live
+```
+
+#### 호출 규약
+
+| 항목 | 값 |
+|---|---|
+| Method | `GET` |
+| 인증 | 설정 시 필요 |
+| 요청 Content-Type | 없음 (본문 없음) |
+| 응답 Content-Type | `application/json`, `cache-control: no-store` |
+| 필수 헤더 | 없음 |
+
+#### Request Body
+
+없음.
+
+#### Query / Path 파라미터
+
+없음.
+
+#### Response Body
+
+| 필드 | 타입 | 널 허용 | 설명 |
+|---|---|---|---|
+| `state` | string | 아니오 | `live` 그림이 있다. `idle` 도는 작업이 없거나 화면이 잠겼다. `hidden` 그 앱의 "HUD에 화면 보이기" 가 꺼져 있다. `no_permission` 게이트웨이에 화면 기록 권한이 없다. `browser` 브라우저라 보이지 않는다. `off` `desktop` MCP 서버가 설정에 없다. `error` 워커나 게이트웨이가 답하지 않거나 창을 찍지 못했다 |
+| `app` | string | 아니오 | 조작 중인 앱 이름. 없으면 빈 글 |
+| `image` | string | 아니오 | 창 하나의 JPEG(긴 변 1200px 까지)을 base64 로. `live` 가 아니면 빈 글 |
+
+#### 응답 코드
+
+| 코드 | 의미 | 본문 |
+|---|---|---|
+| `200` | 정상. 그림이 없을 때도 200 이고 까닭은 `state` | 위 스키마 |
+
+#### 호출 예시
+
+```bash
+$ curl -s http://localhost:7777/api/desktop/live
+{"state":"idle","app":"","image":""}
+```
+
+#### 특이사항
+
+**재호출**: 상태를 바꾸지 않는다. 그림은 저장하지 않고 모델에 보내지 않는다.
+
+---
+
 ### GET /brand.js
 
 에이전트 정체성(이름, 명언, 팔레트)을 `window.BRAND` 에 넣는 스크립트. 정적 셸은 에이전트와 무관하고 정체성은 이 라우트로만 들어간다.
@@ -2755,9 +2811,10 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 | `approval_waiting` | `waiting[]{session_id, agent, count}` | 어느 세션이든 기다리는 승인 요청 수가 바뀔 때 열린 연결 전부에 목록 전체를 보낸다. 쌓아 두지 않는다. 화면은 지금 세션이 아닌 항목을 "승인 대기 · 이동" 띠로 보인다 |
 | `queue_changed` | `session_id`, `items[]{id, text}` | 그 세션의 대기열 전체. 담거나 되가져올 때, 다음 턴으로 넘길 때. 화면은 받은 것으로 덮어쓴다 |
 | `queue_delivered` | `session_id`, `items[]{id, text}`, `timestamp` | 대기 말이 모델에게 건네졌다(같은 턴의 도구 결과 뒤, 또는 다음 턴). 화면은 그 자리에 사용자 말로 붙인다. 진행 중인 턴의 재생(`in_flight`)에도 들어간다 |
-| `reply_polished` | `session_id`, `original`, `text`, `timestamp` | 끝난 답의 윤문본(설정 `polish`). `agent_end` 나 `proactive_message{kind:"answer"}` 뒤에 온다. 화면은 `original` 로 끝나는 가장 최근 에이전트 말풍선의 글을 `text` 로 바꾼다. 못 찾거나 이미 바꿨으면 무시한다. 대화 기록은 바뀌지 않는다 |
+| `reply_polished` | `session_id`, `original`, `text`, `timestamp` | 끝난 답의 윤문본(설정 `polish`). `agent_end` 나 `proactive_message{kind:"answer"}` 뒤에 온다. 화면은 `original` 로 끝나는 가장 최근 에이전트 말풍선의 글을 `text` 로 바꾸고, 캡션이 아직 그 답의 마지막 줄이면 함께 바꾼다. 못 찾거나 이미 바꿨으면 무시한다. 대화 기록은 바뀌지 않는다 |
 | `artifacts` | `session_id`, `tool_name`, `artifacts[]{kind, path, title, store, pages}`, `timestamp` | 뒤로 넘긴 턴(선응답 뒤 이어 도는 턴)의 도구가 결과물을 만들었다. 그 턴의 `tool_execution_end` 는 화면에 오지 않아 결과물만 따로 낸다. 화면은 이것을 직접 띄우지 않고 아래 `artifacts_ready` 로 받는다 |
 | `artifacts_ready` | `session_id`, `agent`, `artifacts[]{kind, path, title, store, pages}` | 열린 HUD 전부에 보낸다(SessionRelay). 어느 세션, 어느 에이전트의 도구가 만든 결과물이든(오류 없는 `tool_execution_end.artifacts`, `artifacts`) 사용자가 어느 화면에 있든 결과물 창(문서 창, 플레이어)을 띄운다. 맡긴 쪽과 맡은 쪽이 같은 결과물을 차례로 내므로 같은 `store:path` 는 20초 안에 한 번만 보낸다 |
+| `desktop_task` | 없음 | 열린 HUD 전부에 보낸다. 어느 세션, 어느 에이전트든(`ask_agent` 로 맡긴 일, 뒤로 넘긴 턴 포함) `start_app_task` 나 `run_in_app` 이 시작될 때마다. 화면은 이때부터 `GET /api/desktop/live` 로 조작 중인 창을 받는다. 이미 받고 있으면 그대로 이어진다 |
 | `session_message` | `session_id`, `agent`, `kind`(`proactive` \| `answer`), `text` | 열린 HUD 전부에 보낸다. 먼저 건넨 말과 뒤에서 끝난 답. 에이전트끼리의 대화 세션(`peer-`)과 대기 안내(`filler`)는 보내지 않는다. 화면은 지금 보는 세션 것은 `proactive_message` 로 이미 받았으니 버리고, 다른 세션 것은 활동 줄과 안 읽음 점으로 알린다 |
 | `queue_taken` | `items[]{id, text}` | `queue_take` 의 답. 이 연결에만 |
 | `background_tasks` | `tasks[]{task_id, session_id, agent, label, pending, applied}`, `done`(`{task_id, ok, stopped}` 또는 null) | 어느 세션이든 선응답으로 닫고 뒤에서 이어 도는 턴이 생기거나 끝날 때 열린 연결 전부에 목록 전체를 보낸다. 쌓아 두지 않는다. `done` 은 방금 끝난 작업. `label` 은 요청 앞 60자 |

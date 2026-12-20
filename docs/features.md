@@ -31,6 +31,8 @@
 | `budget` | 에이전트별 하루 추정 비용 상한. 닿으면 모델을 부르지 않고 턴을 닫는다 | `ASH_BUDGET__DAILY_USD`, `~/.ash/budget_spent.jsonl` | 구현됨 |
 | `cli` | `ash-industry` 명령으로 Web HUD 백엔드를 띄우고 시작 세션을 고른다 | `ash-industry [--session <id>] [--agent <id>] [--host] [--port]`, `ash-industry --list-sessions` | 구현됨 |
 | `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림, 공개 Release 자동 업데이트를 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
+| `desktop_guide` | 사용자의 Mac 창에서 글자를 찾아 안내용 포인터로 가리킨다. 화면은 Mac 안에서만 읽고 모델에 보내지 않는다. 클릭과 입력은 하지 않는다 | desktop MCP 서버의 `point_at_text`, `clear_pointer`, `services/desktop_worker` | 구현됨 |
+| `desktop_operator` | 사용자가 허용하고 승인한 Mac 앱에서 버튼을 누르고 글을 넣는다. 보내기, 삭제, 결제 같은 마지막 버튼은 가리키기만 한다 | desktop MCP 서버의 `start_app_task` 등 7개, `services/desktop_gateway`, `services/desktop_worker` | 구현됨(메모 앱으로 확인) |
 | `docparse` | 행정문서(DOCX, XLSX, HWPX, PPTX, HWP 읽기, PDF 는 폼 필드만 쓰기)를 id 가 붙은 구조로 읽고, 서식을 유지한 채 지정한 곳만 고치거나 양식 템플릿을 채우고, 렌더하는 독립 파서 패키지 | `packages/docparse`(`docparse.inspect`, `apply`, `fill`, `render`) | 구현 중 |
 | `docs_mcp` | 행정문서 MCP 서버. 문서 폴더의 문서를 읽고 편집 계획을 보인 뒤 승인된 계획만 새 파일로 저장하고, 등록한 양식 템플릿을 값으로 채운다. 어느 에이전트가 쓸지는 MCP 정책이 정한다 | docs MCP 서버의 `list_documents`, `inspect_document`, `plan_edit`, `apply_edit`, `render_document`, `list_templates`, `get_template_schema`, `register_template`, `fill_template`, `detect_fields`, `create_document`, `make_placeholder_copy` | 구현 중 |
 | `effector` | 셸과 파일 도구를 백엔드 밖 프로세스(`ash-effector`)에서 돌린다. 승인된 호출마다 서명한 capability token(도구, 인자 지문, 만료)이 맞는 인자만 돈다 | `python -m ash_industry.effector serve`, `ASH_EFFECTOR__URL`, `keygen` | 구현됨 |
@@ -78,7 +80,7 @@
 
 ### agent_conversation: 최상위 에이전트 간 대화
 
-**설명**: 최상위 에이전트가 다른 최상위 에이전트에게 일을 맡기거나 물어보고, 에이전트 쌍마다 이어지는 대화 세션에서 답을 받는다. 팀이 둘 이상이면 모든 에이전트의 시스템 프롬프트 끝에 위임 규칙(`TEAM_RULE`)과 자기를 뺀 팀 명단(id, 이름, 담당 설명)이 붙는다. 요청을 받으면 담당 에이전트가 있는지 먼저 보고, 있으면 직접 하지 않고 `ask_agent` 로 맡긴 뒤 답을 전한다(예: main 에게 문서 수정을 시키면 문서 담당에게). MCP 정책 `agents.<id>.servers` 가 막은 서버의 도구는 그 에이전트의 도구 목록에서도 빠져(`McpGate.hidden_tools`), 직접 하려다 막히는 대신 담당에게 맡긴다.
+**설명**: 최상위 에이전트가 다른 최상위 에이전트에게 일을 맡기거나 물어보고, 에이전트 쌍마다 이어지는 대화 세션에서 답을 받는다. 팀이 둘 이상이면 모든 에이전트의 시스템 프롬프트 끝에 위임 규칙(`TEAM_RULE`)과 자기를 뺀 팀 명단(id, 이름, 담당 설명)이 붙는다. 요청을 받으면 담당 에이전트가 있는지 먼저 보고, 있으면 직접 하지 않고 `ask_agent` 로 맡긴 뒤 답을 전한다(예: main 에게 문서 수정을 시키면 문서 담당에게). MCP 정책 `agents.<id>.servers` 가 막은 서버의 도구는 그 에이전트의 도구 목록에서도 빠져(`McpGate.hidden_tools`), 직접 하려다 막히는 대신 담당에게 맡긴다. 담당도 없고 자기 도구로도 할 수 없는 일(Mac 앱 조작 등)은 못 한다고 끝내지 않고 팀 총괄에게 맡긴다(`HAND_OVER_RULE`). 감시처럼 실행을 맡지 않는 에이전트는 정의 파일의 `hands_over: false` 로 이 규칙을 뺀다.
 
 **입력과 결과**
 
@@ -93,7 +95,7 @@
 | 파일 | 층 | 역할 |
 |---|---|---|
 | `src/ash_industry/app/agent_conversation.py` | app | `ask_agent` 도구와 에이전트 쌍 대화 세션 규칙 |
-| `src/ash_industry/app/agent_profile.py` | app | 위임 규칙 `TEAM_RULE`, 팀 명단 `team_rule`, 프로필에 붙이는 `with_team` |
+| `src/ash_industry/app/agent_profile.py` | app | 위임 규칙 `TEAM_RULE`, 총괄에게 넘기는 규칙 `HAND_OVER_RULE`, 팀 명단 `team_rule`, 프로필에 붙이는 `with_team` |
 | `src/ash_industry/core/policy/mcp_gate.py` | core | `hidden_tools`: 에이전트가 어떤 인자로도 못 쓰는 MCP 도구 |
 
 **테스트**
@@ -396,6 +398,110 @@
 
 ---
 
+### desktop_guide: 화면 안내
+
+**설명**: "다크 모드 어디서 켜?" 처럼 물으면 에이전트가 찾을 글자를 정하고, 워커가 그 앱의 창을 Mac 안에서 읽어 그 자리에 안내용 포인터를 띄운다. 창의 그림, 제목, 읽은 글은 모델에도 로그에도 남기지 않는다. 컨테이너는 Mac 화면을 볼 수 없어 호스트 워커(`services/desktop_worker`, 127.0.0.1:8772)가 맡고 백엔드는 MCP 로 붙는다. 워커는 Cua Driver(MIT, 0.79.3 고정)를 제한 정책과 함께 띄워 창 목록, 창 하나의 그림, 포인터 그림 옮기기만 시킨다. macOS 권한은 화면 기록만 준다. 손쉬운 사용 권한이 없으므로 워커를 거치지 않아도 이 앱으로는 클릭할 수 없다.
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| `point_at_text(texts, app?, nth?)` | 그 앱의 창에서 `texts`(1~8개, 맞을 것 같은 순서)를 찾아 포인터를 띄우고, 앱 이름, 찾은 `texts` 항목, 같은 글이 몇 곳인지만 돌려준다. `app` 을 비우면 HUD 를 뺀 맨 앞 창. 실제 마우스는 움직이지 않는다. 포인터는 15초쯤 뒤 사라진다 |
+| 글자가 없음 | 포인터를 띄우지 않고 "보이지 않는다"만 돌려준다. 화면에 있는 다른 글은 주지 않는다 |
+| `clear_pointer()` | 포인터를 지운다. 없으면 그대로 |
+| 비밀번호 관리 앱(1Password, 암호, 키체인 접근 등)과 `DESKTOP_EXCLUDED_APPS` | 읽지 않고 거절 |
+| 창이 닫힘, 다른 스페이스, 다른 창에 가림 | 가리키지 않고 이유와 다음 할 일을 오류로 돌려준다 |
+| 접근 키가 없거나 틀림 | 401. 키 없이는 워커가 뜨지 않는다 |
+| 알림 실행(`run_kind: notify`)과 성찰의 자율 행동 | 도구를 쓸 수 없다. 두 도구 모두 읽기가 아닌 것으로 표시해 정책의 `write` 로 다룬다 |
+
+**처리 흐름**: 백엔드 `MCPToolWrapper` 가 호출마다 워커에 붙는다. `desktop_server` 가 접근 키를 보고 `ScreenService.point` 를 부른다. `choose_window` 로 창을 고르고, `CuaClient.capture` 로 원래 크기의 그림을 메모리에 받아, `TextReader` 가 macOS 글자 인식(Vision)으로 글과 자리를 읽는다. `find_text` 는 똑같은 줄, 글을 품은 줄, 비슷한 줄(획 하나 오인식) 순으로 찾는다. 창 목록을 다시 받아 옮겨졌거나 가려졌는지 보고(`is_covered`) `to_screen` 좌표로 포인터를 옮긴다. 그림과 읽은 글은 호출이 끝나면 버린다.
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `services/desktop_worker/desktop_worker/desktop_server.py` | 호스트 워커 | MCP 도구 둘, 접근 키 검사, 거절 사유를 모델에 전달, 글자 인식 미리 올리기 |
+| `services/desktop_worker/desktop_worker/screen_service.py` | 호스트 워커 | 창 읽기부터 가리키기까지의 순서, 포인터 하나 유지 |
+| `services/desktop_worker/desktop_worker/text_reader.py` | 호스트 워커 | macOS 글자 인식으로 그림에서 글과 자리를 읽는다 |
+| `services/desktop_worker/desktop_worker/screen_rules.py` | 호스트 워커 | 순수 규칙: 창 고르기, 제외 앱, 글자 찾기, 좌표 변환, 가림 |
+| `services/desktop_worker/desktop_worker/cua_client.py` | 호스트 워커 | Cua Driver 를 정책과 함께 띄우고 부른다. 통계 전송 끔, 환경변수는 다섯 개만 넘김 |
+| `services/desktop_worker/desktop_worker/cua_policy.yaml` | 호스트 워커 | Cua Driver 가 받을 호출의 허용 목록 |
+| `services/desktop_worker/desktop_worker/worker_config.py` | 호스트 워커 | `DESKTOP_PORT`, `DESKTOP_HOME`, `DESKTOP_ACCESS_KEY`, `DESKTOP_EXCLUDED_APPS`, `DESKTOP_SKIP_APPS`, `DESKTOP_CUA_PATH`. launchd 로 띄우면 `~/.ash/desktop-worker/worker.env` 에 적는다 |
+| `services/desktop_worker/setup.sh`, `run.sh`, `install-launchd.sh` | infra | 환경과 Cua Driver 설치(체크섬, 서명 확인), 접근 키 생성, 로그인 때 실행 |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `services/desktop_worker/tests/test_screen_rules.py`, `test_screen_service.py`, `test_cua_client.py`, `test_worker_config.py`, `test_text_reader.py`(macOS 에서만) |
+| 통합 | `services/desktop_worker/tests/test_desktop_server.py`(접근 키, 도구 둘, 답과 거절 글에 화면 내용이 없는지) |
+
+**멱등**: `setup.sh` 와 `install-launchd.sh` 는 다시 돌려도 같은 상태다. 있는 키와 Cua Driver 는 바꾸지 않는다. 같은 자리를 두 번 가리키면 포인터는 하나다.
+
+**제약과 미구현**: 질문, 앱 이름, 찾는 글, 찾았는지와 몇 곳인지는 모델 제공자에게 가고 대화 기록에 남는다. 글자 없는 아이콘은 찾지 못하고, 스위치는 옆의 이름을 가리킨다. 화면에 적힌 내용을 묻는 질문에는 답하지 못한다. 워커가 뜬 뒤 첫 인식은 15초쯤 걸려 미리 올리고, 올린 뒤 메모리를 200MB 쯤 쓴다. auto mode 가 켜진 에이전트는 묻지 않고 찾는다. `run_kind: act` 로 적은 예약 작업도 쓸 수 있다. 제외 앱은 앱 이름으로 가려 이름을 바꾼 앱은 걸리지 않는다. 화면 기록 권한은 Cua Driver 앱에 붙으므로 같은 사용자로 도는 다른 프로그램이 그 앱을 띄워 화면을 찍을 수 있다. 클릭과 입력, 연속 화면, 여러 자리 표시는 없다.
+
+---
+
+### desktop_operator: 화면 조작
+
+**설명**: "메모에 장보기 목록 적어 줘" 처럼 시키면 에이전트가 허용된 앱을 열어 버튼을 누르고 글을 넣는다. 손쉬운 사용 권한은 macOS 앱 `Ash Desktop Gateway`(`services/desktop_gateway`) 하나만 갖고, 허용 여부도 전부 그 앱이 정한다. 백엔드, 워커, 다른 프로그램은 요청만 할 수 있고 누가 보냈든 같은 검사를 거친다. 마우스와 키보드 신호를 만들지 않고 화면 요소에 직접 동작을 시키므로 Enter 나 단축키가 나갈 길이 없다.
+
+**판정 순서**
+
+| 순서 | 검사 | 거절하는 때 |
+|---|---|---|
+| 1 | 준비 | 메뉴에서 껐음, 손쉬운 사용 권한 없음, 화면 잠김, 다른 작업이 도는 중 |
+| 2 | 금지 앱 | 터미널, 코드 편집기, 비밀번호 앱, 시스템 설정, 자동화 앱, CuaDriver, HUD 앱, 게이트웨이. 목록에 있어도 거절 |
+| 3 | 허용 목록 | 고유 ID 와 개발사 서명 조건이 모두 맞지 않음. 목록을 읽지 못하면 전부 거절 |
+| 4 | 작업 승인 | Touch ID 나 로그인 암호로 작업마다 한 번. auto mode 와 무관하다. 거절하면 60초 동안 다시 묻지 않는다 |
+| 5 | 동작 | 앱에 허용하지 않은 동작, 비밀번호 칸, 한 줄 칸의 줄바꿈, 허용하지 않은 사이트, 시간(기본 5분, 최대 15분)이나 100번을 넘음 |
+| 6 | 실행 직전 | 서명, 버튼 이름, 허용 목록이 그 사이 바뀜, 사용자가 그 앱을 직접 씀 |
+
+**입력과 결과**
+
+| 입력 | 결과 |
+|---|---|
+| `list_allowed_apps()` | 허용한 앱과 동작, 화면 글을 읽을 수 있는지, 허용 사이트 |
+| `request_app(app)` | Mac 에 허용 목록 창을 띄우고 그 앱을 올려 둔다. 사용자가 본인 확인을 거쳐 저장해야 쓸 수 있다 |
+| `start_app_task(app, goal, minutes?, url?)` | 승인되면 앱을 열고 작업 번호를 준다. 25초 안에 답이 없으면 "승인 대기"이고, 같은 인자로 다시 부르면 이어 기다린다. 도는 작업과 같은 인자면 같은 번호 |
+| `find_in_app(task, texts)` | 몇 곳에 있는지, 종류와 어림 자리. 찾지 않은 글은 주지 않는다 |
+| `run_in_app(task, steps, finish?)` | 누르기와 입력을 10개까지 차례로 한다. 검사는 동작마다 따로 하고, 막히면 거기서 멈춰 어디까지 했는지 알린다. 누른 뒤의 입력은 화면이 바뀐 다음에만 한다(2초 안에 안 바뀌면 입력하지 않는다). 같은 이름이 여럿이면 켜진 것, 커서가 있는 칸, 하나뿐인 버튼이나 메뉴를 고르고 그래도 여럿이면 자리를 알려 준다. 마지막 버튼과 확인 창의 버튼(취소, 닫기 제외)은 테두리로 가리키고 멈춘다. 입력은 칸의 끝에 넣고 이미 적힌 글은 덮어쓰지 않는다. `finish` 면 다 한 뒤 작업을 끝낸다 |
+| `read_app(task)` | 화면 글(12,000자까지). 그 앱에 "화면 글을 Anthropic에 보내기" 를 켰을 때만 |
+| `finish_app_task(task)` | 작업을 끝낸다. 이미 끝났으면 그대로 |
+
+**처리 흐름**: 백엔드가 MCP 로 `desktop_worker` 를 부르고, `GatewayClient` 가 `~/.ash/desktop-gateway/gateway.sock`(0600, 같은 사용자만)으로 한 줄 JSON 을 보낸다. `TaskService` 가 동작마다 허용 목록을 다시 읽고 `AppDriver` 로 화면을 새로 읽어, `judgePress`, `checkType` 이 허용한 것만 실행한다. 누르거나 입력하기 전에 Jarvis 의 커서(`AgentCursor`)가 그 자리로 움직인다. 화면에 그린 그림이라 사용자의 마우스는 움직이지 않고, 조작 중인 앱 창이 있는 데스크탑에만 보인다. 앱을 앞으로 가져오지 않으므로 사용자는 다른 앱이나 다른 데스크탑에서 일할 수 있다. 조작 중인 앱을 사용자가 직접 쓰면 작업이 끝나고, 이어서 하려면 다시 승인받는다.
+
+**작업 화면 보기**: 작업이 도는 동안 HUD 왼쪽 열의 LIVE 카드에 조작 중인 앱 창이 1초에 네댓 장씩 보인다. HUD 가 `GET /api/desktop/live` 를 부르면 `DesktopLive` 가 워커의 `/live` 로, 워커가 게이트웨이의 `frame` 으로 옮긴다. 게이트웨이가 승인된 작업이 도는지, 그 앱에 "HUD에 화면 보이기"(기본 꺼짐)를 켰는지 장마다 다시 보고, 그 창 하나만 찍어(`WindowCamera`) Jarvis 커서를 그려 넣는다. 다른 데스크탑에 있는 창도 찍힌다. 그림은 모델에 보내지 않도록 MCP 도구로 내지 않고, 파일과 대화 기록에도 남기지 않는다. 작업이 끝나거나 멈추면 그림도 바로 끊긴다.
+
+**허용 목록**: 게이트웨이가 만든 키체인 항목에 둔다. 메뉴 막대의 "허용 앱 목록" 창에서만 바꾸고, 저장할 때 Touch ID 나 암호를 묻는다. 새 앱은 찾기만 켜진 채로 들어간다. 개발사 서명이 없는 앱은 넣을 수 없다.
+
+**구현 파일**
+
+| 파일 | 층 | 역할 |
+|---|---|---|
+| `services/desktop_gateway/Sources/GatewayRules/` | Mac 앱 | 순수 규칙: 금지 앱, 허용 앱 찾기, 사이트, 이름 찾기, 마지막 버튼, 입력 |
+| `services/desktop_gateway/Sources/TaskApproval/` | Mac 앱 | 작업 하나의 승인, 시간과 횟수, 멈춤(`TaskService`), 본인 확인(`OwnerCheck`) |
+| `services/desktop_gateway/Sources/AllowlistStore/` | Mac 앱 | 허용 목록 저장, 앱 파일에서 서명 조건 읽기 |
+| `services/desktop_gateway/Sources/AppControl/` | Mac 앱 | 앱 열기, 요소 읽기, 누르기, 글 넣기, 테두리. 창 찍기. 손쉬운 사용과 화면 기록 권한을 쓰는 유일한 곳 |
+| `services/desktop_gateway/Sources/GatewayApp/` | Mac 앱 | 소켓, 요청 검사, 메뉴 막대, 허용 목록 창, 동작 기록(`~/.ash/desktop-gateway/actions.jsonl`) |
+| `src/ash_industry/app/desktop_live.py` | service | 워커에서 그림 한 장을 받아 넘긴다(`DesktopLive`) |
+| `src/ash_industry/ui/web/router/desktop_router.py`, `static/app/live-view.js` | ui | `GET /api/desktop/live`, LIVE 카드와 크게 보기 |
+| `services/desktop_gateway/build.sh` | infra | 빌드, 인증서 서명, `/Applications` 설치, 로그인 때 실행 |
+| `services/desktop_worker/desktop_worker/gateway_client.py`, `operator_tools.py` | 호스트 워커 | 게이트웨이에 요청 전달, MCP 도구 7개 |
+
+**테스트**
+
+| 종류 | 파일 |
+|---|---|
+| 단위 | `services/desktop_gateway/Tests/GatewayRulesTests`, `AllowlistStoreTests`(`swift test`, macOS), `tests/unit/test_desktop_operator_desktop_live.py` |
+| 통합 | `services/desktop_gateway/Tests/TaskApprovalTests`(승인부터 실행까지, 앱 조작은 대역), `services/desktop_worker/tests/test_gateway_client.py` |
+
+**멱등**: `build.sh` 는 다시 돌려도 같은 상태이고 서명의 신원도 같아 권한이 유지된다. 시작과 끝내기는 다시 불러도 같다. 누르기와 입력은 부를 때마다 실행된다(`# idempotent`).
+
+**제약과 미구현**: 이름을 알려 주지 않는 버튼은 누르지 못한다. 다른 데스크탑의 창을 찾고 커서를 거기 놓는 데는 macOS 의 비공개 함수를 쓴다(`WindowFinder`, `SpacePlacer`, `# ponytail`). 다른 앱의 창을 데스크탑 사이로 옮기는 것은 macOS 가 막아, 앱이 열릴 데스크탑은 사용자가 Dock 에서 정한다. "다음" 처럼 평범한 이름이 실제로는 전송이나 삭제인 버튼은 가리지 못하므로 앱마다 "직접 누를 버튼" 을 더한다. 같은 사용자로 도는 프로그램이 키체인 항목을 지우고 새로 만들면 목록을 바꿔 놓을 수 있지만, 금지 앱과 작업 승인은 그대로 걸린다. 어느 에이전트가 쓸 수 있는지는 MCP 정책(`mcp_policy.yaml` 의 `agents`)과 프로필의 `tools` 가 정하고, 못 쓰는 에이전트는 `ask_agent` 로 쓸 수 있는 에이전트에게 맡긴다. 작업은 Mac 전체에서 한 번에 하나다. 브라우저의 주소창과 탭은 조작하지 않는다. 브라우저 창은 허용하지 않은 사이트의 탭이 비쳐 LIVE 카드에 보이지 않는다(`# ponytail`). LIVE 카드는 어느 에이전트가 시킨 작업이든 열린 HUD 전부에 뜨고(WS `desktop_task`), HUD 접근 키가 있으면 다른 기기에서도 보인다. 동작 기록에는 요청한 버튼 이름과 앱 이름이 남고 입력한 글과 읽은 글은 남지 않는다. 다른 사람에게 앱을 나눠 주려면 Developer ID 인증서와 공증이 필요하다.
+
+---
+
 ### docparse: 행정문서 파서
 | 단위 | `desktop/test/window_hide.test.js` (`npm test`) |
 
@@ -601,6 +707,7 @@
 | `register(ctx)` 의 `ctx.agent_tools.register(tool)` | 에이전트 전용 도구 하나 |
 | `ctx.add_command(name, handler, description)` | `/<name>` 명령. handler 는 `(args, scope) -> str` |
 | `ctx.memory`, `ctx.loops` | 사용자 기억과 약속 저장소. 없으면 None 이고 확장이 그 도구를 빼면 된다 |
+| `ctx.mcp_audit` | MCP 도구 호출 기록(`McpAudit.recent`). 읽기만 한다. MCP 서버가 없으면 None |
 | 확장 하나가 import 나 `register` 에서 실패 | 경고 로그 `extension_failed` 만 남기고 다음 확장을 읽는다. 기동은 막지 않는다 |
 | 디렉터리가 없음 | 아무것도 읽지 않는다 |
 
@@ -893,7 +1000,7 @@
 | 스케줄, 목표 작업 | 같은 문을 쓴다. 물을 사람이 없어 ask 도구는 실행하지 않고 로그에 남긴다. 그 에이전트의 auto mode 가 켜져 있으면 허용하고 호출 기록에 `auto` 줄을 남긴다 |
 | `GET /api/mcp/policy`, `PUT /api/mcp/policy`, `GET /api/mcp/audit` | 정책 문서와 도구별 지금 판정(`agent` 쿼리의 에이전트 기준, 기본 main), 정책 통째 교체(검증 뒤 파일에 쓰고 바로 적용), 최근 호출 기록(`docs/api_spec.md`) |
 | SET 화면 MCP 표 | 도구마다 모드, 시간당 상한, 인자 고정을 고치고 SAVE. 아래에 최근 호출 50건(`docs/view_spec.md`) |
-| `~/.ash/mcp_audit.jsonl`(`security.mcp_audit_path`) | 판정 줄(`call`: 시각, 에이전트, 서버, 도구, 판정, 이유, 인자 요약), auto mode 가 ask 판정을 묻지 않고 허용한 줄(`auto`: 에이전트, 서버, 도구. 판정 줄 바로 뒤), 결과 줄(`result`: 성공 여부, 오류 200자). 비밀값처럼 보이는 인자는 `***`. 최근 500줄을 메모리에 두고 파일은 1000줄에서 500줄로 다시 쓴다 |
+| `~/.ash/mcp_audit.jsonl`(`security.mcp_audit_path`) | 판정 줄(`call`: 시각, 에이전트, 서버, 도구, 판정, 이유, 인자 요약), auto mode 가 ask 판정을 묻지 않고 허용한 줄(`auto`: 에이전트, 서버, 도구. 판정 줄 바로 뒤), 결과 줄(`result`: 성공 여부, 오류 200자. 서버가 거절이나 오류로 답한 것도 실패로 남는다). 비밀값처럼 보이는 인자는 `***`. 최근 500줄을 메모리에 두고 파일은 1000줄에서 500줄로 다시 쓴다 |
 | HUD TOOLS 목록과 `/api/tools` 의 `approval` | MCP 도구는 정책 판정이 ask 일 때 🔒 |
 
 **처리 흐름**: `MCPToolLoader` 가 도구를 `McpGate` 에 색인(서버, 종류), 세션별 `DefaultSandbox.decide` 가 위험 명령 검사 다음에 `McpGate.evaluate`(순수 `mcp_policy.decide` + 기록), deny 면 `policy`, ask 면 기존 승인 흐름, allow 면 실행, `MCPToolWrapper` 가 결과를 기록 순. `PUT` 은 `mcp_router` 가 pydantic 으로 검증해 `McpGate.update`(저장 + 적용).
@@ -2141,7 +2248,7 @@
 
 | 입력 | 결과 |
 |---|---|
-| HUD 대화의 답이 끝남(400자 이상 6000자 이하, 코드 블록 절반 이하) | 답은 그대로 나가고, 뒤이어 `reply_polished{original, text}` 가 온다. 말풍선이 다듬은 글로 바뀌고 `원문 보기` 버튼이 붙는다 |
+| HUD 대화의 답이 끝남(400자 이상 6000자 이하, 코드 블록 절반 이하) | 답은 그대로 나가고, 뒤이어 `reply_polished{original, text}` 가 온다. 말풍선이 다듬은 글로 바뀌고 `원문 보기` 버튼이 붙는다. 그 답의 마지막 줄을 보이던 리액터 캡션도 바뀐다 |
 | 뒤로 넘긴 턴(`turn_detach`)의 답 | 끝난 답을 같은 방식으로 윤문한다. 선응답은 윤문하지 않는다 |
 | 윤문본에 원문에 없는 숫자, 코드, 주소, 경로, 서식이 있거나, 코드 블록이 달라졌거나, 1.2배보다 길어짐 | 버린다. 화면은 원문 그대로다 |
 | 모델 실패, 60초 초과, 출력이 잘림, 고칠 곳 없음 | 원문 그대로다 |
@@ -2161,6 +2268,7 @@
 | `src/ash_industry/app/agent_profile.py` | app | 에이전트마다 `ReplyPolisher` 조립(`reply_polisher`), 개성과 업무 지시(`traits`) |
 | `src/ash_industry/core/session.py` | core | 답이 나간 뒤 윤문을 띄우고 이벤트 내기 |
 | `src/ash_industry/ui/web/static/app/messages.js` | ui | 말풍선 바꾸기와 `원문 보기`(`replaceReply`) |
+| `src/ash_industry/ui/web/static/app/shell.js` | ui | 리액터 캡션 바꾸기(`replaceLive`) |
 
 **테스트**
 

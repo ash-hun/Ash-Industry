@@ -145,6 +145,10 @@ def test_team_rule_lists_teammates_except_self_and_marks_main():
     for_clerk = team_rule("clerk", [main, clerk])
 
     assert for_main.startswith(TEAM_RULE) and for_main.endswith("팀:\n- clerk: Clerk: 행정문서 담당")
+    # 총괄에게 넘기는 규칙은 총괄이 아닌 에이전트에게만, 실행을 맡지 않는 에이전트에게는 없다
+    assert "총괄 main 에게" in for_clerk and "총괄 main 에게" not in for_main
+    watcher = replace(clerk, hands_over=False)
+    assert "총괄 main 에게" not in team_rule("clerk", [main, watcher])
     assert for_clerk.endswith(f"팀:\n- main: {main.name} (팀 총괄)") and "clerk:" not in for_clerk
 
 

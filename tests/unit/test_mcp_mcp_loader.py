@@ -2,6 +2,7 @@
 
 import sys
 import pytest
+import socket
 import asyncio
 import contextlib
 from types import SimpleNamespace
@@ -164,10 +165,10 @@ class _FakeHttpMcp:
 
 
 class _FakeStreamableMcp(_FakeHttpMcp):
-    """streamable_http_client 와 create_mcp_http_client 대역. 헤더는 http 클라이언트 쪽에 간다."""
+    """streamable_http_client 와 _http_client 대역. 헤더는 http 클라이언트 쪽에 간다."""
 
     @contextlib.asynccontextmanager
-    async def create_mcp_http_client(self, headers=None):  # type: ignore[no-untyped-def]
+    async def http_client(self, headers=None):  # type: ignore[no-untyped-def]
         self.headers.append(headers)
         yield "http-client"
 
@@ -181,7 +182,7 @@ class _FakeStreamableMcp(_FakeHttpMcp):
 def streamable_mcp(monkeypatch):
     def install(blocks: list) -> _FakeStreamableMcp:  # type: ignore[type-arg]
         fake = _FakeStreamableMcp(blocks)
-        monkeypatch.setattr("mcp.client.streamable_http.create_mcp_http_client", fake.create_mcp_http_client)
+        monkeypatch.setattr("ash_industry.core.tools.mcp_loader._http_client", fake.http_client)
         monkeypatch.setattr("mcp.client.streamable_http.streamable_http_client", fake.streamable_http_client)
         monkeypatch.setattr("mcp.ClientSession", fake.session)
         return fake
@@ -304,3 +305,56 @@ async def test_call_mcp_tool_result_separates_images_from_text(http_mcp, blocks,
 
     assert result.text == text and len(result.images) == images
     assert await call_mcp_tool(server, "t", {}) == text
+
+
+async def test_http_client_retries_only_failed_connections():
+    from ash_industry.core.tools.mcp_loader import _http_client
+
+    seen: list[bytes] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        seen.append(await reader.readuntil(b"\r\n\r\n"))
+        if len(seen) == 1:
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+        writer.close()
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    async with _http_client({"Authorization": "Bearer k"}) as client:
+        sending = asyncio.create_task(client.post(f"http://127.0.0.1:{port}/mcp"))
+        await asyncio.sleep(0.2)
+        server = await asyncio.start_server(serve, "127.0.0.1", port)
+        async with server:
+            assert (await sending).status_code == 200
+            assert b"Bearer k" in seen[0]
+            # 연결된 뒤에 끊긴 요청은 이미 실행됐을 수 있어 다시 보내지 않는다
+            with pytest.raises(Exception, match="disconnected"):
+                await client.post(f"http://127.0.0.1:{port}/mcp")
+            assert len(seen) == 2
+
+
+async def test_a_refusal_from_the_server_is_recorded_as_a_failure_with_its_reason(monkeypatch, tmp_path):
+    from ash_industry.core.policy.mcp_policy_store import McpPolicyStore
+    from ash_industry.core.policy.mcp_audit import McpAudit
+    from ash_industry.core.policy.mcp_gate import McpGate
+    from ash_industry.core.tools import mcp_loader
+
+    answers = [
+        SimpleNamespace(content=[SimpleNamespace(text="목록에 없다")], is_error=True),
+        SimpleNamespace(content=[SimpleNamespace(text="목록에 없다")], isError=True),
+        SimpleNamespace(content=[SimpleNamespace(text="됐다")], is_error=False),
+    ]
+
+    async def call(*_):
+        return mcp_loader._result_of(answers.pop(0))
+
+    monkeypatch.setattr(mcp_loader, "call_mcp_tool_result", call)
+    gate = McpGate(McpPolicyStore(str(tmp_path / "p.yaml")), McpAudit(None))
+    gate.register("run_in_app", "desktop")
+    tool = mcp_loader.MCPToolWrapper(MCPServerConfig(name="desktop"), "run_in_app", "", {}, gate=gate)
+    results = [await tool.execute(str(i), {}) for i in range(3)]
+    assert [r.is_error for r in results] == [True, True, False]
+    refused = (False, "목록에 없다")
+    assert [(e["ok"], e["error"]) for e in gate.audit.recent()] == [(True, ""), refused, refused]

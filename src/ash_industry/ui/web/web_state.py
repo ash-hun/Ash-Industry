@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from ash_industry.core.workflow.workflow_tracker import MAX_EDGES, WorkflowTracker
 from ash_industry.core.notify.dedupe import SPOKEN_DEDUPE_SEC, RecentOnce
+from ash_industry.app.desktop_live import DESKTOP_SERVER, OPERATOR_TOOLS
 from ash_industry.core.scheduler.notice_store import PendingNoticeStore
 from ash_industry.voice.phrases import load_phrase_texts, load_phrases
 from ash_industry.voice.english import Translate, make_llm_translator
@@ -39,6 +40,7 @@ logger = get_logger(__name__)
 
 WORKFLOW_EVENT = "workflow_changed"
 JOB_EVENT = "job_changed"
+DESKTOP_EVENT = "desktop_task"
 
 
 def _now_ms() -> int:
@@ -102,6 +104,9 @@ class WebState:
         self.loop_lag = LoopLagMonitor()
         self.platform_metrics = self._build_platform_metrics()
         self.registry.on_open(self._watch_workflow)
+        # 앱 조작은 맡긴 세션이나 뒤로 넘긴 턴에서도 돈다. 세션 이벤트로는 다 잡히지 않아 도구가 도는 자리에서 듣는다
+        if assembly.ctx.mcp_gate is not None:
+            assembly.ctx.mcp_gate.on_start(self._on_mcp_start)
         # 에이전트끼리 묻는 도구가 받는 쪽 세션을 이 화면의 세션 목록에 열게 한다
         from ash_industry.app.agent_conversation import ASK_AGENT_TOOL, AskAgentTool
 
@@ -326,6 +331,10 @@ class WebState:
             self.jobs.load(await self.workflow_store.jobs())
         except Exception as exc:
             logger.warning(f"[Workflow] history not restored: {exc!r}")
+
+    async def _on_mcp_start(self, server: str, tool: str) -> None:
+        if server == DESKTOP_SERVER and tool in OPERATOR_TOOLS:
+            await self.broadcast_live({"type": DESKTOP_EVENT})
 
     async def broadcast_live(self, payload: dict[str, object]) -> None:
         """열린 HUD 에만 보낸다. 지금 상태를 알리는 것이라 아무도 없으면 버린다."""

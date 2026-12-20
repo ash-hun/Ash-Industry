@@ -60,6 +60,7 @@ setLinkState(false);
 // ── Reactor caption ───────────────────────────────────────────────────────────
 // 쉴 때는 명언, 응답·proactive 메시지가 오면 그 한 줄. 잠시 뒤 명언으로 돌아간다.
 let _captionTimer = null;
+let _liveLine = null;  // 지금 캡션에 있는 말. 명언이면 null
 
 function setCaption(text, kind) {
   const swap = () => {
@@ -73,15 +74,27 @@ function setCaption(text, kind) {
 
 export function showQuote() {
   clearTimeout(_captionTimer);
+  _liveLine = null;
   setCaption(QUOTE, 'quote');
 }
 
 export function showLive(text, holdMs = 0) {
   clearTimeout(_captionTimer);
+  _liveLine = text;
   setCaption(text, 'live');
   if (holdMs) _captionTimer = setTimeout(showQuote, holdMs);
   // 데스크톱 펫의 말풍선. 잠시 머무는 줄(holdMs)만. 스트리밍 중 매 조각마다 바뀌는 줄은 보내지 않는다
   if (holdMs && text) window.dispatchEvent(new CustomEvent('ash:caption', { detail: text }));
+}
+
+// 윤문본이 왔다. 캡션이 아직 그 답의 줄일 때만 바꾸고 머무는 시간을 새로 센다.
+// 펫에는 알리지 않는다. 같은 답으로 말풍선이 두 번 뜬다
+export function replaceLive(oldLine, newLine) {
+  if (!newLine || _liveLine !== oldLine || newLine === oldLine) return;
+  clearTimeout(_captionTimer);
+  _liveLine = newLine;
+  setCaption(newLine, 'live');
+  _captionTimer = setTimeout(showQuote, CAPTION_HOLD_MS);
 }
 
 // 마크다운 기호를 걷어낸 마지막 비어 있지 않은 줄. 스트리밍 중 반쯤 온 링크("[이름](")도 글자만 남긴다

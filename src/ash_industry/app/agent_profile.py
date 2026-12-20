@@ -41,6 +41,12 @@ TEAM_RULE = (
     " 담당이 없는 일만 직접 한다. 다른 에이전트에게서 받은 일은 보낸 에이전트에게 되돌리지 않는다."
 )
 
+# 총괄이 아닌 에이전트에게만. 앱 조작처럼 총괄만 가진 도구가 필요한 일을 못 한다고 끝내지 않게 한다
+HAND_OVER_RULE = (
+    " 담당이 없고 네 도구로도 할 수 없는 일(사용자의 Mac 앱에 적거나 누르는 일 등)은 못 한다고 하거나 되묻지 말고"
+    " ask_agent 로 팀 총괄 {lead} 에게 사용자의 말 그대로 맡긴다."
+)
+
 ProactivityFactory = Callable[["EmitProactive"], "ProactivityCore"]
 
 
@@ -52,13 +58,17 @@ def compose_system_prompt(persona: str, instructions: str | None) -> str:
 
 def team_rule(agent_id: str, profiles: Iterable["AgentProfile"]) -> str:
     """이 에이전트가 읽을 위임 규칙과 자기를 뺀 팀 명단. 동료가 없으면 빈 문자열. 순수 함수."""
+    profiles = list(profiles)
+    keeps = any(p.agent_id == agent_id and not p.hands_over for p in profiles)
+    lead = None if keeps else next((p.agent_id for p in profiles if p.is_main and p.agent_id != agent_id), None)
     roster = [
         f"- {p.agent_id}: {p.name}{' (팀 총괄)' if p.is_main else ''}" + (f": {p.description}" if p.description else "")
         for p in profiles if p.agent_id != agent_id
     ]
     if not roster:
         return ""
-    return TEAM_RULE + "\n팀:\n" + "\n".join(roster)
+    hand_over = HAND_OVER_RULE.format(lead=lead) if lead else ""
+    return TEAM_RULE + hand_over + "\n팀:\n" + "\n".join(roster)
 
 
 @dataclass(frozen=True)
@@ -81,6 +91,8 @@ class AgentProfile:
     never_tools: tuple[str, ...] = ()
     # 데스크톱 앱의 펫 창. 정의 파일에서 끌 수 있고 main 은 항상 켜진다
     pet: bool = True
+    # 담당도 도구도 없는 일을 팀 총괄에게 넘길지. 감시처럼 실행을 맡지 않는 에이전트는 끈다
+    hands_over: bool = True
 
     @property
     def is_main(self) -> bool:
