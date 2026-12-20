@@ -62,6 +62,7 @@ const config: Config = {
             {label: 'GitHub', href: 'https://github.com/ash-hun/Ash-Industry'},
             {label: 'API 명세', href: 'https://github.com/ash-hun/Ash-Industry/blob/main/docs/api_spec.md'},
             {label: '화면 명세', href: 'https://github.com/ash-hun/Ash-Industry/blob/main/docs/view_spec.md'},
+            {label: '개인정보처리방침', to: '/privacy'},
           ],
         },
       ],
