@@ -86,7 +86,9 @@ ash-ion = "ash_industry.ion.ion_cli:main"
 [tool.uv]
 # openwakeword 는 리눅스에서 tflite-runtime 을 요구하지만 arm64 휠이 없어 Docker(Apple Silicon)에서 설치가 깨진다.
 # onnx 로만 돌리므로 빼 둔다(tflite 는 inference_framework="tflite" 일 때만 import 된다)
-override-dependencies = ["tflite-runtime; sys_platform == 'never'"]
+# discord.py 2.7.1 은 PyNaCl 을 1.6 아래로 묶지만 그 판에는 취약점(GHSA-mrfv-m5wm-5w6w)이 있다. 쓰는 것은 nacl.secret 과 nacl.utils 뿐이라
+# 새 판에서도 그대로 돈다. discord.py 가 묶음을 풀면 지운다
+override-dependencies = ["tflite-runtime; sys_platform == 'never'", "pynacl>=1.6.2"]
 dev-dependencies = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",

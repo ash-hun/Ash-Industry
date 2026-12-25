@@ -83,6 +83,14 @@ class ShortcutsPatch(BaseModel):
     agent_next: str | None = Field(default=None, title="다음 에이전트", pattern=SHORTCUT_PATTERN)
 
 
+class LivePatch(BaseModel):
+    """HUD 의 LIVE 카드. 값은 화면이 작업이 끝날 때 읽는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    auto_close: bool | None = Field(default=None, title="자동 모달 닫힘")
+
+
 class SettingsPatch(BaseModel):
     """PUT /api/settings 본문. 비운 섹션과 필드는 건드리지 않는다."""
 
@@ -93,6 +101,7 @@ class SettingsPatch(BaseModel):
     thought: ThoughtPatch | None = None
     focus: FocusPatch | None = None
     shortcuts: ShortcutsPatch | None = None
+    live: LivePatch | None = None
     security: SecurityPatch | None = None
 
 

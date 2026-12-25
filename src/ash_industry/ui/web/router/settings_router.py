@@ -137,8 +137,8 @@ def build_settings_router(
         "/api/settings",
         summary="설정 편집",
         description=(
-            "허용 목록(voice, proactive, thought, focus 의 일부, shortcuts, security 의 도구 glob 목록) 안의 값만 받아"
-            " settings.yaml 에 저장하고 바로 반영한다. 모르는 필드, 범위나 형식 밖 값,"
+            "허용 목록(voice, proactive, thought, focus 의 일부, shortcuts, live, security 의 도구 glob 목록)"
+            " 안의 값만 받아 settings.yaml 에 저장하고 바로 반영한다. 모르는 필드, 범위나 형식 밖 값,"
             " 서로 겹치는 단축키는 422. applied 는 바로 반영된 키,"
             " restart_required 가 true 면 restart_keys 는 다시 띄워야 반영된다."
             " 같은 본문을 다시 보내면 changed=false 이고 applied 는 비어 있다."

@@ -6,9 +6,10 @@ from pydantic import BaseModel, ConfigDict
 
 from docparse.template.template_schema import (
     CheckboxLocator, TableCellLocator, TemplateSchema, SheetCellLocator, ShapeTextLocator, FormFieldLocator,
-    InlineSlotLocator, PlaceholderLocator, render_value, validate_values,
+    ShapeLineLocator, InlineSlotLocator, PlaceholderLocator, CheckboxRowLocator, DateSlotLocator, dates_in,
+    render_value, validate_values,
 )
-from docparse.template.slot_text import BOX_CHECKED, box_positions
+from docparse.template.slot_text import BOX_CHECKED, date_at, line_span, box_positions
 from docparse.document_model import Document, cell_id
 from docparse.edit_plan import EditPlan
 
@@ -59,6 +60,16 @@ def _sheet_text(after: Document, sheet: str, address: str) -> str:
     return next((c.text for c in table.cells if c.address == address), "")
 
 
+def _checked_boxes(texts: Mapping[str, str], loc: CheckboxRowLocator) -> set[str]:
+    out: set[str] = set()
+    for box in loc.boxes:
+        text = texts.get(box.paragraph, "")
+        at = (box_positions(text, (box.option,)) or {}).get(box.option)
+        if at is not None and text[at] == BOX_CHECKED:
+            out.add(box.option)
+    return out
+
+
 def verify_fill(after: Document, schema: TemplateSchema, values: Mapping[str, Any]) -> VerifyResult:
     """검사: 값이 스키마에 맞는가, 필드의 {{이름}} 이 남지 않았는가, 채운 값이 제자리에 있는가."""
     issues = validate_values(schema, values)
@@ -84,12 +95,22 @@ def verify_fill(after: Document, schema: TemplateSchema, values: Mapping[str, An
         elif isinstance(loc, ShapeTextLocator):
             prefix = f"s{loc.slide}sh{loc.shape}p"
             found = "\n".join(t for i, t in texts.items() if i.startswith(prefix)) == expected
+        elif isinstance(loc, ShapeLineLocator):
+            text = texts.get(loc.paragraph, "")
+            span = line_span(text, loc.label, loc.tail)
+            rest = "".join(texts.get(p, "") for p in loc.paragraphs[1:])
+            found = span is not None and text[span[0] : span[1]].strip() == expected and not rest.strip()
         elif isinstance(loc, FormFieldLocator):
             found = any(f.name == loc.name and f.value == expected for f in after.fields)
         elif isinstance(loc, CheckboxLocator):
             text = texts.get(loc.paragraph, "")
             positions = box_positions(text, loc.options) or {}
             found = {o for o, at in positions.items() if text[at] == BOX_CHECKED} == {expected}
+        elif isinstance(loc, CheckboxRowLocator):
+            found = _checked_boxes(texts, loc) == {expected}
+        elif isinstance(loc, DateSlotLocator):
+            text = texts.get(loc.paragraph, "")
+            found = all(date_at(text, loc.index + n) == value for n, value in enumerate(dates_in(expected)))
         elif isinstance(loc, InlineSlotLocator):
             found = expected in texts.get(loc.paragraph, "")
         else:

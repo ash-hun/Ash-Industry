@@ -8,9 +8,10 @@ import { connect } from './session.js';
 import { setShortcuts } from './shortcuts.js';
 
 const SECTION_LABEL = {
-  voice: 'Voice', proactive: 'Proactive', thought: 'Thought', focus: 'Focus', shortcuts: '단축키', security: 'Security',
+  voice: 'Voice', proactive: 'Proactive', thought: 'Thought', focus: 'Focus', shortcuts: '단축키', live: '작업 화면(LIVE)', security: 'Security',
 };
 const SECTION_HINT = {
+  live: '켜면 Mac 앱 작업이 끝나고 4초 뒤 LIVE 카드와 크게 보기를 닫는다. 끄면 직접 닫을 때까지 마지막 장면을 둔다',
   security: '도구 이름 glob 을 한 줄에 하나. No Always 는 승인 카드에 ALWAYS 를 주지 않는 도구, Hard Blocked 는 승인으로도 '
     + '열리지 않는 도구. 저장은 되지만 백엔드를 다시 띄워야 반영된다',
   shortcuts: 'HUD 창에 포커스가 있을 때만 듣는다. Ctrl, Alt, Shift, Meta 를 + 로 잇고 끝에 키 이름 '

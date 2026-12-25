@@ -7,7 +7,9 @@ from pptx import Presentation
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.chart.data import CategoryChartData
 
-from docparse import EditPlan, Replacement, TemplateSchema, check_locators, verify_fill, fill, apply, inspect, to_html
+from docparse import (
+    EditPlan, Replacement, TemplateSchema, check_locators, detect_fields, verify_fill, fill, apply, inspect, to_html,
+)
 
 
 def _schema(fields: list[dict[str, object]]) -> TemplateSchema:
@@ -123,3 +125,45 @@ def test_broken_file_is_value_error(tmp_path: Path) -> None:
     bad.write_bytes(b"not a zip")
     with pytest.raises(ValueError):
         inspect(bad)
+
+
+def _line_deck(tmp_path: Path, *lines: str) -> Path:
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    frame = slide.shapes.add_textbox(0, 0, Inches(6), Inches(3)).text_frame
+    frame.text = "\n".join(lines)
+    path = tmp_path / "줄.pptx"
+    prs.save(str(path))
+    return path
+
+
+def test_labelled_lines_are_found_and_filled(tmp_path: Path) -> None:
+    path = _line_deck(
+        tmp_path, "팀명: ooo", "팀원: OOO,OOO,", "OOO,OOO", "연구비 :      천원", "책임자:", "발표자: 김철수",
+    )
+    doc = inspect(path)
+    found = detect_fields(doc)
+    assert [(c.name, c.rule, c.confidence) for c in found] == [
+        (name, "shape_line", "high") for name in ("팀명", "팀원", "연구비", "책임자")
+    ]
+    schema = _schema([c.to_field().model_dump() for c in found])
+    assert check_locators(schema, doc) == []
+    values = {"팀명": "가온", "팀원": "김하나, 이두리", "연구비": "1200", "책임자": "박세찬"}
+    after = fill(path, schema, values, tmp_path / "filled.pptx")
+    assert [p.text for p in after.paragraphs] == [
+        "팀명: 가온", "팀원: 김하나, 이두리", "", "연구비 : 1200 천원", "책임자: 박세찬", "발표자: 김철수",
+    ]
+    assert verify_fill(after, schema, values).ok
+    assert not verify_fill(doc, schema, values).ok
+    assert fill(path, schema, values, tmp_path / "again.pptx").texts() == after.texts()
+
+
+def test_line_locator_is_checked_and_headings_are_skipped(tmp_path: Path) -> None:
+    path = _line_deck(tmp_path, "목차:", "연구 목표", "(단위 : 천원)")
+    doc = inspect(path)
+    assert detect_fields(doc) == []
+    pid = doc.paragraphs[1].id
+    schema = _schema([{"name": "x", "locator": {"kind": "shape_line", "paragraph": pid, "label": "목차:"}}])
+    assert check_locators(schema, doc) == [f"x: {pid} 이 '목차:' 로 시작하지 않는다"]
+    with pytest.raises(KeyError):
+        fill(path, schema, {"x": "a"}, tmp_path / "o.pptx")

@@ -228,6 +228,8 @@ body[data-link="online"] .link-tick {
 .live-card     { flex: 0 0 auto; }
 .live-card[hidden] { display: none; }
 .live-card.ended .live-open { opacity: .45; }
+.live-close { padding: 0 4px; border: 0; background: none; color: var(--text-dim); font-size: 14px; line-height: 1; cursor: pointer; }
+.live-close:hover, .live-close:focus-visible { color: var(--pri-bright); }
 .live-open { display: block; padding: 0; border: 1px solid var(--hairline); background: none; cursor: zoom-in; }
 .live-open[hidden] { display: none; }
 .live-open:focus-visible { outline: 1px solid var(--pri-bright); outline-offset: 2px; }
@@ -1163,6 +1165,27 @@ body[data-focus="on"] .agent-nav { display: none; }
 @media (max-width: 640px) {
   .doc-fields th:nth-child(3), .doc-fields td:nth-child(3), .doc-fields th:nth-child(6), .doc-fields td:nth-child(6) { display: none; }
 }
+/* 쪽 그림 위에 얹는 자리(app/doc-spots.js). 흰 종이 위라 테두리 색은 편집 보기와 같은 파랑을 쓴다 */
+.spot-sheet { position: relative; width: 100%; flex: 0 0 auto; }
+.spot-sheet img.media-page { display: block; }
+.spot {
+  position: absolute; box-sizing: border-box; padding: 0 2px; overflow: hidden; border: 1px solid transparent; background: transparent;
+  color: #1a1a1a; font: 12px/1.35 "Noto Serif KR", "AppleMyungjo", "Batang", serif; text-align: left; white-space: pre-wrap; cursor: text;
+}
+.spot:hover, .spot:focus-visible { border-color: rgba(68, 114, 196, .8); background: rgba(68, 114, 196, .1); outline: none; }
+/* 고친 글이 그림의 옛 글을 가려야 해서 바탕을 불투명하게 둔다 */
+.spot.changed { background: #ffe9a8; border-color: #d9a400; }
+.spot.review { border-color: rgba(68, 114, 196, .8); background: rgba(68, 114, 196, .12); cursor: pointer; }
+.spot.review.low { border-color: #e07b00; background: rgba(224, 123, 0, .16); }
+.spot.review.off { opacity: .35; border-style: dashed; }
+.spot.doc-focus { outline: 3px solid #e0245e; outline-offset: 1px; }
+.spot-input {
+  position: absolute; z-index: 2; box-sizing: border-box; min-width: 140px; max-width: 100%; padding: 2px 4px; resize: none; overflow: hidden;
+  border: 2px solid #4472c4; background: #fff; color: #1a1a1a; font: 14px/1.4 "Noto Serif KR", "AppleMyungjo", "Batang", serif;
+}
+.doc-bar { padding: 6px 12px; font-family: var(--mono); font-size: 10px; background: var(--bg-0); border-bottom: 1px solid var(--hairline); }
+.doc-cell-p { min-height: 1.6em; }
+.doc-fields tr.picked td { box-shadow: inset 0 0 0 1px var(--primary); }
 /* 음성 승인: 화면을 가리지 않고 아래쪽에 띠로. 묻고 답하기는 음성이 한다 */
 .approval-overlay.voice {
   background: transparent; backdrop-filter: none;

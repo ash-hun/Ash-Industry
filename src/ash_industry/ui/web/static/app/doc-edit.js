@@ -1,7 +1,8 @@
-// 문서 창의 편집 보기. 구조는 /api/docs/* 로 받아 글자(textContent)로만 넣는다.
+// 문서 창의 편집. 쪽 그림에서 자리를 눌러 고치거나(기본), 흰 종이에 글로 옮긴 편집 보기에서 고친다. 구조는 /api/docs/* 로 받아 글자(textContent)로만 넣는다.
 // 고친 곳은 [저장](plan_edit 뒤 apply_edit)으로 새 파일에 저장한다. 말로 맡기는 편집은 채팅에서 문서 에이전트가 받는다.
 import { logActivity } from './shell.js';
 import { el, button, callApi, postJson, errorLines } from './doc-ui.js';
+import { loadSpots, setLayer, redraw, focusSpot, openInput } from './doc-spots.js';
 import { showMedia, adoptDocument } from './media.js';
 
 const EDITABLE = /\.(docx|hwpx|hwp|xlsx|pptx)$/i;
@@ -14,9 +15,13 @@ const $edit = document.getElementById('media-edit');
 let _artifact = null;        // 문서 창에 띄운 문서 첨부. source 가 원본 경로다
 let _edits = new Map();      // target id -> { before, text }
 let _seq = 0;
-let _acts = null;            // 편집 보기 머리의 단추 자리
-let _msg = null;             // 편집 보기 위쪽의 문제 알림 자리
-let _mode = '';              // 'edit' | '' (그림)
+let _acts = null;            // 지금 보기의 단추 자리
+let _msg = null;             // 지금 보기의 알림 자리
+let _mode = '';              // 'picture'(그림에서 고치기) | 'text'(편집 보기) | ''(보기만)
+
+// 그림에서 고칠 때의 단추와 알림. 쪽을 넘겨도 남게 그림 자리 밖에 둔다
+const $bar = el('div', { className: 'doc-bar', hidden: true });
+$stage.before($bar);
 
 function panel(title, ...children) {
   $pager.classList.add('hidden');
@@ -35,11 +40,16 @@ function loading(text) {
 // 머리의 [편집] 은 켜고 끄는 단추다. 다시 누르면 그림으로 돌아간다
 function setMode(mode) {
   _mode = mode;
-  $edit?.classList.toggle('active', mode === 'edit');
+  $edit?.classList.toggle('active', !!mode);
+  $bar.hidden = mode !== 'picture';
+  if (mode !== 'picture') setLayer('edit', null);
 }
 
 function backToView() {
+  _seq++;
+  const wasPicture = _mode === 'picture';
   setMode('');
+  if (wasPicture) return;
   $stage.classList.remove('doc-panel');
   if (_artifact) showMedia(_artifact);
 }
@@ -56,7 +66,10 @@ function refreshActs() {
   _acts.replaceChildren(
     el('span', { className: 'doc-count', textContent: n ? `${n}곳 고침` : '편집 중' }),
     button('저장', () => saveEdits(), { disabled: !n, title: 'Ctrl+S' }),
-    button('취소', () => { _edits.clear(); openEditor(); }, { disabled: !n }),
+    button('취소', () => { _edits.clear(); if (_mode === 'picture') { refreshActs(); redraw(); } else openEditor(); }, { disabled: !n }),
+    _mode === 'picture'
+      ? button('글로 고치기', () => openEditor(), { title: '그림에서 누를 수 없는 자리까지 글로 옮겨 고칩니다' })
+      : button('그림에서 고치기', () => openPicture()),
   );
 }
 
@@ -115,7 +128,6 @@ function blockTag(style = '') {
 function paragraphBlock(p) {
   const [tag, cls] = blockTag(p.style);
   const node = el(tag, { className: cls });
-  node.dataset.text = p.text;
   if (p.readonly) {
     node.textContent = p.text;
     node.classList.add('readonly');
@@ -124,6 +136,17 @@ function paragraphBlock(p) {
     editable(node, p.id, p.text);
   }
   return node;
+}
+
+// 문단이 둘 이상인 칸은 문단마다 따로 고쳐 서식을 지킨다. 하나면 칸째 고치고 줄도 바꿀 수 있다
+function cellContent(node, cell) {
+  if (!cell.paragraphs) { editable(node, cell.id, cell.text, { multiline: true }); return; }
+  node.dataset.id = cell.id;
+  for (const p of cell.paragraphs) {
+    const line = el('div', { className: 'doc-cell-p' });
+    editable(line, p.id, p.text);
+    node.append(line);
+  }
 }
 
 // 병합 폭(row_span, col_span)을 rowspan, colspan 으로. 병합에 덮인 자리는 칸을 만들지 않는다
@@ -135,8 +158,7 @@ function tableGrid(table) {
       const row = el('div', { className: 'doc-cell-line' });
       if (c.address) row.append(el('span', { className: 'doc-id', textContent: c.address }));
       const body = el('div', { className: 'doc-p' });
-      editable(body, c.id, c.text, { multiline: true });
-      if (c.address) body.dataset.addr = c.address;
+      cellContent(body, c);
       row.append(body);
       wrap.append(row);
     }
@@ -160,8 +182,7 @@ function tableGrid(table) {
       if (c) {
         if ((c.row_span || 1) > 1) td.rowSpan = c.row_span;
         if ((c.col_span || 1) > 1) td.colSpan = c.col_span;
-        editable(td, c.id, c.text, { multiline: true });
-        if (c.address) td.dataset.addr = c.address;
+        cellContent(td, c);
       } else {
         // XLSX 의 값 없는 칸은 구조에 없어 고칠 대상이 아니다
         td.className = 'doc-void';
@@ -225,9 +246,80 @@ function pages(body) {
   return [el('div', { className: 'doc-paper' }, ...bodyBlocks(paragraphs, tables))];
 }
 
+// ── 그림에서 고치기 ─────────────────────────────────────
+// 구조의 글(id 마다)과 그림의 자리를 맞춘다. 문단이 여럿인 칸은 문단마다 자리를 두고, 문단 자리를 못 찾은 칸은
+// 누르면 편집 보기의 그 칸으로 보낸다
+function pictureTargets(body, spots) {
+  const found = new Set(spots.map((s) => s.id));
+  const targets = new Map();
+  for (const p of body.paragraphs || []) if (!p.readonly) targets.set(p.id, { text: p.text, multiline: false });
+  for (const cell of (body.tables || []).flatMap((t) => t.cells)) {
+    if (!cell.paragraphs) { targets.set(cell.id, { text: cell.text, multiline: true }); continue; }
+    for (const p of cell.paragraphs) targets.set(p.id, { text: p.text, multiline: false });
+    if (cell.paragraphs.some((p) => !found.has(p.id))) targets.set(cell.id, { text: cell.text, viaText: true });
+  }
+  return targets;
+}
+
+function pictureMark(spot, target) {
+  const edit = _edits.get(spot.id);
+  if (edit) return { ...spot, cls: 'changed', text: edit.text, title: `원래: ${edit.before || '(빈 칸)'}` };
+  return { ...spot, cls: '', title: target.viaText ? '문단이 여럿인 칸입니다. 누르면 글로 고칩니다' : target.text || '(빈 칸)' };
+}
+
+function pickTarget(mark, node, target) {
+  if (target.viaText) { openEditor(mark.id); return; }
+  openInput(mark, node, {
+    text: _edits.get(mark.id)?.text ?? target.text,
+    original: target.text,
+    multiline: target.multiline,
+    onInput: (text) => {
+      if (text === target.text) _edits.delete(mark.id);
+      else _edits.set(mark.id, { before: target.text, text });
+      refreshActs();
+    },
+  });
+}
+
+// 자리를 찾지 못하는 문서(HWP 원본 같은)는 편집 보기로 연다
+async function openPicture() {
+  const source = _artifact?.source;
+  if (!source) return;
+  const fromText = _mode === 'text';
+  setMode('picture');
+  const seq = ++_seq;
+  _acts = null;
+  $bar.replaceChildren(el('span', { className: 'doc-count', textContent: '고칠 자리를 찾는 중…' }));
+  const [structure, located] = await Promise.all([
+    callApi(`/api/docs/structure?path=${encodeURIComponent(source)}`), loadSpots(source),
+  ]);
+  if (seq !== _seq) return;
+  const spots = located.ok ? located.body.spots || [] : [];
+  if (!structure.ok || !spots.length || !located.body.document) {
+    const why = located.body.reason || located.body.error;
+    await openEditor();
+    if (why) showMessages([`그림에서 고칠 수 없어 글로 옮겼습니다: ${why}`], 'doc-hint');
+    return;
+  }
+  // 편집 보기에서 왔거나 떠 있는 것이 이 그림이 아니면(PDF 렌더 같은) 그림을 띄운다. 고친 곳은 원본이 같아 남는다
+  const doc = located.body.document;
+  if (fromText || _artifact.pages?.[0] !== doc.pages[0]) { showMedia(doc); setMode('picture'); }
+  const targets = pictureTargets(structure.body, spots);
+  const shown = spots.filter((s) => targets.has(s.id));
+  _acts = el('div', { className: 'doc-acts' });
+  _msg = el('div', { className: 'doc-msg' });
+  $bar.replaceChildren(_acts, _msg);
+  refreshActs();
+  setLayer('edit', {
+    source,
+    marks: () => shown.map((s) => pictureMark(s, targets.get(s.id))),
+    onPick: (mark, node) => pickTarget(mark, node, targets.get(mark.id)),
+  });
+}
+
 async function openEditor(focusId = '') {
   if (!_artifact?.source) return;
-  setMode('edit');
+  setMode('text');
   const seq = ++_seq;
   loading('문서를 여는 중…');
   const { ok, status, body } = await callApi(`/api/docs/structure?path=${encodeURIComponent(_artifact.source)}`);
@@ -245,11 +337,11 @@ async function openEditor(focusId = '') {
 }
 
 function highlight(id) {
-  let target;
-  if (id.startsWith('addr:')) target = $stage.querySelector(`[data-addr="${CSS.escape(id.slice(5))}"]`);
-  else if (id.startsWith('text:')) target = [...$stage.querySelectorAll('[data-text]')].find((n) => n.dataset.text.includes(id.slice(5)));
-  else target = $stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  // 문단이 하나인 칸의 문단(t0r1c2p0)은 칸(t0r1c2)으로 보인다
+  const ids = [id, id.replace(/^(t\d+r\d+c\d+)p\d+$/, '$1')];
+  const target = ids.map((i) => $stage.querySelector(`[data-id="${CSS.escape(i)}"]`)).find(Boolean);
   if (!target) return;
+  $stage.querySelectorAll('.doc-focus').forEach((n) => n.classList.remove('doc-focus'));
   target.classList.add('doc-focus');
   target.scrollIntoView({ block: 'center' });
 }
@@ -276,11 +368,15 @@ async function saveEdits() {
   if (seq !== _seq) return;
   if (!ok) { showMessages(errorLines(body, status)); refreshActs(); return; }
   _edits.clear();
+  const inPicture = _mode === 'picture';
   const verify = body.verify?.ok ? '검증 통과' : `검증 문제 ${(body.verify?.issues || []).length}건`;
   logActivity(`▤ 저장 · ${body.output} (${verify})`, body.verify?.ok ? 'ok' : 'warn');
-  if (body.document) { _artifact = body.document; adoptDocument(body.document); }
-  else _artifact = { ..._artifact, source: body.output };
-  await openEditor();
+  if (body.document && inPicture) { showMedia(body.document); await openPicture(); }
+  else {
+    if (body.document) { _artifact = body.document; adoptDocument(body.document); }
+    else _artifact = { ..._artifact, source: body.output };
+    await openEditor();
+  }
   showMessages([`${body.output} 에 저장했습니다 (${verify})`], body.verify?.ok ? 'doc-ok' : 'doc-error');
 }
 
@@ -297,16 +393,21 @@ document.addEventListener('media:document', (e) => {
 
 // 편집 보기에서 Ctrl+S(⌘S)는 브라우저 저장 대신 문서 저장
 document.addEventListener('keydown', (e) => {
-  if (_mode === 'edit' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+  if (_mode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     saveEdits();
   }
 });
 
-$edit?.addEventListener('click', () => (_mode === 'edit' ? backToView() : openEditor()));
-// 양식 등록 창이 후보의 자리를 짚는다. 그 문서가 문서 창에 떠 있을 때만
-export function showSpot(source, id) {
-  if (!id || !_artifact || _artifact.source !== source) return false;
-  openEditor(id);
+$edit?.addEventListener('click', () => (_mode ? backToView() : openPicture()));
+
+export function hasEdits() {
+  return _edits.size > 0;
+}
+
+// 양식 등록 창이 후보의 자리를 짚는다. 떠 있는 보기에 맞춰 편집 보기나 쪽 그림에서. 짚지 못하면 false
+export function pointAt(id) {
+  if (_mode !== 'text') return focusSpot(id);
+  highlight(id);
   return true;
 }

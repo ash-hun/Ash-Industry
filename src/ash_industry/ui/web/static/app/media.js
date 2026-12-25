@@ -71,8 +71,12 @@ async function loadBlob(url, seq) {
 const $reactor = document.querySelector('.reactor');
 const DOCK = window.matchMedia('(min-width: 861px)');
 
+export function isDocked() {
+  return DOCK.matches && !!$reactor;
+}
+
 export function dockFrame($frame) {
-  const docked = DOCK.matches && !!$reactor;
+  const docked = isDocked();
   const home = docked ? $reactor : document.body;
   if ($frame.parentElement !== home) home.append($frame);
   $frame.setAttribute('aria-modal', docked ? 'false' : 'true');
@@ -130,6 +134,10 @@ export function adoptDocument(artifact) {
   $path.textContent = pages[0];
 }
 
+export function goToPage(index) {
+  return showPage(index);
+}
+
 async function showPage(index) {
   if (!_doc) return;
   const { pages } = _doc;
@@ -151,6 +159,8 @@ async function showPage(index) {
   else el.alt = `${_doc.title} ${_doc.index + 1}쪽`;
   $stage.replaceChildren(el);
   $stage.scrollTop = 0;
+  // 쪽 그림 위에 자리를 얹는 doc-spots.js 가 듣는다. PDF 뷰어 위에는 얹지 못한다
+  document.dispatchEvent(new CustomEvent('media:page', { detail: { index: _doc.index, img: isPdf ? null : el } }));
 }
 
 // 답 글에 결과 파일 경로(out/…/x.mp4)가 있으면 도구 호출 없이도 띄운다. 모델이 기억으로 답해 첨부가 안 올 때의 길

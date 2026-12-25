@@ -5,7 +5,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from docx import Document as new_docx
 
-from docparse import Document, FormField, Paragraph, inspect, detect_fields, suggest_template_id
+from docparse import Cell, Document, FormField, Paragraph, Table, inspect, detect_fields, suggest_template_id
 from docparse.template.field_detect import field_name, guess_type
 
 
@@ -175,3 +175,83 @@ def test_pdf_checkbox_becomes_choice_and_box_cell_is_not_label(tmp_path: Path) -
     assert [(c.name, c.type, c.options) for c in detect_fields(pdf)] == [("agree", "choice", ("/Yes", "/Off"))]
     doc = _table_docx(tmp_path, [["□ 예 □ 아니오", ""]])
     assert [c.rule for c in detect_fields(doc)] == ["checkbox"]
+
+
+def test_circled_number_is_dropped_so_name_fits_template_rule() -> None:
+    assert field_name("작성내용 ① 필요성 ② 의지") == "작성내용필요성의지"
+
+
+def test_box_label_skips_open_bracket_and_falls_back_to_only_option() -> None:
+    doc = _body("(□본사 □공장)", "□시험 인증")
+    assert [(c.label, c.options) for c in detect_fields(doc)] == [
+        ("선택", ("본사", "공장")), ("시험 인증", ("시험 인증",)),
+    ]
+
+
+def test_checkbox_row_groups_one_box_per_cell_across_a_merged_label(tmp_path: Path) -> None:
+    doc = new_docx()
+    table = doc.add_table(rows=3, cols=4)
+    rows = [["기술분야", "□ AI", "□ 헬스케어", "□ 소재"], ["", "□ 우주항공", "□ 기타(   )", "비고"],
+            ["지원유형 (중복선택 가능)", "□ 시제품", "□ 인증", ""]]
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            table.cell(r, c).text = text
+    table.cell(0, 0).merge(table.cell(1, 0)).text = "기술분야"
+    path = tmp_path / "줄.docx"
+    doc.save(str(path))
+    found = {c.name: c for c in detect_fields(inspect(path)) if c.type == "choice"}
+    row_field = found.pop("기술분야")
+    assert row_field.rule == "checkbox_row" and row_field.required
+    assert row_field.options == ("AI", "헬스케어", "소재", "우주항공", "기타")
+    assert {c.rule for c in found.values()} == {"checkbox"} and len(found) == 2
+
+
+def test_checkbox_row_keeps_parens_when_short_names_collide(tmp_path: Path) -> None:
+    doc = _table_docx(tmp_path, [["유형", "□ 제작", "□ 제작(고도화)", "□ 인증(우븐)"], ["성별", "□ 남", "여", ""]])
+    choices = [(c.label, c.rule, c.options) for c in detect_fields(doc) if c.type == "choice"]
+    assert choices == [("성별", "checkbox", ("남",)), ("유형", "checkbox_row", ("제작", "제작(고도화)", "인증"))]
+
+
+def test_date_slots_become_date_and_range_candidates(tmp_path: Path) -> None:
+    doc = _body("작성일: 2026년   월   일", "2026년   월   일", "2026년  월  일 ~ 2026년  월  일", "2026년 3월 5일")
+    assert [(c.name, c.type, c.locator.model_dump(), c.confidence) for c in detect_fields(doc)] == [
+        ("작성일", "date", {"kind": "date_slot", "paragraph": "p0", "index": 0}, "high"),
+        ("날짜", "date", {"kind": "date_slot", "paragraph": "p1", "index": 0}, "low"),
+        ("기간", "date_range", {"kind": "date_slot", "paragraph": "p2", "index": 0}, "low"),
+    ]
+    table = _table_docx(tmp_path, [["설립일", "년  월  일"], ["년  월  일", ""]])
+    assert [(c.label, c.rule) for c in detect_fields(table)] == [("설립일", "date_slot"), ("설립일", "date_slot")]
+
+
+def test_date_in_a_signature_cell_does_not_borrow_the_label_above(tmp_path: Path) -> None:
+    doc = _table_docx(tmp_path, [["신청 연구비"], ["위와 같이 신청합니다.\n2026년  월  일"]])
+    assert [(c.label, c.confidence) for c in detect_fields(doc)] == [("날짜", "low")]
+
+
+def test_long_pdf_choice_list_becomes_a_valid_field() -> None:
+    options = tuple(f"S{i}" for i in range(59))
+    field = FormField(id="f:State", name="State", kind="choice", value="", options=options)
+    doc = Document(path="a", format="pdf", fields=(field,))
+    assert detect_fields(doc)[0].to_field().options == options
+
+
+def test_box_titles_are_not_candidates(tmp_path: Path) -> None:
+    doc = _body("□ 유의사항", "", "ㅇ 기한을 지킨다", "□ 추진 개요", "ㅇ 1월 공고", "□ 위 내용에 동의합니다", "끝")
+    assert [(c.locator.model_dump()["paragraph"], c.options) for c in detect_fields(doc)] == [
+        ("p5", ("위 내용에 동의합니다",)),
+    ]
+    listed = _body("지원 분야", "□ 시제품 제작", "□ 기술 지도", "해당하는 곳에 표시")
+    assert [c.options for c in detect_fields(listed)] == [("시제품 제작",), ("기술 지도",)]
+    title_row = Table(
+        id="t0", index=0, rows=1, cols=2,
+        cells=(Cell(id="t0r0c0", row=0, col=0, text="□ 팀원 명단", col_span=2,
+                    paragraphs=(Paragraph(id="t0r0c0p0", text="□ 팀원 명단"),)),),
+    )
+    assert detect_fields(Document(path="a", format="docx", tables=(title_row,))) == []
+
+
+def test_box_titles_with_only_a_table_between() -> None:
+    paragraphs = tuple(Paragraph(id=f"p{i}", text=t) for i, t in enumerate(("□ 추진 일정", "□ 문의처", "02-000-0000")))
+    table = Table(id="t0", index=0, rows=1, cols=1, cells=(), anchor=1)
+    assert len(detect_fields(Document(path="a", format="docx", paragraphs=paragraphs))) == 2
+    assert detect_fields(Document(path="a", format="docx", paragraphs=paragraphs, tables=(table,))) == []

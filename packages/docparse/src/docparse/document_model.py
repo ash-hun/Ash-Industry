@@ -70,6 +70,29 @@ class FormField(BaseModel):
     options: tuple[str, ...] = ()
 
 
+class Spot(BaseModel):
+    """문단이나 칸이 렌더한 쪽에서 차지하는 자리. page 는 1부터, 나머지는 쪽 크기 대비 0에서 1.
+    쪽을 넘어가는 표나 문단은 쪽마다 하나씩이다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    page: int = Field(ge=1)
+    x: float
+    y: float
+    w: float
+    h: float
+
+
+class SpotMap(BaseModel):
+    """pages 는 자리를 찾은 렌더의 쪽 수. 보여 줄 그림의 쪽 수와 다르면 좌표를 믿지 않는다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pages: int
+    spots: tuple[Spot, ...] = ()
+
+
 class Document(BaseModel):
     model_config = ConfigDict(frozen=True)
 

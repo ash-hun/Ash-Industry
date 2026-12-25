@@ -1,6 +1,7 @@
 // [gateway/app] 받은 요청을 검사해 작업 흐름으로 넘기고 답을 만든다.
 import Foundation
 import GatewayRules
+import ScreenGuide
 import TaskApproval
 
 struct Request: Decodable {
@@ -13,10 +14,14 @@ struct Request: Decodable {
     var texts: [String]?
     var steps: [Step]?
     var finish: Bool?
+    var nth: Int?
+    var exclude: [String]?
+    var skip: [String]?
 }
 
 struct RequestRouter: Sendable {
     let service: TaskService
+    let guide: GuideService
     let propose: @Sendable (String) async throws -> String
 
     func reply(to data: Data) async -> Data {
@@ -51,6 +56,11 @@ struct RequestRouter: Sendable {
         case "run": return try await service.run(task: task, steps: request.steps ?? [], finish: request.finish ?? false)
         case "read": return try await service.read(task: task)
         case "finish": return try await service.finish(task: task)
+        case "point":
+            return try await guide.point(
+                texts: texts, app: request.app ?? "", nth: request.nth ?? 1, exclude: request.exclude ?? [], skip: request.skip ?? []
+            )
+        case "clear_pointer": return await guide.clear()
         default: throw Refusal("모르는 요청이다")
         }
     }

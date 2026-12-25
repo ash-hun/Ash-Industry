@@ -6,10 +6,9 @@ import asyncio
 import tempfile
 from pathlib import Path
 from mcp.server.mcpserver import MCPServer
-from desktop_worker.screen_rules import ScreenRefused
 from mcp.server.mcpserver.exceptions import ToolError
-from desktop_worker.gateway_client import GatewayClient
 from desktop_worker.operator_tools import add_operator_tools
+from desktop_worker.gateway_client import GatewayClient, ScreenRefused
 
 
 class FakeGateway:

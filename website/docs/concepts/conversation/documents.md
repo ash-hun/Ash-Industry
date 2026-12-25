@@ -36,7 +36,7 @@ title: Document Tools
 | PPTX | 글 도형의 문단(`s<슬라이드>sh<도형>p<줄>`), 표. 노트와 차트 글은 읽기 전용 | 된다. 첫 run 의 서식을 남긴다 | `.pptx` | HTML, PDF, PNG |
 | PDF | 쪽마다 글 줄, AcroForm 폼 필드 | 본문은 고치지 않는다. 폼 필드만 채운다 | `.pdf` | HTML, PDF(사본), PNG |
 
-HWPX 와 HWP 는 python-hwpx 로 읽고 쓰며, PDF 와 PNG 는 rhwp 로 그린다. DOCX, XLSX, PPTX 의 PDF 는 LibreOffice, PNG 는 pdftoppm 이 만든다. PDF 원본은 LibreOffice 없이 pdftoppm 으로 바로 그린다. PDF 와 PNG 는 원본 옆 `.render/<이름>/` 아래에 저장하고 도구는 경로만 돌려준다.
+HWPX 와 HWP 는 python-hwpx 로 읽고 쓰며, PDF 와 PNG 는 rhwp 로 그린다. DOCX, XLSX, PPTX 의 PDF 는 LibreOffice, PNG 는 pdftoppm 이 만든다. PDF 원본은 LibreOffice 없이 pdftoppm 으로 바로 그리고, 폼에 적힌 한글은 컨테이너의 한글 글꼴로 그린다. PDF 와 PNG 는 원본 옆 `.render/<이름>/` 아래에 저장하고 도구는 경로만 돌려준다.
 
 :::warning
 
@@ -84,7 +84,7 @@ PDF 폼 필드를 채우면 보는 프로그램이 값의 외형을 다시 그�
 | `placeholder` | 문서에 `{{성명}}`, `{{기간}}` 같은 자리표시자를 미리 적어 둔 양식 | 자리표시자를 찾아 필드로 만든다. `fields` 는 같은 이름 필드의 형식 등을 덮어쓸 때만 넘긴다 |
 | `blank_form` | 자리표시자 없이 빈칸만 있는 양식 | `fields` 마다 자리(locator)를 적는다. 보통 `detect_fields` 의 후보를 확인해 넘긴다 |
 
-필드 자리는 여덟 가지로 가리킨다.
+필드 자리는 열한 가지로 가리킨다.
 
 | locator | 가리키는 곳 | 예 |
 |---|---|---|
@@ -93,8 +93,11 @@ PDF 폼 필드를 채우면 보는 프로그램이 값의 외형을 다시 그�
 | `anchor_text` | DOCX, HWPX 문단의 기준 글 뒤. 같은 문단에 뒤 글이 있으면 그 글을, 없으면 다음 문단을 바꾼다 | `{"kind": "anchor_text", "after": "신청 사유:"}` |
 | `sheet_cell` | XLSX 의 시트와 셀 주소. 빈 칸에도 쓴다 | `{"kind": "sheet_cell", "sheet": "신청서", "cell": "C4"}` |
 | `shape_text` | PPTX 슬라이드(0부터)의 글 도형(shape_id). 도형 글 전체를 바꾼다 | `{"kind": "shape_text", "slide": 0, "shape": 3}` |
+| `shape_line` | PPTX 글 도형에서 `라벨: 자리` 인 줄. 라벨과 뒤의 단위(`tail`)는 두고 그 사이만 바꾼다 | `{"kind": "shape_line", "paragraph": "s0sh3p0", "label": "팀명:"}` |
 | `inline_slot` | DOCX, HWPX 문단에서 라벨 바로 뒤 빈 괄호 안. 괄호와 뒤 글은 그대로 둔다 | `{"kind": "inline_slot", "paragraph": "p3", "label": "성명"}` |
 | `checkbox` | DOCX, HWPX 문단의 `□` 칸 묶음. 고른 칸만 `■` 로 바꾼다 | `{"kind": "checkbox", "paragraph": "p5", "options": ["예", "아니오"]}` |
+| `checkbox_row` | DOCX, HWPX 표에서 칸마다 `□` 가 하나씩인 줄. 고른 칸만 `■` 로 바꾼다 | `{"kind": "checkbox_row", "boxes": [{"paragraph": "t0r2c1p0", "option": "니트"}, {"paragraph": "t0r2c2p0", "option": "우븐"}]}` |
+| `date_slot` | DOCX, HWPX 문단의 `년 월 일` 빈칸(0부터). 형식은 `date` 나 `date_range` 이고, 기간은 이어진 두 자리를 쓴다 | `{"kind": "date_slot", "paragraph": "p7", "index": 0}` |
 | `form_field` | PDF AcroForm 필드의 전체 이름. `detect_fields` 가 폼 필드를 그대로 후보로 낸다 | `{"kind": "form_field", "name": "applicant.name"}` |
 
 필드는 이름, 형식, 필수 여부, 글자 수 제한(`max_chars`), 줄 수 제한(`max_lines`)을 가진다. 형식은 `text`, `long_text`, `date`(`YYYY-MM-DD`), `date_range`(`시작 ~ 끝`, 시작이 끝보다 늦으면 안 된다), `number`(숫자나 쉼표 있는 숫자), `choice`(`options` 가운데 하나) 여섯이다. 템플릿 id 는 한글, 영문, 숫자, `-`, `_` 로 64자까지다.
@@ -119,6 +122,8 @@ PDF 폼 필드를 채우면 보는 프로그램이 값의 외형을 다시 그�
 - XLSX 는 글 라벨 칸의 오른쪽 칸이 비었으면 `sheet_cell` 후보다. 숫자, 수식, 병합 머리 칸은 라벨로 보지 않는다
 - 형식은 라벨 낱말로 짐작한다. 기간은 `date_range`, 일자, 날짜, 생년월일, 일시는 `date`, 금액, 수량, 비용, 개수는 `number`, 사유, 내용, 목적, 비고, 요청사항은 `long_text`, 그 밖은 `text` 다
 - 라벨 뒤 빈 괄호(`성명(   )`)는 `inline_slot`, `□ 예 □ 아니오` 같은 칸 묶음은 `checkbox` 후보다. PDF 체크박스와 선택지가 있는 필드는 `choice` 다
+- 표에서 칸마다 `□` 가 하나씩 이어진 줄은 `checkbox_row` 하나로 묶는다. 라벨에 중복, 복수, 모두가 있으면 여럿을 고를 수 있게 칸마다 따로 둔다
+- `2026년   월   일` 처럼 월이나 일이 빈 자리는 `date_slot` 후보다. `~` 로 이어진 둘은 `date_range` 하나다
 - 병합 칸은 병합 폭 바로 다음 열이나 행을 본다. 칸 기호가 그림이나 글꼴 기호(Wingdings)면 찾지 못한다
 
 후보는 초안이다. 에이전트는 후보를 한 줄씩(이름, 라벨, 형식, 위치) 보이고, 사용자가 빼거나 고쳐 확정한 목록으로만 `register_template(kind="blank_form")` 를 부른다. 후보의 `name`, `type`, `required`, `options`, `locator` 는 그대로 `fields` 로 넘길 수 있다.

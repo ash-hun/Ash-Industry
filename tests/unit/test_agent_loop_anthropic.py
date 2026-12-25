@@ -67,7 +67,7 @@ async def test_broken_stream_becomes_an_error_event(monkeypatch: pytest.MonkeyPa
     events = [ev async for ev in AnthropicProvider().stream(model, LLMContext(messages=[UserMessage(content="hi")]))]
 
     assert len(events) == 1 and isinstance(events[0], ErrorEvent)
-    assert "complete message body" in events[0].message
+    assert "complete message body" in events[0].message and events[0].connection_lost is True
 
 
 class RawMessageStartEvent:

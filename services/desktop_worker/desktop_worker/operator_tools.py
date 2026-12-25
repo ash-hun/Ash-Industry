@@ -6,9 +6,8 @@ from pydantic import model_validator
 from mcp.types import ToolAnnotations
 from mcp.server.mcpserver import MCPServer
 from typing import Annotated, Literal, Self
-from desktop_worker.screen_rules import ScreenRefused
 from mcp.server.mcpserver.exceptions import ToolError
-from desktop_worker.gateway_client import GatewayClient
+from desktop_worker.gateway_client import GatewayClient, ScreenRefused
 
 # 무엇을 누를지는 앱마다 달라 되돌릴 수 있다고 말하지 않는다
 ACT = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)

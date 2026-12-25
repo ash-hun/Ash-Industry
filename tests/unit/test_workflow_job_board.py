@@ -39,6 +39,16 @@ async def test_fail_streak_counts_failures_until_a_success():
     assert board.records()[0].fail_streak == 0
 
 
+async def test_fail_streak_counts_a_slot_run_again_once():
+    board = JobBoard(clock=lambda: 1)
+    for same_slot in (False, True, True):
+        await board.start("schedule:x", "schedule", "x")
+        await board.finish("schedule:x", False, "a", same_slot=same_slot)
+    record = board.get("schedule:x")
+    assert record is not None and (record.runs, record.fail_streak) == (3, 1)
+    assert board.get("schedule:y") is None
+
+
 async def test_finish_without_start_changes_nothing_and_on_change_failure_is_swallowed():
     async def broken(_record: JobRecord) -> None:
         raise RuntimeError("socket closed")

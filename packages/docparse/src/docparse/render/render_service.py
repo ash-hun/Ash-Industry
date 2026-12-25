@@ -53,6 +53,19 @@ class LibreOfficeRenderer:
             raise RenderUnavailable(f"PNG 변환 실패: {done.stderr.decode(errors='replace')[-300:]}")
         return sorted(out_dir.glob(f"{pdf.stem}-*.png"))
 
+    def to_flat_png(self, pdf: Path, out_dir: Path, last_page: int, dpi: int = 72) -> list[Path]:
+        """색을 그대로 읽을 그림. 가장자리를 섞지 않고(antialias 없이) last_page 쪽까지만 그린다."""
+        if self._pdftoppm is None:
+            raise RenderUnavailable("pdftoppm(poppler)이 없다")
+        prefix = out_dir / f"{pdf.stem}-flat"
+        done = self._run([
+            self._pdftoppm, "-png", "-aa", "no", "-aaVector", "no", "-r", str(dpi), "-l", str(last_page),
+            str(pdf), str(prefix),
+        ])
+        if done.returncode != 0:
+            raise RenderUnavailable(f"PNG 변환 실패: {done.stderr.decode(errors='replace')[-300:]}")
+        return sorted(out_dir.glob(f"{pdf.stem}-flat-*.png"))
+
     def _run(self, cmd: list[str]) -> "subprocess.CompletedProcess[bytes]":
         try:
             return subprocess.run(cmd, capture_output=True, timeout=self._timeout, check=False)

@@ -11,7 +11,9 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from ash_industry.core.scheduler.scheduler_service import (
+    CONNECTION_LOST,
     QUIET_REPLY,
+    RETRY_MINUTES,
     SchedulerService,
     TaskAgent,
     finished_run,
@@ -301,6 +303,7 @@ async def test_task_runs_prompt_in_new_session_and_delivers_answer(task, once):
     prompt.assert_called_once_with("뉴스 요약")
     payload = notify.await_args[0][0]
     assert payload["text"] == "오늘의 요약" and payload["error"] is False and payload["once"] is once
+    assert payload["title"] == task.name
 
 
 async def test_failed_task_is_reported_as_error():
@@ -417,6 +420,125 @@ async def test_provider_error_is_retried_once_in_the_same_session_then_reported(
         await _settle()
 
     assert always_broken.await_count == 2 and notify.await_args[0][0]["error"] is True
+
+
+def _reply(text: str = "", error: str | None = None, lost: bool = False) -> MagicMock:
+    return MagicMock(error_message=error, connection_lost=lost, text=lambda: text)
+
+
+LOST = _reply(error="Connection error.", lost=True)
+SLOT = datetime(2026, 12, 24, 12, 0, 0)
+
+
+def _cron(prompt: str = "요약", **fields: Any) -> tuple[SchedulerService, AsyncMock, JobBoard]:
+    svc = _service([ScheduledTask(name="checkin", schedule="0 9,12,15 * * *", prompt=prompt, **fields)])
+    board = JobBoard(clock=lambda: int(SLOT.timestamp() * 1000) + 5000)
+    svc.set_job_board(board)
+    return svc, _collect(svc), board
+
+
+async def test_slot_lost_to_the_connection_runs_again_without_a_notice():
+    croniter = pytest.importorskip("croniter").croniter
+    svc, notify, board = _cron()
+    prompt = AsyncMock(side_effect=[LOST, LOST, _reply("회의 1건")])
+
+    with _fake_session(prompt):
+        await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=5), croniter))
+        (record,) = board.records()
+        assert notify.await_count == 0
+        assert (record.last_ok, record.last_error) == (False, f"{CONNECTION_LOST}: Connection error.")
+        assert svc._tick(SLOT + timedelta(seconds=15), croniter) == []
+        for seconds in (70, 80, 200):
+            await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=seconds), croniter))
+
+    assert prompt.await_count == 3
+    assert [c[0][0]["text"] for c in notify.await_args_list] == ["회의 1건"]
+    assert (board.records()[0].last_ok, board.records()[0].fail_streak) == (True, 0)
+
+
+async def test_retries_of_a_slot_are_limited_and_count_as_one_failure():
+    croniter = pytest.importorskip("croniter").croniter
+    svc, notify, board = _cron()
+
+    with _fake_session(AsyncMock(return_value=LOST)):
+        for minute in range(170):
+            await asyncio.gather(*svc._tick(SLOT + timedelta(minutes=minute, seconds=5), croniter))
+
+    (record,) = board.records()
+    assert (record.runs, record.fail_streak) == (1 + len(RETRY_MINUTES), 1)
+    assert notify.await_count == 1 and notify.await_args[0][0]["error"] is True
+
+
+async def test_next_slot_replaces_the_waiting_retry():
+    croniter = pytest.importorskip("croniter").croniter
+    svc, notify, _ = _cron()
+    prompt = AsyncMock(side_effect=[LOST, LOST, _reply("새 차례")])
+
+    with _fake_session(prompt):
+        await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=5), croniter))
+        for seconds in (5, 15, 300):
+            await asyncio.gather(*svc._tick(SLOT + timedelta(hours=3, seconds=seconds), croniter))
+
+    assert prompt.await_count == 3 and notify.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("reply", "fields"),
+    [(_reply(error="invalid api key"), {}), (LOST, {"run_kind": "act"})],
+    ids=["refused", "act"],
+)
+async def test_refusals_and_act_tasks_are_not_run_again(reply, fields):
+    croniter = pytest.importorskip("croniter").croniter
+    svc, notify, _ = _cron(**fields)
+
+    with _fake_session(AsyncMock(return_value=reply)):
+        await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=5), croniter))
+        assert svc._tick(SLOT + timedelta(minutes=30), croniter) == []
+
+    assert notify.await_args[0][0]["error"] is True
+
+
+async def test_disabled_task_drops_its_waiting_retry():
+    croniter = pytest.importorskip("croniter").croniter
+    svc, _, _ = _cron()
+
+    with _fake_session(AsyncMock(return_value=LOST)):
+        await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=5), croniter))
+        svc.set_enabled("checkin", False)
+        assert svc._tick(SLOT + timedelta(minutes=5), croniter) == []
+        svc.set_enabled("checkin", True)
+        assert svc._tick(SLOT + timedelta(minutes=6), croniter) == []
+
+
+async def test_restart_keeps_the_slot_that_was_waiting_for_the_connection():
+    croniter = pytest.importorskip("croniter").croniter
+    svc, _, board = _cron()
+    with _fake_session(AsyncMock(return_value=LOST)):
+        await asyncio.gather(*svc._tick(SLOT + timedelta(seconds=5), croniter))
+
+    again, notify, _ = _cron()
+    again.set_job_board(board)
+    again._restore_last_runs(croniter)
+    with _fake_session(AsyncMock(return_value=_reply("회의 1건"))):
+        for minute in (10, 20):
+            await asyncio.gather(*again._tick(SLOT + timedelta(minutes=minute), croniter))
+
+    assert notify.await_count == 1
+
+
+async def test_quiet_task_tells_repeated_failures_once():
+    svc, notify, _ = _cron(f"확인한다. 없으면 {QUIET_REPLY}", description="체크인")
+    task = svc.list_tasks()[0]
+    refused, quiet = _reply(error="overloaded"), _reply(QUIET_REPLY)
+    counts = []
+
+    for reply in (refused, refused, refused, quiet, refused, refused):
+        with _fake_session(AsyncMock(return_value=reply)):
+            await svc._run_and_deliver(task)
+        counts.append(notify.await_count)
+
+    assert counts == [0, 1, 1, 1, 1, 2]
+    assert notify.await_args[0][0]["title"] == "체크인"
 
 
 def _record(name: str, started: datetime, ended: datetime | None) -> JobRecord:

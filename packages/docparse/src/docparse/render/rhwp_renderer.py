@@ -77,6 +77,13 @@ class RhwpRenderer:
             target.write_bytes(data)
         return targets
 
+    def to_svg(self, path: Path, last_page: int) -> tuple[int, list[str]]:
+        """전체 쪽 수와 last_page 쪽까지의 SVG 글."""
+        with self._lock:
+            doc = self._parse(path)
+            count = min(doc.page_count, last_page)
+            return doc.page_count, [self._call(lambda i=i: doc.render_svg(i)) for i in range(count)]
+
     def _parse(self, path: Path) -> Any:
         # ponytail: rhwp 파싱은 프로세스 안이라 시간 제한이 없다, 큰 문서에서 멈추면 하위 프로세스로 옮긴다
         rhwp = load_rhwp()

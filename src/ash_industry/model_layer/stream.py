@@ -49,6 +49,7 @@ async def stream_to_message(
     usage: Usage | None = None
     stop_reason: StopReason = "stop"
     error_msg: str | None = None
+    connection_lost = False
 
     async for event in stream(model, context, options):
         if isinstance(event, TextDeltaEvent):
@@ -66,6 +67,7 @@ async def stream_to_message(
             usage = event.usage
         elif isinstance(event, ErrorEvent):
             error_msg = event.message
+            connection_lost = event.connection_lost
             break
 
     content: list[TextContent | ThinkingContent | ToolCall] = []
@@ -88,4 +90,5 @@ async def stream_to_message(
         usage=usage or Usage(),
         stop_reason=stop_reason,
         error_message=error_msg,
+        connection_lost=connection_lost,
     )

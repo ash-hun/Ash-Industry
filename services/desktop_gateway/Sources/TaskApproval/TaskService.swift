@@ -15,6 +15,8 @@ public struct TaskLimits: Sendable {
     public var runSeconds = 20.0
     /// 누른 뒤 새 화면이 그려질 때까지 이름을 다시 찾아보는 시간
     public var appearSeconds = 2.0
+    /// 브라우저 창을 찍고 주소를 다시 보기까지 기다리는 시간
+    public var pageSettleSeconds = 0.1
     public init() {}
 }
 
@@ -257,10 +259,18 @@ public actor TaskService {
         }
         let app = try findAllowed(task.job.bundleID, in: try list.load())
         guard app.showsLive else { return LiveFrame(.hidden, app: app.name) }
-        // ponytail: 브라우저 창에는 허용하지 않은 사이트의 탭도 비친다. 탭과 주소를 가릴 수 있으면 연다
-        guard !driver.isBrowser(app) else { return LiveFrame(.browser, app: app.name) }
         guard driver.mayRecord() else { return LiveFrame(.noPermission, app: app.name) }
-        let image = try await driver.picture(of: task.pid, app: app)
+        let browser = driver.isBrowser(app)
+        // 브라우저는 탭과 주소에 다른 사이트가 비쳐, 허용한 사이트의 페이지 자리만 준다
+        let page = browser ? shownPage(try await driver.pages(of: task.pid, app: app), sites: app.sites) : nil
+        if browser, page == nil { return LiveFrame(.browser, app: app.name) }
+        let image = try await driver.picture(of: task.pid, app: app, page: page)
+        if let page {
+            // 찍는 사이 탭이 바뀌었으면 버린다. 주소는 그림보다 조금 늦게 바뀔 수 있어 잠깐 뒤에 본다
+            try await Task.sleep(for: .seconds(limits.pageSettleSeconds))
+            let after = shownPage(try await driver.pages(of: task.pid, app: app), sites: app.sites)
+            guard after?.window == page.window, after?.frame == page.frame else { return LiveFrame(.browser, app: app.name) }
+        }
         // 찍는 사이 작업이 멈췄으면 버린다
         guard active?.id == task.id else { return LiveFrame(.idle) }
         return LiveFrame(.live, app: app.name, image: image)

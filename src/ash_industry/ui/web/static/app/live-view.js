@@ -1,4 +1,5 @@
 // Jarvis 가 조작하는 Mac 창을 LIVE 카드에 이어 보인다. 작업이 시작될 때부터 끝날 때까지만 한 장씩 받는다.
+// 끝난 뒤에는 설정(live.auto_close)이 켜져 있을 때만 스스로 닫고, 아니면 사용자가 닫을 때까지 마지막 장면을 둔다.
 import { apiFetch } from './api.js';
 
 const $card = document.getElementById('live-card');
@@ -8,24 +9,27 @@ const $note = document.getElementById('live-note');
 const $open = document.getElementById('live-open');
 const $dialog = document.getElementById('live-dialog');
 const $large = document.getElementById('live-large');
+const $close = document.getElementById('live-close');
 
 const FRAME_MS = 200;
 const WAIT_MS = 700;          // 승인을 기다리거나 그림이 없을 때
 const START_WAIT_MS = 45_000; // 시작을 알린 뒤 승인까지 기다려 보는 시간
-const LINGER_MS = 4000;       // 끝난 뒤 마지막 장면을 남겨 두는 시간
+const LINGER_MS = 4000;       // 자동으로 닫을 때 마지막 장면을 남겨 두는 시간
 const MAX_ERRORS = 10;
 const NOTES = {
   hidden: '허용 앱 목록에서 "HUD에 화면 보이기"를 켜면 여기에 보입니다',
   no_permission: '시스템 설정의 화면 기록에서 Ash Desktop Gateway를 켜면 여기에 보입니다',
-  browser: '브라우저 화면은 아직 보여 주지 않습니다',
+  browser: '허용한 사이트의 페이지가 앞에 있을 때만 그 페이지를 보여 줍니다',
 };
 
 let _running = false;
 let _waitUntil = 0;
 let _hideTimer = null;
+let _dismissed = false;       // 작업 중에 사용자가 닫았다. 다음 작업에서 다시 연다
 
 function show(frame) {
   clearTimeout(_hideTimer);
+  if (_dismissed) return;
   $card.hidden = false;
   $card.classList.remove('ended');
   $app.textContent = frame.app;
@@ -42,17 +46,26 @@ function show(frame) {
 function hide() {
   $card.hidden = true;
   $dialog.close();
-  // 끝난 작업의 화면을 페이지에 남기지 않는다
+  // 닫은 작업의 화면을 페이지에 남기지 않는다
   $image.removeAttribute('src');
   $large.removeAttribute('src');
 }
 
-function end() {
-  if ($card.hidden) return;
+// 끝날 때마다 읽으면 어느 창에서 바꿔도 다음 작업부터 맞다. 읽지 못하면 닫지 않는다
+async function autoClose() {
+  try {
+    const res = await apiFetch('/api/settings');
+    return res.ok && (await res.json()).editable?.live?.auto_close === true;
+  } catch { return false; }
+}
+
+async function end() {
+  if ($card.hidden || $card.classList.contains('ended')) return;
   $card.classList.add('ended');
   $app.textContent = '끝남';
   clearTimeout(_hideTimer);
-  _hideTimer = setTimeout(hide, LINGER_MS);
+  // 읽는 사이 새 작업의 그림이 왔으면(show 가 ended 를 뗀다) 닫지 않는다
+  if (await autoClose() && $card.classList.contains('ended')) _hideTimer = setTimeout(hide, LINGER_MS);
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -65,6 +78,7 @@ function visible() {
 async function follow() {
   if (_running) return;
   _running = true;
+  _dismissed = false;
   let errors = 0;
   let seen = false;
   try {
@@ -105,3 +119,4 @@ export function onDesktopTask() {
 document.addEventListener('session:connected', follow);
 $open.addEventListener('click', () => { $large.src = $image.src; $dialog.showModal(); });
 $dialog.addEventListener('click', () => $dialog.close());
+$close.addEventListener('click', () => { _dismissed = _running; clearTimeout(_hideTimer); hide(); });

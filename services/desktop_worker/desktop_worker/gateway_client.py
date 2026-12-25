@@ -4,7 +4,6 @@ import json
 import asyncio
 from typing import Any
 from pathlib import Path
-from desktop_worker.screen_rules import ScreenRefused
 
 # 게이트웨이는 승인을 25초까지 기다리고, 백엔드는 도구 호출을 30초에 끊는다
 REPLY_TIMEOUT_SEC = 28.0
@@ -13,6 +12,10 @@ MAX_REPLY_BYTES = 4 * 1024 * 1024
 NOT_RUNNING = "화면 조작 게이트웨이가 떠 있지 않다. 사용자에게 Ash Desktop Gateway 를 켜 달라고 한다"
 
 NO_ANSWER = "게이트웨이가 제때 답하지 않는다. 실행됐는지 알 수 없으니 화면을 다시 확인한다"
+
+
+class ScreenRefused(Exception):
+    """읽거나 가리키거나 조작할 수 없다. 글은 그대로 모델에 간다."""
 
 
 class GatewayClient:

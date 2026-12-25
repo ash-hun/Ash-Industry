@@ -15,6 +15,7 @@ public final class AppDriver: AppDriving {
     private var monitor: Any?
     /// 마지막으로 만진 창. HUD 에 보일 창을 고를 때 쓴다
     private var lastWindow: CGWindowID?
+    private var lastWindowRef: AXUIElement?
     private let cursor = AgentCursor()
     private let outline = ButtonOutline()
 
@@ -22,10 +23,7 @@ public final class AppDriver: AppDriving {
 
     nonisolated public func trusted() -> Bool { AXIsProcessTrusted() }
 
-    nonisolated public func screenLocked() -> Bool {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return session == nil || session?["CGSSessionScreenIsLocked"] as? Bool == true
-    }
+    nonisolated public func screenLocked() -> Bool { isScreenLocked() }
 
     nonisolated public func isBrowser(_ app: AllowedApp) -> Bool {
         let web = URL(string: "https://example.com")!
@@ -154,6 +152,7 @@ public final class AppDriver: AppDriving {
         outline.close()
         let target = try element(handle)
         lastWindow = SpacePlacer.id(of: target) ?? lastWindow
+        lastWindowRef = AX.value(target, kAXWindowAttribute).map { $0 as! AXUIElement } ?? lastWindowRef
         await cursor.move(to: target, text: text)
     }
 
@@ -163,8 +162,25 @@ public final class AppDriver: AppDriving {
 
     nonisolated public func mayRecord() -> Bool { CGPreflightScreenCaptureAccess() }
 
-    public func picture(of pid: Int32, app: AllowedApp) async throws -> Data {
+    public func pages(of pid: Int32, app: AllowedApp) async throws -> [OpenPage] {
         try verify(pid, app)
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.5)
+        // 닫힌 창은 자리를 답하지 않는다. 창을 모두 뒤지는 일은 느려 다른 길이 없을 때만 한다
+        let window = [lastWindowRef, AX.value(root, kAXMainWindowAttribute).map { $0 as! AXUIElement }]
+            .compactMap { $0 }.first { AX.frame($0) != nil } ?? WindowFinder.windows(of: root).first
+        guard let window else { return [] }
+        lastWindowRef = window
+        return PageReader.pages(in: window)
+    }
+
+    public func picture(of pid: Int32, app: AllowedApp, page: OpenPage?) async throws -> Data {
+        try verify(pid, app)
+        if let page {
+            return try await WindowCamera.shoot(pid: pid, prefer: [], page: page) { [cursor] context, frame in
+                cursor.draw(in: context, over: flipped(frame))
+            }
+        }
         let root = AXUIElementCreateApplication(pid)
         let main = AX.value(root, kAXMainWindowAttribute).flatMap { SpacePlacer.id(of: $0 as! AXUIElement) }
         return try await WindowCamera.shoot(pid: pid, prefer: [lastWindow, main].compactMap { $0 }) { [cursor] context, frame in
@@ -198,6 +214,7 @@ public final class AppDriver: AppDriving {
         monitor = nil
         found = []
         lastWindow = nil
+        lastWindowRef = nil
         cursor.hide(after: 1.5)
     }
 }

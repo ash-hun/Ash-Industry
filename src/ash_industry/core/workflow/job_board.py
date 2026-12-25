@@ -26,6 +26,9 @@ class JobBoard:
         """job_id 순. 같은 상태면 같은 목록이다."""
         return [self._records[k] for k in sorted(self._records)]
 
+    def get(self, job_id: str) -> JobRecord | None:
+        return self._records.get(job_id)
+
     def load(self, records: list[JobRecord]) -> None:
         """저장소에서 읽은 마지막 실행을 채워 runs 가 이어지게 한다. 이미 적힌 작업은 건드리지 않아 두 번 불러도 같다.
         돌던 작업은 이 프로세스가 끝을 못 봐 멈춘 것으로, 결과는 모르는 것으로 적는다. 알리지는 않는다."""
@@ -44,15 +47,16 @@ class JobBoard:
         return record
 
     async def finish(
-        self, job_id: str, ok: bool, error: str = "", delivered: bool | None = None
+        self, job_id: str, ok: bool, error: str = "", delivered: bool | None = None, same_slot: bool = False
     ) -> JobRecord | None:
-        """끝을 적는다. 시작하지 않았거나 이미 끝난 작업이면 None 이고 아무것도 바꾸지 않는다."""
+        """끝을 적는다. 시작하지 않았거나 이미 끝난 작업이면 None 이고 아무것도 바꾸지 않는다.
+        same_slot 은 실패한 차례를 다시 한 실행이다. 연속 실패는 차례 수라서 또 실패해도 늘리지 않는다."""
         prev = self._records.get(job_id)
         if prev is None or not prev.running:
             return None
         record = replace(
             prev, running=False, last_ended_ms=self._clock(), last_ok=ok, last_error=error[:ERROR_CHARS],
-            fail_streak=0 if ok else prev.fail_streak + 1, delivered=delivered,
+            fail_streak=0 if ok else prev.fail_streak + (0 if same_slot else 1), delivered=delivered,
         )
         self._records[job_id] = record
         await self._notify(record)

@@ -1,6 +1,9 @@
-"""[schema] 문단 글 안의 빈 괄호 자리와 체크 칸(□) 위치를 찾는다. 탐지, 검사, 채우기가 같이 쓰는 순수 함수."""
+"""[schema] 문단 글 안의 빈 괄호, 체크 칸(□), 날짜(년 월 일) 자리를 찾는다. 탐지, 검사, 채우기가 같이 쓰는 순수 함수."""
 
 import re
+from datetime import date
+from dataclasses import dataclass
+from collections.abc import Sequence
 
 BOX_EMPTY = "□"
 BOX_CHECKED = "■"
@@ -14,6 +17,80 @@ OPTION = re.compile(r"[" + BOXES + r"]\s*(?P<option>[^" + BOXES + r"]*)")
 # 선택지 끝의 괄호 자리(`기타(   )`)는 선택지 이름이 아니다. 괄호를 채워도 선택지를 찾을 수 있게 뗀다
 OPTION_TAIL = re.compile(r"\s*[(（][^)）]*[)）]?\s*$")
 OPTION_MAX = 20
+# 채운 날짜도 같은 자리로 다시 찾는다. 앞 글자를 막아 `생년 월 일` 과 `10년` 을 날짜 머리로 보지 않는다
+DATE_PART = SLOT_BLANK + r"*\d{0,2}" + SLOT_BLANK + r"*"
+DATE = re.compile(
+    r"(?<![0-9가-힣])(?P<year>\d{0,4}" + SLOT_BLANK + r"*)년"
+    r"(?P<month>" + DATE_PART + r")월(?P<day>" + DATE_PART + r")일"
+)
+# `팀명: ooo` 처럼 콜론 뒤가 채울 자리인 줄
+LINE = re.compile(r"^\s*(?P<anchor>(?P<label>[^:：{}]{1,40}?)\s*[:：])(?P<rest>.*)$")
+SAMPLE = re.compile(r"[oO○◯ㅇ]{2,}|[xX]{2,}|[*＊]{2,}|0{2,}|홍길동")
+SAMPLE_LINK = re.compile(r"[\s,，/_＿]+")
+GUIDE = re.compile(r"(참고|기재|기입|입력|작성|삭제)\W*$")
+GUIDE_MAX = 40
+# 콜론과 뒤 글 사이를 이만큼 띄웠으면 그 사이가 자리이고 뒤 글(`천원`)은 단위다
+GAP = re.compile(r"^" + SLOT_BLANK + r"{3,}(?P<tail>\S.*)$")
+TAIL_MAX = 60
+# 제목 줄과 가르는 말. 동의나 해당을 묻는 줄은 하나뿐이어도 체크 칸이다
+STATEMENT = re.compile(r"(니다|한다|었다|어요|아요|해요|세요|까요|함|동의|확인|서약|해당|희망|신청|있음|없음)\W*$")
+DATE_RANGE_LINK = re.compile(r"^\s*(부터\s*[~∼～\-–]?|[~∼～\-–])\s*$")
+
+
+@dataclass(frozen=True)
+class DateSlot:
+    """`2026년   월   일` 하나. 각 칸은 숫자와 공백이 있는 [start, end). blank 는 월이나 일이 비었는가."""
+
+    year: tuple[int, int]
+    month: tuple[int, int]
+    day: tuple[int, int]
+    blank: bool
+
+    @property
+    def start(self) -> int:
+        return self.year[0]
+
+    @property
+    def end(self) -> int:
+        return self.day[1] + 1
+
+
+@dataclass(frozen=True)
+class LineSlot:
+    """`라벨: 자리` 인 줄. anchor 는 콜론까지, tail 은 값 뒤에 남길 글. sure 가 거짓이면 안내 글을 자리로 본 것이다."""
+
+    label: str
+    anchor: str
+    tail: str = ""
+    sure: bool = True
+
+
+def is_sample(text: str) -> bool:
+    """`OOO, OOO` 나 `홍길동` 처럼 바꿔 쓰라고 넣은 글뿐인가."""
+    parts = [p for p in SAMPLE_LINK.split(text) if p]
+    return bool(parts) and all(SAMPLE.fullmatch(p) for p in parts)
+
+
+def line_slot(text: str) -> LineSlot | None:
+    """콜론 뒤가 비었거나, 빈 날짜거나, 바꿔 쓸 글이거나, 적는 법을 알리는 글인 줄. 아니면 None."""
+    m = LINE.match(text)
+    if m is None:
+        return None
+    label, anchor, rest = m.group("label"), m.group("anchor"), m.group("rest")
+    if not rest.strip(" _＿\u3000\xa0\t") or is_sample(rest):
+        return LineSlot(label, anchor)
+    if has_blank_date(rest) and not rest.strip(" 년월일0123456789~∼～-\u3000\xa0\t_＿"):
+        return LineSlot(label, anchor)
+    if (gap := GAP.match(rest)) and len(gap.group("tail")) <= TAIL_MAX:
+        return LineSlot(label, anchor, tail=gap.group("tail"))
+    return LineSlot(label, anchor, sure=False) if len(rest) <= GUIDE_MAX and GUIDE.search(rest) else None
+
+
+def line_span(text: str, anchor: str, tail: str = "") -> tuple[int, int] | None:
+    """줄 맨 앞의 anchor 와 끝의 tail 사이 [start, end). 둘 중 하나라도 없으면 None."""
+    start = len(text) - len(text.lstrip()) + len(anchor)
+    end = len(text) - len(tail)
+    return (start, end) if text.lstrip().startswith(anchor) and text.endswith(tail) and start <= end else None
 
 
 def slot_span(text: str, label: str) -> tuple[int, int] | None:
@@ -38,6 +115,9 @@ def box_options(text: str) -> list[str]:
     out: list[str] = []
     for m in OPTION.finditer(text):
         option = OPTION_TAIL.sub("", m.group("option")).strip()
+        if not re.search(r"[(（]", option):
+            # `(□본사 □공장)` 의 닫는 괄호는 묶음의 것이다
+            option = option.rstrip(")） ")
         if option and len(option) <= OPTION_MAX and option not in out:
             out.append(option)
     return out
@@ -54,3 +134,74 @@ def box_positions(text: str, options: tuple[str, ...]) -> dict[str, int] | None:
         out[option] = m.start()
         at = m.end()
     return out
+
+
+def single_box(text: str) -> tuple[str, str] | None:
+    """`□ 선택지` 하나뿐인 글의 (짧은 이름, 괄호까지 있는 이름). 칸이 앞에 없거나 둘 이상이면 None."""
+    body = text.strip()
+    if not body or body[0] not in BOXES or any(ch in BOXES for ch in body[1:]) or "\n" in body:
+        return None
+    full = body[1:].strip()
+    return (OPTION_TAIL.sub("", full).strip() or full, full) if full else None
+
+
+def is_box_line(text: str) -> bool:
+    return text.lstrip()[:1] in tuple(BOXES)
+
+
+def is_box_title(text: str, before: str, after: str) -> bool:
+    """`□ 유의사항` 처럼 칸 기호를 글머리로 쓴 제목인가. before 와 after 는 앞뒤의 비지 않은 문단이다.
+    뒤에 본문이 이어지고, 앞뒤에 다른 칸이 없고, 동의나 해당을 묻는 글이 아니면 제목이다."""
+    if single_box(text) is None or STATEMENT.search(text):
+        return False
+    return bool(after) and not is_box_line(before) and not is_box_line(after)
+
+
+def date_slots(text: str) -> list[DateSlot]:
+    """`년 월 일` 자리를 나온 순서로. 이미 채운 날짜도 세어 채운 뒤에도 순번이 같다. `년월일` 은 낱말이라 뺀다."""
+    out: list[DateSlot] = []
+    for m in DATE.finditer(text):
+        if not m.group("month") or not m.group("day"):
+            continue
+        blank = not (m.group("month").strip(" _＿\u3000\xa0\t") and m.group("day").strip(" _＿\u3000\xa0\t"))
+        out.append(DateSlot(year=m.span("year"), month=m.span("month"), day=m.span("day"), blank=blank))
+    return out
+
+
+def has_blank_date(text: str) -> bool:
+    return any(slot.blank for slot in date_slots(text))
+
+
+def is_date_range(text: str, first: DateSlot, second: DateSlot) -> bool:
+    """두 날짜 사이에 `~` 나 `부터` 만 있는가."""
+    return bool(DATE_RANGE_LINK.match(text[first.end : second.start]))
+
+
+def date_edits(text: str, index: int, dates: Sequence[date]) -> list[tuple[int, int, str]] | None:
+    """index 번째 자리부터 날짜를 차례로 넣는 치환 [start, end, 글]. 뒤에서부터라 앞 치환이 뒤 위치를 밀지 않는다.
+    자리가 모자라면 None. 인쇄된 연도가 값과 다르면 값의 연도로 바꾼다."""
+    slots = date_slots(text)[index : index + len(dates)]
+    if len(slots) < len(dates):
+        return None
+    out: list[tuple[int, int, str]] = []
+    for slot, value in zip(slots, dates, strict=True):
+        start, end = slot.year
+        printed = re.search(r"\d+", text[start:end])
+        # 앞 공백은 가운데나 오른쪽으로 밀어 둔 배치라 네 자리만 쓴다
+        year_at = start + printed.start() if printed else max(start, end - 4)
+        out.append((year_at, end + 1, f"{value.year}년"))
+        out.append((*slot.month, f" {value.month}"))
+        out.append((*slot.day, f" {value.day}"))
+    return out[::-1]
+
+
+def date_at(text: str, index: int) -> date | None:
+    """index 번째 자리에 적힌 날짜. 비었거나 없는 날짜면 None."""
+    slots = date_slots(text)
+    if index >= len(slots):
+        return None
+    numbers = [re.sub(r"\D", "", text[a:b]) for a, b in (slots[index].year, slots[index].month, slots[index].day)]
+    try:
+        return date(*(int(n) for n in numbers))
+    except ValueError:
+        return None

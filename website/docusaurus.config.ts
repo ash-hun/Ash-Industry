@@ -24,6 +24,7 @@ const config: Config = {
           sidebarPath: './sidebars.ts',
           editUrl: 'https://github.com/ash-hun/Ash-Industry/tree/main/website/',
         },
+        // 켜기 전에 package.json 의 overrides 를 본다. 취약점을 고친 css-select, domutils 와 맞는 cheerio 가 아직 없어 블로그의 피드와 요약이 깨진다
         blog: false,
         theme: {customCss: './src/css/custom.css'},
       } satisfies Preset.Options,

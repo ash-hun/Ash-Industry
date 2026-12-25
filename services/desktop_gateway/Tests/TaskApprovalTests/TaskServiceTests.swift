@@ -46,7 +46,10 @@ private final class World: AllowlistReading, OwnerChecking, AppDriving, ActionLo
     var recordable = true
     var duringShot: (() async -> Void)?
     func mayRecord() -> Bool { recordable }
-    func picture(of pid: Int32, app: AllowedApp) async throws -> Data { did.append("shot"); await duringShot?(); return Data([1]) }
+    var open: [OpenPage] = []
+    var shown: [OpenPage?] = []
+    func pages(of pid: Int32, app: AllowedApp) async throws -> [OpenPage] { open }
+    func picture(of pid: Int32, app: AllowedApp, page: OpenPage?) async throws -> Data { shown.append(page); did.append("shot"); await duringShot?(); return Data([1]) }
     func record(task: String, app: String, action: String, target: String, result: String) {
         logged.append("\(action) \(target) \(result)")
     }
@@ -184,10 +187,6 @@ final class TaskServiceTests: XCTestCase {
         world.recordable = false
         frame = try await tasks.frame()
         XCTAssertEqual(frame.state, .noPermission)
-        world.browser = true
-        frame = try await tasks.frame()
-        XCTAssertEqual(frame.state, .browser)
-        world.browser = false
         world.recordable = true
         world.locked = true
         frame = try await tasks.frame()
@@ -206,6 +205,32 @@ final class TaskServiceTests: XCTestCase {
         world.duringShot = { await tasks.stop("test") }
         let frame = try await tasks.frame()
         XCTAssertEqual(frame, LiveFrame(.idle))
+    }
+
+    func testLiveFrameOfABrowserShowsOnlyTheAllowedPage() async throws {
+        limits.pageSettleSeconds = 0
+        world.browser = true
+        world.apps[0].showsLive = true
+        world.apps[0].sites = ["example.com"]
+        func page(_ url: String) -> OpenPage {
+            OpenPage(window: 1, windowSize: CGSize(width: 800, height: 600), url: URL(string: url), frame: CGRect(x: 0, y: 80, width: 800, height: 520))
+        }
+        let mine = page("https://example.com/a"), other = page("https://bank.net")
+        let tasks = service()
+        _ = try await tasks.start(app: "메모", goal: "일")
+        world.open = [mine]
+        var frame = try await tasks.frame()
+        XCTAssertEqual(frame.state, .live)
+        XCTAssertEqual(world.shown, [mine])
+        world.open = [other]
+        frame = try await tasks.frame()
+        XCTAssertEqual(frame, LiveFrame(.browser, app: "메모"))
+        XCTAssertEqual(world.shown.count, 1)
+        // 찍는 사이 다른 탭으로 바뀌면 그 그림을 버린다
+        world.open = [mine]
+        world.duringShot = { [world] in world.open = [other] }
+        frame = try await tasks.frame()
+        XCTAssertEqual(frame, LiveFrame(.browser, app: "메모"))
     }
 
     func testScreenTextStaysUnlessAllowed() async throws {

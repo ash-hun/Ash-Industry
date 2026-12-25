@@ -39,6 +39,7 @@ const SHELL = [
   'pet/dock.css',
   'pet/dock.js',
   'app/doc-edit.js',
+  'app/doc-spots.js',
   'app/doc-ui.js',
   'app/form-register.js',
   'app/events.js',

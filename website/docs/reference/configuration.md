@@ -295,6 +295,16 @@ shortcuts:
 
 형식은 `Ctrl`, `Alt`, `Shift`, `Meta` 를 `+` 로 잇고 끝에 키 이름 하나다. 넷 가운데 둘이 같으면 저장을 거절한다. 환경변수로는 `ASH_SHORTCUTS__VOICE_START` 처럼 준다. 데스크톱 앱의 전역 단축키는 이 설정이 아니라 앱 설정(SET 화면 DESKTOP 카드)에 있다. 규칙은 [Web HUD 단축키](../start/web-hud.md#단축키) 에 있다.
 
+## 작업 화면(LIVE)
+
+Mac 앱 작업이 끝난 뒤 LIVE 카드와 크게 보기를 저절로 닫을지 정한다. SET 화면의 "자동 모달 닫힘" 과 같은 값이다.
+
+```yaml
+# ~/.ash/settings.yaml
+live:
+  auto_close: false   # true 면 끝나고 4초 뒤 닫는다. false 면 직접 닫을 때까지 둔다
+```
+
 ## 화면과 브랜드
 
 `ash-industry` 는 플래그 없이 Web HUD 백엔드를 띄운다(`--web` 을 붙여도 같다). 바인딩할 주소와 포트는 `--host`, `--port` 로 정한다. `.env.example` 의 `ASH_UI__MODE`, `ASH_UI__THEME` 와 `ASH_UI__SHOW_THINKING` 은 설정에 있지만 읽는 코드가 없다.

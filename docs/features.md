@@ -31,10 +31,10 @@
 | `budget` | 에이전트별 하루 추정 비용 상한. 닿으면 모델을 부르지 않고 턴을 닫는다 | `ASH_BUDGET__DAILY_USD`, `~/.ash/budget_spent.jsonl` | 구현됨 |
 | `cli` | `ash-industry` 명령으로 Web HUD 백엔드를 띄우고 시작 세션을 고른다 | `ash-industry [--session <id>] [--agent <id>] [--host] [--port]`, `ash-industry --list-sessions` | 구현됨 |
 | `desktop` | HUD 를 창 하나로 띄우고 트레이 상주, 전역 단축키, OS 알림, 공개 Release 자동 업데이트를 맡는 Electron 셸. GitHub Release 의 dmg 로 받는다 | `cd desktop && npm start`, Release 의 `AshIndustry-<버전>-<arch>.dmg`, 트레이 메뉴, 전역 단축키 | 구현됨 |
-| `desktop_guide` | 사용자의 Mac 창에서 글자를 찾아 안내용 포인터로 가리킨다. 화면은 Mac 안에서만 읽고 모델에 보내지 않는다. 클릭과 입력은 하지 않는다 | desktop MCP 서버의 `point_at_text`, `clear_pointer`, `services/desktop_worker` | 구현됨 |
+| `desktop_guide` | 사용자의 Mac 창에서 글자를 찾아 안내용 포인터로 가리킨다. 화면은 Mac 안에서만 읽고 모델에 보내지 않는다. 클릭과 입력은 하지 않는다 | desktop MCP 서버의 `point_at_text`, `clear_pointer`, `services/desktop_gateway`, `services/desktop_worker` | 구현됨 |
 | `desktop_operator` | 사용자가 허용하고 승인한 Mac 앱에서 버튼을 누르고 글을 넣는다. 보내기, 삭제, 결제 같은 마지막 버튼은 가리키기만 한다 | desktop MCP 서버의 `start_app_task` 등 7개, `services/desktop_gateway`, `services/desktop_worker` | 구현됨(메모 앱으로 확인) |
 | `docparse` | 행정문서(DOCX, XLSX, HWPX, PPTX, HWP 읽기, PDF 는 폼 필드만 쓰기)를 id 가 붙은 구조로 읽고, 서식을 유지한 채 지정한 곳만 고치거나 양식 템플릿을 채우고, 렌더하는 독립 파서 패키지 | `packages/docparse`(`docparse.inspect`, `apply`, `fill`, `render`) | 구현 중 |
-| `docs_mcp` | 행정문서 MCP 서버. 문서 폴더의 문서를 읽고 편집 계획을 보인 뒤 승인된 계획만 새 파일로 저장하고, 등록한 양식 템플릿을 값으로 채운다. 어느 에이전트가 쓸지는 MCP 정책이 정한다 | docs MCP 서버의 `list_documents`, `inspect_document`, `plan_edit`, `apply_edit`, `render_document`, `list_templates`, `get_template_schema`, `register_template`, `fill_template`, `detect_fields`, `create_document`, `make_placeholder_copy` | 구현 중 |
+| `docs_mcp` | 행정문서 MCP 서버. 문서 폴더의 문서를 읽고 편집 계획을 보인 뒤 승인된 계획만 새 파일로 저장하고, 등록한 양식 템플릿을 값으로 채운다. 어느 에이전트가 쓸지는 MCP 정책이 정한다 | docs MCP 서버의 `list_documents`, `inspect_document`, `plan_edit`, `apply_edit`, `render_document`, `list_templates`, `get_template_schema`, `register_template`, `fill_template`, `detect_fields`, `create_document`, `make_placeholder_copy`, `locate_spots` | 구현 중 |
 | `effector` | 셸과 파일 도구를 백엔드 밖 프로세스(`ash-effector`)에서 돌린다. 승인된 호출마다 서명한 capability token(도구, 인자 지문, 만료)이 맞는 인자만 돈다 | `python -m ash_industry.effector serve`, `ASH_EFFECTOR__URL`, `keygen` | 구현됨 |
 | `extension` | 확장 디렉터리의 파이썬 패키지가 에이전트 전용 도구와 슬래시 명령을 등록한다. 개인 도구를 플랫폼 밖에 둔다 | `~/.ash/extensions/<이름>/__init__.py` 의 `register(ctx)`, `ASH_PLUGIN__EXTENSIONS_DIR` | 구현됨 |
 | `external` | 캘린더, 메일 같은 외부 변화를 주기적으로 읽어 성찰에 먹인다 | `~/.ash/external_sources/*.yaml` | 구현됨 |
@@ -400,7 +400,7 @@
 
 ### desktop_guide: 화면 안내
 
-**설명**: "다크 모드 어디서 켜?" 처럼 물으면 에이전트가 찾을 글자를 정하고, 워커가 그 앱의 창을 Mac 안에서 읽어 그 자리에 안내용 포인터를 띄운다. 창의 그림, 제목, 읽은 글은 모델에도 로그에도 남기지 않는다. 컨테이너는 Mac 화면을 볼 수 없어 호스트 워커(`services/desktop_worker`, 127.0.0.1:8772)가 맡고 백엔드는 MCP 로 붙는다. 워커는 Cua Driver(MIT, 0.79.3 고정)를 제한 정책과 함께 띄워 창 목록, 창 하나의 그림, 포인터 그림 옮기기만 시킨다. macOS 권한은 화면 기록만 준다. 손쉬운 사용 권한이 없으므로 워커를 거치지 않아도 이 앱으로는 클릭할 수 없다.
+**설명**: "다크 모드 어디서 켜?" 처럼 물으면 에이전트가 찾을 글자를 정하고, macOS 앱 `Ash Desktop Gateway`(`services/desktop_gateway`)가 그 앱의 창을 Mac 안에서 읽어 그 자리에 안내용 포인터를 띄운다. 창의 그림, 제목, 읽은 글은 모델에도 로그에도 남기지 않는다. 컨테이너는 Mac 화면을 볼 수 없어 호스트 워커(`services/desktop_worker`, 127.0.0.1:8772)가 MCP 로 요청을 받아 게이트웨이의 소켓으로 옮긴다. macOS 화면 기록 권한은 게이트웨이만 갖고 워커에는 아무 권한도 주지 않는다. 그림과 읽은 글은 게이트웨이 밖으로 나가지 않는다.
 
 **입력과 결과**
 
@@ -411,34 +411,33 @@
 | `clear_pointer()` | 포인터를 지운다. 없으면 그대로 |
 | 비밀번호 관리 앱(1Password, 암호, 키체인 접근 등)과 `DESKTOP_EXCLUDED_APPS` | 읽지 않고 거절 |
 | 창이 닫힘, 다른 스페이스, 다른 창에 가림 | 가리키지 않고 이유와 다음 할 일을 오류로 돌려준다 |
+| 메뉴에서 화면 조작을 껐거나, 화면이 잠겼거나, 게이트웨이가 꺼졌거나, 화면 기록 권한이 없음 | 읽지 않고 이유를 오류로 돌려준다. 메뉴에서 끄면 떠 있던 포인터도 지운다 |
 | 접근 키가 없거나 틀림 | 401. 키 없이는 워커가 뜨지 않는다 |
 | 알림 실행(`run_kind: notify`)과 성찰의 자율 행동 | 도구를 쓸 수 없다. 두 도구 모두 읽기가 아닌 것으로 표시해 정책의 `write` 로 다룬다 |
 
-**처리 흐름**: 백엔드 `MCPToolWrapper` 가 호출마다 워커에 붙는다. `desktop_server` 가 접근 키를 보고 `ScreenService.point` 를 부른다. `choose_window` 로 창을 고르고, `CuaClient.capture` 로 원래 크기의 그림을 메모리에 받아, `TextReader` 가 macOS 글자 인식(Vision)으로 글과 자리를 읽는다. `find_text` 는 똑같은 줄, 글을 품은 줄, 비슷한 줄(획 하나 오인식) 순으로 찾는다. 창 목록을 다시 받아 옮겨졌거나 가려졌는지 보고(`is_covered`) `to_screen` 좌표로 포인터를 옮긴다. 그림과 읽은 글은 호출이 끝나면 버린다.
+**처리 흐름**: 백엔드 `MCPToolWrapper` 가 호출마다 워커에 붙는다. `desktop_server` 가 접근 키를 보고 `GatewayClient` 로 `point` 요청을 보내면 `GuideService.point` 가 받는다. `chooseWindow` 로 창을 고르고, `WindowCamera.full` 로 원래 크기의 그림을 메모리에 받아, `ScreenReader` 가 macOS 글자 인식(Vision)으로 글과 자리를 읽는다. `findText` 는 똑같은 줄, 글을 품은 줄, 비슷한 줄(획 하나 오인식) 순으로 찾는다. 창 목록을 다시 받아 옮겨졌거나 가려졌는지 보고(`isCovered`) 그 자리로 포인터(`AgentCursor`)를 옮긴다. 그림과 읽은 글은 호출이 끝나면 버린다.
 
 **구현 파일**
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `services/desktop_worker/desktop_worker/desktop_server.py` | 호스트 워커 | MCP 도구 둘, 접근 키 검사, 거절 사유를 모델에 전달, 글자 인식 미리 올리기 |
-| `services/desktop_worker/desktop_worker/screen_service.py` | 호스트 워커 | 창 읽기부터 가리키기까지의 순서, 포인터 하나 유지 |
-| `services/desktop_worker/desktop_worker/text_reader.py` | 호스트 워커 | macOS 글자 인식으로 그림에서 글과 자리를 읽는다 |
-| `services/desktop_worker/desktop_worker/screen_rules.py` | 호스트 워커 | 순수 규칙: 창 고르기, 제외 앱, 글자 찾기, 좌표 변환, 가림 |
-| `services/desktop_worker/desktop_worker/cua_client.py` | 호스트 워커 | Cua Driver 를 정책과 함께 띄우고 부른다. 통계 전송 끔, 환경변수는 다섯 개만 넘김 |
-| `services/desktop_worker/desktop_worker/cua_policy.yaml` | 호스트 워커 | Cua Driver 가 받을 호출의 허용 목록 |
-| `services/desktop_worker/desktop_worker/worker_config.py` | 호스트 워커 | `DESKTOP_PORT`, `DESKTOP_HOME`, `DESKTOP_ACCESS_KEY`, `DESKTOP_EXCLUDED_APPS`, `DESKTOP_SKIP_APPS`, `DESKTOP_CUA_PATH`. launchd 로 띄우면 `~/.ash/desktop-worker/worker.env` 에 적는다 |
-| `services/desktop_worker/setup.sh`, `run.sh`, `install-launchd.sh` | infra | 환경과 Cua Driver 설치(체크섬, 서명 확인), 접근 키 생성, 로그인 때 실행 |
+| `services/desktop_gateway/Sources/GatewayRules/ScreenRules.swift` | Mac 앱 | 순수 규칙: 창 고르기, 비밀번호 앱, 글자 찾기, 가림, 포인터 글 |
+| `services/desktop_gateway/Sources/ScreenGuide/GuideService.swift` | Mac 앱 | 창 읽기부터 가리키기까지의 순서, 모델에 줄 답 |
+| `services/desktop_gateway/Sources/AppControl/ScreenReader.swift`, `WindowCamera.swift`, `AgentCursor.swift` | Mac 앱 | 창 목록, 원래 크기로 찍기, 글자 인식(뜰 때 미리 올린다), 포인터 그림 |
+| `services/desktop_worker/desktop_worker/desktop_server.py` | 호스트 워커 | MCP 도구 둘, 접근 키 검사, 거절 사유를 모델에 전달 |
+| `services/desktop_worker/desktop_worker/worker_config.py` | 호스트 워커 | `DESKTOP_PORT`, `DESKTOP_HOME`, `DESKTOP_ACCESS_KEY`, `DESKTOP_GATEWAY_SOCKET`, `DESKTOP_EXCLUDED_APPS`, `DESKTOP_SKIP_APPS`. launchd 로 띄우면 `~/.ash/desktop-worker/worker.env` 에 적는다 |
+| `services/desktop_worker/setup.sh`, `run.sh`, `install-launchd.sh` | infra | 환경 설치, 접근 키 생성, 로그인 때 실행 |
 
 **테스트**
 
 | 종류 | 파일 |
 |---|---|
-| 단위 | `services/desktop_worker/tests/test_screen_rules.py`, `test_screen_service.py`, `test_cua_client.py`, `test_worker_config.py`, `test_text_reader.py`(macOS 에서만) |
-| 통합 | `services/desktop_worker/tests/test_desktop_server.py`(접근 키, 도구 둘, 답과 거절 글에 화면 내용이 없는지) |
+| 단위 | `services/desktop_gateway/Tests/GatewayRulesTests/ScreenRulesTests.swift`(`swift test`, macOS), `services/desktop_worker/tests/test_worker_config.py` |
+| 통합 | `services/desktop_gateway/Tests/ScreenGuideTests`(읽기부터 가리키기까지, 화면은 대역), `services/desktop_worker/tests/test_desktop_server.py`(접근 키, 도구 둘, 요청 전달, 거절 글) |
 
-**멱등**: `setup.sh` 와 `install-launchd.sh` 는 다시 돌려도 같은 상태다. 있는 키와 Cua Driver 는 바꾸지 않는다. 같은 자리를 두 번 가리키면 포인터는 하나다.
+**멱등**: `setup.sh` 와 `install-launchd.sh` 는 다시 돌려도 같은 상태다. 있는 키는 바꾸지 않는다. 같은 자리를 두 번 가리키면 포인터는 하나다.
 
-**제약과 미구현**: 질문, 앱 이름, 찾는 글, 찾았는지와 몇 곳인지는 모델 제공자에게 가고 대화 기록에 남는다. 글자 없는 아이콘은 찾지 못하고, 스위치는 옆의 이름을 가리킨다. 화면에 적힌 내용을 묻는 질문에는 답하지 못한다. 워커가 뜬 뒤 첫 인식은 15초쯤 걸려 미리 올리고, 올린 뒤 메모리를 200MB 쯤 쓴다. auto mode 가 켜진 에이전트는 묻지 않고 찾는다. `run_kind: act` 로 적은 예약 작업도 쓸 수 있다. 제외 앱은 앱 이름으로 가려 이름을 바꾼 앱은 걸리지 않는다. 화면 기록 권한은 Cua Driver 앱에 붙으므로 같은 사용자로 도는 다른 프로그램이 그 앱을 띄워 화면을 찍을 수 있다. 클릭과 입력, 연속 화면, 여러 자리 표시는 없다.
+**제약과 미구현**: 질문, 앱 이름, 찾는 글, 찾았는지와 몇 곳인지는 모델 제공자에게 가고 대화 기록에 남는다. 글자 없는 아이콘은 찾지 못하고, 스위치는 옆의 이름을 가리킨다. 화면에 적힌 내용을 묻는 질문에는 답하지 못한다. 게이트웨이가 뜬 뒤 첫 인식은 15초쯤 걸려 미리 올리고, 올린 뒤 메모리를 200MB 쯤 쓴다. auto mode 가 켜진 에이전트는 묻지 않고 찾는다. `run_kind: act` 로 적은 예약 작업도 쓸 수 있다. 비밀번호 앱은 이름과 번들 ID 로, `DESKTOP_EXCLUDED_APPS` 는 이름으로만 가린다. 같은 사용자로 도는 다른 프로그램도 소켓에 포인터를 띄워 달라고 할 수 있지만, 돌려받는 것은 찾았는지와 몇 곳인지뿐이고 그림은 나가지 않는다. 클릭과 입력, 연속 화면, 여러 자리 표시는 없다.
 
 ---
 
@@ -471,7 +470,9 @@
 
 **처리 흐름**: 백엔드가 MCP 로 `desktop_worker` 를 부르고, `GatewayClient` 가 `~/.ash/desktop-gateway/gateway.sock`(0600, 같은 사용자만)으로 한 줄 JSON 을 보낸다. `TaskService` 가 동작마다 허용 목록을 다시 읽고 `AppDriver` 로 화면을 새로 읽어, `judgePress`, `checkType` 이 허용한 것만 실행한다. 누르거나 입력하기 전에 에이전트의 커서(`AgentCursor`)가 그 자리로 움직인다. 화면에 그린 그림이라 사용자의 마우스는 움직이지 않고, 조작 중인 앱 창이 있는 데스크탑에만 보인다. 앱을 앞으로 가져오지 않으므로 사용자는 다른 앱이나 다른 데스크탑에서 일할 수 있다. 조작 중인 앱을 사용자가 직접 쓰면 작업이 끝나고, 이어서 하려면 다시 승인받는다.
 
-**작업 화면 보기**: 작업이 도는 동안 HUD 왼쪽 열의 LIVE 카드에 조작 중인 앱 창이 1초에 네댓 장씩 보인다. HUD 가 `GET /api/desktop/live` 를 부르면 `DesktopLive` 가 워커의 `/live` 로, 워커가 게이트웨이의 `frame` 으로 옮긴다. 게이트웨이가 승인된 작업이 도는지, 그 앱에 "HUD에 화면 보이기"(기본 꺼짐)를 켰는지 장마다 다시 보고, 그 창 하나만 찍어(`WindowCamera`) 에이전트 커서를 그려 넣는다. 다른 데스크탑에 있는 창도 찍힌다. 그림은 모델에 보내지 않도록 MCP 도구로 내지 않고, 파일과 대화 기록에도 남기지 않는다. 작업이 끝나거나 멈추면 그림도 바로 끊긴다.
+**작업 화면 보기**: 작업이 도는 동안 HUD 왼쪽 열의 LIVE 카드에 조작 중인 앱 창이 1초에 네댓 장씩 보인다. HUD 가 `GET /api/desktop/live` 를 부르면 `DesktopLive` 가 워커의 `/live` 로, 워커가 게이트웨이의 `frame` 으로 옮긴다. 게이트웨이가 승인된 작업이 도는지, 그 앱에 "HUD에 화면 보이기"(기본 꺼짐)를 켰는지 장마다 다시 보고, 그 창 하나만 찍어(`WindowCamera`) 에이전트 커서를 그려 넣는다. 다른 데스크탑에 있는 창도 찍힌다. 그림은 모델에 보내지 않도록 MCP 도구로 내지 않고, 파일과 대화 기록에도 남기지 않는다. 작업이 끝나거나 멈추면 그림도 바로 끊긴다. HUD 의 카드와 크게 보기는 마지막 장면을 두고 사용자가 닫을 때까지 남는다. 설정 `live.auto_close`(SET 의 "자동 모달 닫힘", 기본 꺼짐)를 켜면 4초 뒤 스스로 닫는다. 작업 중에 닫으면 그 작업 동안은 다시 뜨지 않는다.
+
+**브라우저 화면**: 탭과 주소창에는 허용하지 않은 사이트가 비치므로 창 전체를 보이지 않는다. `PageReader` 가 그 창의 웹페이지 주소와 자리를 읽고, `shownPage` 가 허용한 사이트의 페이지를 고르면 그 자리만 잘라 보인다. 찍고 0.1초 뒤 주소와 자리를 다시 보아 달라졌으면 그 그림을 버린다. 허용하지 않은 페이지가 앞에 있거나 그 자리에 겹치면 그림 대신 안내 한 줄이 나온다
 
 **허용 목록**: 게이트웨이가 만든 키체인 항목에 둔다. 메뉴 막대의 "허용 앱 목록" 창에서만 바꾸고, 저장할 때 Touch ID 나 암호를 묻는다. 새 앱은 찾기만 켜진 채로 들어간다. 개발사 서명이 없는 앱은 넣을 수 없다.
 
@@ -479,10 +480,10 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `services/desktop_gateway/Sources/GatewayRules/` | Mac 앱 | 순수 규칙: 금지 앱, 허용 앱 찾기, 사이트, 이름 찾기, 마지막 버튼, 입력 |
+| `services/desktop_gateway/Sources/GatewayRules/` | Mac 앱 | 순수 규칙: 금지 앱, 허용 앱 찾기, 사이트, 이름 찾기, 마지막 버튼, 입력, 화면 안내의 창과 글자 찾기, 브라우저에서 보일 자리(`PageRules`) |
 | `services/desktop_gateway/Sources/TaskApproval/` | Mac 앱 | 작업 하나의 승인, 시간과 횟수, 멈춤(`TaskService`), 본인 확인(`OwnerCheck`) |
 | `services/desktop_gateway/Sources/AllowlistStore/` | Mac 앱 | 허용 목록 저장, 앱 파일에서 서명 조건 읽기 |
-| `services/desktop_gateway/Sources/AppControl/` | Mac 앱 | 앱 열기, 요소 읽기, 누르기, 글 넣기, 테두리. 창 찍기. 손쉬운 사용과 화면 기록 권한을 쓰는 유일한 곳 |
+| `services/desktop_gateway/Sources/AppControl/` | Mac 앱 | 앱 열기, 요소 읽기, 누르기, 글 넣기, 테두리. 창 찍기, 브라우저 페이지 자리(`PageReader`). 손쉬운 사용과 화면 기록 권한을 쓰는 유일한 곳 |
 | `services/desktop_gateway/Sources/GatewayApp/` | Mac 앱 | 소켓, 요청 검사, 메뉴 막대, 허용 목록 창, 동작 기록(`~/.ash/desktop-gateway/actions.jsonl`) |
 | `src/ash_industry/app/desktop_live.py` | service | 워커에서 그림 한 장을 받아 넘긴다(`DesktopLive`) |
 | `src/ash_industry/ui/web/router/desktop_router.py`, `static/app/live-view.js` | ui | `GET /api/desktop/live`, LIVE 카드와 크게 보기 |
@@ -496,16 +497,16 @@
 | 단위 | `services/desktop_gateway/Tests/GatewayRulesTests`, `AllowlistStoreTests`(`swift test`, macOS), `tests/unit/test_desktop_operator_desktop_live.py` |
 | 통합 | `services/desktop_gateway/Tests/TaskApprovalTests`(승인부터 실행까지, 앱 조작은 대역), `services/desktop_worker/tests/test_gateway_client.py` |
 
-**멱등**: `build.sh` 는 다시 돌려도 같은 상태이고 서명의 신원도 같아 권한이 유지된다. 시작과 끝내기는 다시 불러도 같다. 누르기와 입력은 부를 때마다 실행된다(`# idempotent`).
+**멱등**: `build.sh` 는 다시 돌려도 같은 상태이고(직접 연 게이트웨이가 떠 있어도 내리고 새 것으로 바꾼다) 서명의 신원도 같아 권한이 유지된다. 시작과 끝내기는 다시 불러도 같다. 누르기와 입력은 부를 때마다 실행된다(`# idempotent`).
 
-**제약과 미구현**: 이름을 알려 주지 않는 버튼은 누르지 못한다. 다른 데스크탑의 창을 찾고 커서를 거기 놓는 데는 macOS 의 비공개 함수를 쓴다(`WindowFinder`, `SpacePlacer`, `# ponytail`). 다른 앱의 창을 데스크탑 사이로 옮기는 것은 macOS 가 막아, 앱이 열릴 데스크탑은 사용자가 Dock 에서 정한다. "다음" 처럼 평범한 이름이 실제로는 전송이나 삭제인 버튼은 가리지 못하므로 앱마다 "직접 누를 버튼" 을 더한다. 같은 사용자로 도는 프로그램이 키체인 항목을 지우고 새로 만들면 목록을 바꿔 놓을 수 있지만, 금지 앱과 작업 승인은 그대로 걸린다. 어느 에이전트가 쓸 수 있는지는 MCP 정책(`mcp_policy.yaml` 의 `agents`)과 프로필의 `tools` 가 정하고, 못 쓰는 에이전트는 `ask_agent` 로 쓸 수 있는 에이전트에게 맡긴다. 작업은 Mac 전체에서 한 번에 하나다. 브라우저의 주소창과 탭은 조작하지 않는다. 브라우저 창은 허용하지 않은 사이트의 탭이 비쳐 LIVE 카드에 보이지 않는다(`# ponytail`). LIVE 카드는 어느 에이전트가 시킨 작업이든 열린 HUD 전부에 뜨고(WS `desktop_task`), HUD 접근 키가 있으면 다른 기기에서도 보인다. 동작 기록에는 요청한 버튼 이름과 앱 이름이 남고 입력한 글과 읽은 글은 남지 않는다. 다른 사람에게 앱을 나눠 주려면 Developer ID 인증서와 공증이 필요하다.
+**제약과 미구현**: 이름을 알려 주지 않는 버튼은 누르지 못한다. 다른 데스크탑의 창을 찾고 커서를 거기 놓는 데는 macOS 의 비공개 함수를 쓴다(`WindowFinder`, `SpacePlacer`, `# ponytail`). 다른 앱의 창을 데스크탑 사이로 옮기는 것은 macOS 가 막아, 앱이 열릴 데스크탑은 사용자가 Dock 에서 정한다. "다음" 처럼 평범한 이름이 실제로는 전송이나 삭제인 버튼은 가리지 못하므로 앱마다 "직접 누를 버튼" 을 더한다. 같은 사용자로 도는 프로그램이 키체인 항목을 지우고 새로 만들면 목록을 바꿔 놓을 수 있지만, 금지 앱과 작업 승인은 그대로 걸린다. 어느 에이전트가 쓸 수 있는지는 MCP 정책(`mcp_policy.yaml` 의 `agents`)과 프로필의 `tools` 가 정하고, 못 쓰는 에이전트는 `ask_agent` 로 쓸 수 있는 에이전트에게 맡긴다. 작업은 Mac 전체에서 한 번에 하나다. 브라우저의 주소창과 탭은 조작하지 않는다. LIVE 의 브라우저 화면에는 허용한 페이지 안에 끼워진 다른 사이트의 틀(광고 등)도 함께 보인다. LIVE 카드는 어느 에이전트가 시킨 작업이든 열린 HUD 전부에 뜨고(WS `desktop_task`), HUD 접근 키가 있으면 다른 기기에서도 보인다. 동작 기록에는 요청한 버튼 이름과 앱 이름이 남고 입력한 글과 읽은 글은 남지 않는다. 다른 사람에게 앱을 나눠 주려면 Developer ID 인증서와 공증이 필요하다.
 
 ---
 
 ### docparse: 행정문서 파서
 | 단위 | `desktop/test/window_hide.test.js` (`npm test`) |
 
-**설명**: 행정문서를 포맷과 무관한 구조(IR)로 읽고, 편집 계획을 서식을 유지한 채 적용하고, 결과를 검증하고, HTML, PDF, PNG 로 렌더하는 파서. uv workspace 의 독립 패키지(`packages/docparse`, 자기 버전과 테스트)라 ash_industry 를 모르고, 에이전트와 MCP 서버는 공개 API(`inspect`, `apply`, `preview`, `verify_edit`, `fill`, `verify_fill`, 템플릿 스키마 함수, `detect_fields`, `render`, `to_html`)와 IR 만 본다. 포맷을 더할 때는 `FormatAdapter`(inspect, replace, fill, to_html) 하나를 더하고 `parser_registry` 에 적는다. 지금은 DOCX, XLSX, HWPX, PPTX, PDF. `.hwp` 는 읽어서 결과를 HWPX 로 쓰고, PDF 는 본문을 읽기만 하고 AcroForm 폼 필드만 채운다.
+**설명**: 행정문서를 포맷과 무관한 구조(IR)로 읽고, 편집 계획을 서식을 유지한 채 적용하고, 결과를 검증하고, HTML, PDF, PNG 로 렌더하는 파서. uv workspace 의 독립 패키지(`packages/docparse`, 자기 버전과 테스트)라 ash_industry 를 모르고, 에이전트와 MCP 서버는 공개 API(`inspect`, `apply`, `preview`, `verify_edit`, `fill`, `verify_fill`, 템플릿 스키마 함수, `detect_fields`, `render`, `locate`, `to_html`)와 IR 만 본다. 포맷을 더할 때는 `FormatAdapter`(inspect, replace, fill, paint, to_html) 하나를 더하고 `parser_registry` 에 적는다. 지금은 DOCX, XLSX, HWPX, PPTX, PDF. `.hwp` 는 읽어서 결과를 HWPX 로 쓰고, PDF 는 본문을 읽기만 하고 AcroForm 폼 필드만 채운다.
 
 **입력과 결과**
 
@@ -515,18 +516,20 @@
 | `preview(document, plan)` | 바뀔 곳(before, after)과 문제(없는 대상, 같은 대상 두 번, 변화 없음, 항목 없음). 순수 함수 |
 | `apply(path, plan, out_path)` | 계획을 적용해 `out_path` 에 저장하고 다시 읽은 구조. 원본은 두고, 같은 입력이면 같은 결과. DOCX 는 첫 run 에 글을 넣고 나머지 run 을 지워 글꼴과 굵기를 남기고, 셀 전체 치환은 첫 문단만 남긴다. XLSX 는 숫자였던 칸에 숫자 꼴 글이 오면 숫자로 둔다. HWPX 는 글이 있는 첫 run 에 넣어 그 run 의 글자 모양(charPrIDRef)을 남기고 글만 있는 나머지 run 을 지운다(구역 설정, 표가 든 run 은 남김). `save_to_path(mode="patch")` 로 손대지 않은 파트를 바이트 그대로 두고, 그럴 수 없으면 저장하지 않는다(HWP 에서 연 문서만 다시 묶는다). 결과 경로는 `.hwpx` 만 받는다. PPTX 는 DOCX 와 같은 run 규칙(도형 문단, 셀, 셀 안 문단). PDF 는 `ValueError`(본문은 고치지 않는다) |
 | `verify_edit(before, after, plan)` | 대상마다 계획한 글이 들어갔는가, 계획 밖이 바뀌지 않았는가(셀과 그 안 문단은 한 묶음), id 가 사라지지 않았는가, `{{` 가 남지 않았는가 |
-| `TemplateSchema`, `TemplateField` | 템플릿 id(한글, 영문, 숫자, `-`, `_` 64자까지), 형식(docx, xlsx, hwpx, hwp, pptx, pdf), 종류(placeholder, blank_form), 원본 sha256, 필드(이름, type: text, long_text, date, date_range, number, choice, required, max_chars, max_lines, options, locator). choice 는 options 중 하나만 받고, checkbox 자리의 필드는 choice 여야 하며 options 를 비우면 로케이터의 선택지를 쓴다. locator 는 `placeholder{token}`, `table_cell{table,row,col}`(DOCX, HWPX, PPTX), `anchor_text{after}`(DOCX, HWPX), `sheet_cell{sheet,cell}`(XLSX), `shape_text{slide,shape}`(PPTX 도형 글 전체), `form_field{name}`(PDF), `inline_slot{paragraph,label}`(DOCX, HWPX 문단 id 안 라벨 바로 뒤 첫 빈 괄호), `checkbox{paragraph,options}`(DOCX, HWPX 문단 id 안 `□ 선택지` 묶음) |
+| `TemplateSchema`, `TemplateField` | 템플릿 id(한글, 영문, 숫자, `-`, `_` 64자까지), 형식(docx, xlsx, hwpx, hwp, pptx, pdf), 종류(placeholder, blank_form), 원본 sha256, 필드(이름, type: text, long_text, date, date_range, number, choice, required, max_chars, max_lines, options, locator). choice 는 options 중 하나만 받고, checkbox 자리의 필드는 choice 여야 하며 options 를 비우면 로케이터의 선택지를 쓴다. locator 는 `placeholder{token}`, `table_cell{table,row,col}`(DOCX, HWPX, PPTX), `anchor_text{after}`(DOCX, HWPX), `sheet_cell{sheet,cell}`(XLSX), `shape_text{slide,shape}`(PPTX 도형 글 전체), `shape_line{paragraph,label,tail,lines}`(PPTX 도형 문단 id 에서 콜론까지 적은 label 뒤. tail 은 값 뒤에 남길 단위 글, lines 는 바꿔 쓸 글이 이어진 문단 수), `form_field{name}`(PDF), `inline_slot{paragraph,label}`(DOCX, HWPX 문단 id 안 라벨 바로 뒤 첫 빈 괄호), `checkbox{paragraph,options}`(DOCX, HWPX 문단 id 안 `□ 선택지` 묶음), `checkbox_row{boxes:[{paragraph,option}]}`(DOCX, HWPX 표에서 칸마다 `□ 선택지` 가 하나씩인 줄, 2개에서 20개, choice), `date_slot{paragraph,index}`(DOCX, HWPX 문단 id 안 index 번째 `년 월 일`. date 나 date_range 이고 date_range 는 다음 자리까지 쓴다). options 는 300개까지 |
 | `scan_placeholders(document)` | 문단과 셀 글의 `{{이름}}` 을 처음 나온 순서로 한 번씩. 이름은 한글 포함 단어 글자 |
 | `schema_from_placeholders(id, document, hash, hints)` | 찾은 자리표시자마다 text 필드. hints 는 같은 이름 필드의 type 등을 덮는다. 자리표시자가 없거나 문서에 없는 hint 면 `ValueError` |
 | `check_locators(schema, document)` | 필드마다 자리가 문서에 있는가(자리표시자, 표 칸 범위, 기준 글, 시트)와 형식에 맞는 로케이터인가. 문제 목록 |
 | `validate_values(schema, values)` | 모르는 필드, 빠진 필수 필드, date(`YYYY-MM-DD`), date_range(`시작 ~ 끝`, 시작이 끝보다 늦지 않게), number(숫자나 쉼표 있는 숫자 글), max_chars, max_lines. 문제 목록 |
 | `render_value(field, value)` | 문서에 들어갈 글. 숫자는 쉼표 없이, 기간은 `시작 ~ 끝` |
-| `place_tokens(path, fields, out_path)` | 빈 양식의 자리마다 `{{이름}}` 을 넣은 사본을 저장하고 다시 읽은 구조. 값 검사를 건너뛰고 어댑터의 채우기를 바로 쓴다. checkbox, form_field, placeholder 자리는 `ValueError` |
-| `fill(path, schema, values, out_path)` | 값 검사(문제가 있으면 `TemplateValueError`, 파일은 만들지 않음) 뒤 로케이터마다 넣어 저장하고 다시 읽은 구조. 원본은 두고 같은 값이면 같은 결과. DOCX 와 HWPX 자리표시자는 run 여럿에 걸쳐도 시작 run 의 서식으로 합치고 토큰 밖 run 은 그대로 둔다. table_cell 은 셀 전체 치환, anchor_text 는 기준 글 뒤에 글이 있으면 그 글을, 없으면 다음 문단을 바꾼다. XLSX sheet_cell 은 빈 칸에도 쓰고 number 필드는 숫자로, 칸 전체가 토큰 하나인 자리표시자도 숫자로 둔다. `=` 로 시작하는 값은 수식이 아닌 글로 저장한다. PPTX 는 자리표시자(도형과 표 칸), shape_text(첫 문단 첫 run 만 남겨 서식 유지), table_cell. inline_slot 은 괄호 안쪽만 값으로 바꿔 괄호와 뒤 글, run 서식을 둔다. checkbox 는 고른 선택지 앞 칸을 `■`, 나머지 칸을 `□` 로 한 글자씩 바꾼다. PDF 는 form_field 만 쓰고 `NeedAppearances` 를 켜 보는 쪽이 외형을 다시 그리게 한다(pypdf 외형은 한글 글꼴이 없어 쓰지 않는다). 자리가 없으면 `KeyError` |
-| `detect_fields(document)` | 빈 양식의 채울 자리 후보 `FieldCandidate[{name, label, type, required, options, locator, rule, confidence}]`. 순수 함수라 같은 문서면 같은 목록과 순서. 규칙은 본문 문단 `라벨:`(전각 `：` 포함) 뒤가 비었거나 밑줄(`_`, `＿`)만 있으면 anchor_text(뒤가 비면 다음 문단이 빈 줄일 때만, 같은 기준 글이 앞 문단에 있으면 뺀다), 표에서 라벨 칸의 병합 폭 바로 다음 열에서 시작하는 칸이 비면 table_cell(라벨이 20자 이하이고 문장이 아니면 high, 아니면 low), 오른쪽이 없거나 차 있고 행 병합 폭 바로 아래 칸이 비면 아래 칸(low), XLSX 는 글 라벨 칸의 병합 폭 바로 오른쪽 주소가 비었거나 빈 병합 범위의 왼쪽 위 칸이면 sheet_cell(숫자, 수식은 라벨로 보지 않고, 다른 병합 범위에 덮인 자리는 뺀다), DOCX, HWPX 의 본문과 표 칸 안 문단에서 `라벨(   )` 처럼 낱말 바로 뒤 빈 괄호(공백이나 밑줄 2자 이상)마다 inline_slot(같은 문단의 같은 라벨은 한 번), `□`, `☐` 칸 묶음마다 checkbox(type choice, options 는 칸 뒤 낱말, 끝의 괄호 자리는 뗌, 라벨은 첫 칸 앞 글이나 바로 왼쪽 칸 글, 둘 다 없으면 `선택` 이고 low, 선택지가 둘 이상이면 필수), PPTX 는 표 규칙만, PDF 는 글, 선택, 체크박스 폼 필드마다 form_field(라벨은 전체 이름의 마지막 마디, high, 선택 필드, 선택지가 있으면 choice 와 options. 받는 값 이름이 없는 체크박스는 뺀다). 칸 기호가 든 글은 표 라벨로 보지 않는다. `{{` 가 든 칸과 문단은 라벨도 빈 칸도 아니고, 같은 칸은 오른쪽 규칙이 먼저다. type 은 라벨 낱말로(기간 date_range, 일자/날짜/생년월일/일시 date, 금액/수량/비용/개수/액 number, 사유/내용/목적/비고/요청사항 long_text, 그 밖 text), name 은 라벨의 글자와 숫자만(비면 `field`, 겹치면 `_2`, `_3`). `to_field()` 로 `TemplateField` |
+| `place_tokens(path, fields, out_path)` | 빈 양식의 자리마다 `{{이름}}` 을 넣은 사본을 저장하고 다시 읽은 구조. 값 검사를 건너뛰고 어댑터의 채우기를 바로 쓴다. checkbox, checkbox_row, date_slot, form_field, placeholder 자리는 `ValueError` |
+| `fill(path, schema, values, out_path)` | 값 검사(문제가 있으면 `TemplateValueError`, 파일은 만들지 않음) 뒤 로케이터마다 넣어 저장하고 다시 읽은 구조. 원본은 두고 같은 값이면 같은 결과. DOCX 와 HWPX 자리표시자는 run 여럿에 걸쳐도 시작 run 의 서식으로 합치고 토큰 밖 run 은 그대로 둔다. table_cell 은 셀 전체 치환, anchor_text 는 기준 글 뒤에 글이 있으면 그 글을, 없으면 다음 문단을 바꾼다. XLSX sheet_cell 은 빈 칸에도 쓰고 number 필드는 숫자로, 칸 전체가 토큰 하나인 자리표시자도 숫자로 둔다. `=` 로 시작하는 값은 수식이 아닌 글로 저장한다. PPTX 는 자리표시자(도형과 표 칸), shape_text(첫 문단 첫 run 만 남겨 서식 유지), shape_line(라벨과 tail 은 두고 그 사이만 바꾸고, lines 가 둘 이상이면 뒤 문단은 비운다), table_cell. inline_slot 은 괄호 안쪽만 값으로 바꿔 괄호와 뒤 글, run 서식을 둔다. checkbox 는 고른 선택지 앞 칸을 `■`, 나머지 칸을 `□` 로 한 글자씩 바꾼다. checkbox_row 는 줄의 모든 칸에 같은 일을 한다. date_slot 은 `년 월 일` 글자를 두고 숫자 자리만 `2026년 3월 5일` 꼴로 바꾸며, 앞 공백(가운데나 오른쪽 배치)은 남기고 인쇄된 연도가 값과 다르면 값의 연도로 바꾼다. 다시 채우면 같은 자리를 고친다. PDF 는 form_field 만 쓰고 `NeedAppearances` 를 켜 보는 쪽이 외형을 다시 그리게 한다(pypdf 외형은 한글 글꼴이 없어 쓰지 않는다). 자리가 없으면 `KeyError` |
+| `detect_fields(document)` | 빈 양식의 채울 자리 후보 `FieldCandidate[{name, label, type, required, options, locator, rule, confidence}]`. 순수 함수라 같은 문서면 같은 목록과 순서. 규칙은 본문 문단 `라벨:`(전각 `：` 포함) 뒤가 비었거나 밑줄(`_`, `＿`)만 있으면 anchor_text(뒤가 비면 다음 문단이 빈 줄일 때만, 같은 기준 글이 앞 문단에 있으면 뺀다), 표에서 라벨 칸의 병합 폭 바로 다음 열에서 시작하는 칸이 비면 table_cell(라벨이 20자 이하이고 문장이 아니면 high, 아니면 low), 오른쪽이 없거나 차 있고 행 병합 폭 바로 아래 칸이 비면 아래 칸(low), XLSX 는 글 라벨 칸의 병합 폭 바로 오른쪽 주소가 비었거나 빈 병합 범위의 왼쪽 위 칸이면 sheet_cell(숫자, 수식은 라벨로 보지 않고, 다른 병합 범위에 덮인 자리는 뺀다), DOCX, HWPX 의 본문과 표 칸 안 문단에서 `라벨(   )` 처럼 낱말 바로 뒤 빈 괄호(공백이나 밑줄 2자 이상)마다 inline_slot(같은 문단의 같은 라벨은 한 번), `□`, `☐` 칸 묶음마다 checkbox(type choice, options 는 칸 뒤 낱말, 끝의 괄호 자리는 뗌, 라벨은 첫 칸 앞 글이나 바로 왼쪽 칸 글, 둘 다 없으면 `선택` 이고 low, 선택지가 둘 이상이면 필수). `□ 유의사항` 처럼 칸 기호를 글머리로 쓴 제목은 뺀다(칸 하나로 시작하고, 뒤에 본문이나 표가 이어지고, 앞뒤 문단이 다른 칸이 아니고, 동의나 해당을 묻는 글이 아닐 때. 표의 폭을 다 쓰는 칸에 하나뿐인 것도 제목이다). PPTX 는 표 규칙과 글 도형의 `라벨: 자리` 인 줄(뒤가 비었거나, 빈 `년 월 일` 이거나, `OOO`, `홍길동` 같은 바꿔 쓸 글이거나, 뒤에 단위만 있으면 shape_line. `RFP 참고` 처럼 적는 법을 알리는 글이면 low), PDF 는 글, 선택, 체크박스 폼 필드마다 form_field(라벨은 전체 이름의 마지막 마디, high, 선택 필드, 선택지가 있으면 choice 와 options. 받는 값 이름이 없는 체크박스는 뺀다). 표에서 라벨 칸 오른쪽으로 `□ 선택지` 하나짜리 칸이 둘 이상 이어지면 checkbox_row 하나(라벨이 여러 행에 걸치면 그 행들을 합치고, 괄호를 뗀 이름이 겹치면 괄호까지 쓴다. 라벨에 중복, 복수, 모두가 있으면 하나만 고르는 choice 로 묶지 않고 칸마다 checkbox), 월이나 일이 빈 `년 월 일` 마다 date_slot(`~` 나 `부터` 로 이어진 둘은 date_range 하나, 라벨은 앞 글, 왼쪽 칸, 폭이 같은 열 머리 순이고 없으면 `날짜` 나 `기간` 이며 low). 칸 기호나 빈 날짜가 든 글은 표 라벨로 보지 않는다. `{{` 가 든 칸과 문단은 라벨도 빈 칸도 아니고, 같은 칸은 오른쪽 규칙이 먼저다. type 은 라벨 낱말로(기간 date_range, 일자/날짜/생년월일/일시 date, 금액/수량/비용/개수/액 number, 사유/내용/목적/비고/요청사항 long_text, 그 밖 text), name 은 라벨의 글자와 숫자만(비면 `field`, 겹치면 `_2`, `_3`). `to_field()` 로 `TemplateField`. 체크 칸의 라벨은 칸 앞의 글, 왼쪽 칸의 글, 선택지가 하나면 그 선택지, 그 밖에는 `선택` 순으로 정한다 |
 | `suggest_template_id(path)` | 파일 이름(NFC 로 합친 뒤 허용 밖 글자는 `_`)에 `-v1`. 남는 글자가 없으면 `form-v1` |
 | `verify_fill(after, schema, values)` | 값 검사, 필드의 `{{이름}}` 이 남지 않았는가, 채운 값이 제자리(셀, 시트 칸, 문단 안)에 있는가 |
-| `render(path, "html" \| "pdf" \| "png", out_dir)` | html 은 어댑터(DOCX 는 mammoth, XLSX 와 HWPX 는 직접 만든 표와 문단. 본문 이스케이프), pdf 는 LibreOffice headless, png 는 pdftoppm. HWPX 와 HWP 는 LibreOffice 가 열지 못해 rhwp 가 쪽마다 SVG 를 만들고, `rsvg-convert` 가 있으면 그것이 fontconfig 글꼴로 pdf 와 쪽마다 png(`<이름>-<쪽>.png`, 110dpi)를 그린다(없으면 rhwp 가 직접 그린다. 200쪽 넘으면 거부). PDF 원본은 LibreOffice 없이 `out_dir` 에 사본을 두고 png 는 그 사본을 pdftoppm 으로. 만든 파일 경로 목록. 프로그램이 없거나 실패하면 `RenderUnavailable` |
+| `render(path, "html" \| "pdf" \| "png", out_dir)` | html 은 어댑터(DOCX 는 mammoth, XLSX 와 HWPX 는 직접 만든 표와 문단. 본문 이스케이프), pdf 는 LibreOffice headless, png 는 pdftoppm. HWPX 와 HWP 는 LibreOffice 가 열지 못해 rhwp 가 쪽마다 SVG 를 만들고, `rsvg-convert` 가 있으면 그것이 fontconfig 글꼴로 pdf 와 쪽마다 png(`<이름>-<쪽>.png`, 110dpi)를 그린다(없으면 rhwp 가 직접 그린다. 200쪽 넘으면 거부). PDF 원본은 LibreOffice 없이 `out_dir` 에 사본을 두고 png 는 그 사본을 pdftoppm 으로. 폼에 한글 값이 있으면 그 필드에 시스템의 한글 글꼴(fc-match 가 찾은 `.ttf`)을 넣은 임시 사본으로 그린다(글꼴이 없으면 한글 값이 빠진다). 만든 파일 경로 목록. 프로그램이 없거나 실패하면 `RenderUnavailable` |
+| `locate(path)` | 문단과 칸이 쪽 그림의 어디에 있는지 `SpotMap{pages, spots[{id, page, x, y, w, h}]}`(쪽 크기 대비 0에서 1). 자리마다 배경색을 다르게 칠한 임시 사본을 그려 색을 찾으므로 빈 칸도 나온다. 쪽을 넘는 문단과 칸은 쪽마다 하나씩. DOCX, XLSX, PPTX 는 LibreOffice PDF 를 pdftoppm 으로(antialias 없이), HWPX 는 rhwp SVG 의 사각형으로, PDF 는 폼 필드 위젯의 좌표를 읽는다. XLSX 는 쓰인 범위 안의 값 없는 칸도 준다. 앞 60쪽, 자리 10000개까지. `.hwp` 는 `UnsupportedFormat`. 원본은 그대로이고 같은 파일이면 같은 결과. HWPX 는 칠한 사본에 저장된 줄 배치(`linesegarray`)를 되살려 원본과 같은 자리에 그린다 |
+| `spot_id_for(document, locator)` | 로케이터의 값이 들어갈 문단, 칸, 폼 필드의 id. 정할 수 없으면 빈 글 |
 | `output_suffix(path)` | 결과 파일 확장자. 원본 그대로이고 `.hwp` 만 `.hwpx` |
 
 **처리 흐름**: `parser_registry` 에서 확장자로 어댑터 고르기, 어댑터의 `inspect` / `replace` / `fill` / `to_html`(채우기는 `template_schema` 의 값 검사와 로케이터별 값 만들기를 먼저 한다), `render_service` 의 LibreOffice 와 poppler 호출(한 번에 하나, 프로필 디렉터리 분리), HWP 계열은 `rhwp_renderer`(한 번에 하나), `verify_service` 대조 순.
@@ -547,7 +550,9 @@
 | `packages/docparse/src/docparse/adapters/pptx_adapter.py` | service | PPTX(python-pptx) 도형 글과 표 |
 | `packages/docparse/src/docparse/adapters/pdf_adapter.py` | service | PDF(pypdf) 글 줄 읽기와 AcroForm 폼 필드 채우기 |
 | `packages/docparse/src/docparse/render/render_service.py` | client | LibreOffice, pdftoppm 호출과 쪽 수 |
+| `packages/docparse/src/docparse/render/form_font_service.py` | service | 그릴 PDF 사본의 한글 값 필드에 시스템 한글 글꼴 넣기 |
 | `packages/docparse/src/docparse/render/rhwp_renderer.py` | client | rhwp 로 HWPX, HWP 의 SVG 를 만들고 rsvg-convert(없으면 rhwp)로 PDF, PNG |
+| `packages/docparse/src/docparse/render/spot_finder.py` | service | 자리마다 색 배정, 그림과 SVG 에서 색 찾기, 쪽 안 좌표와 로케이터의 자리 id(순수) |
 | `packages/docparse/src/docparse/verify/verify_service.py` | service | 편집과 채우기 결과 검증(순수) |
 | `packages/docparse/src/docparse/template/template_schema.py` | schema | 템플릿 스키마, 로케이터, 자리표시자 찾기, 값 검사와 글 만들기(순수) |
 | `packages/docparse/src/docparse/template/field_detect.py` | service | 빈 양식 필드 후보 탐지와 템플릿 id 제안(순수) |
@@ -565,11 +570,14 @@
 | 단위 | `packages/docparse/tests/test_edit_plan.py`(바뀔 곳, 문제, 읽기 전용 거절) |
 | 단위 | `packages/docparse/tests/test_verify_service.py` |
 | 단위 | `packages/docparse/tests/test_render_service.py` |
+| 단위 | `packages/docparse/tests/test_form_font_service.py`(한글 값 필드만 글꼴 교체, 바꿀 것이 없을 때, 글꼴이 없을 때) |
+| 단위 | `packages/docparse/tests/test_spot_finder.py`(색 배정, 그림과 SVG 의 상자, 칸과 안쪽 문단 합치기, 형식마다 모든 id 찾기, 칠해도 글 그대로, HWP 거절, 로케이터의 자리) |
 | 단위 | `packages/docparse/tests/test_template_schema.py`(choice 와 checkbox 선택지, 잘못된 로케이터 모양) |
-| 단위 | `packages/docparse/tests/test_slot_text.py`(괄호 안쪽 범위, 라벨, 선택지, 칸 위치) |
-| 단위 | `packages/docparse/tests/test_field_detect.py`(규칙마다 정상과 경계, 병합 칸 중복 없음, 병합 폭 따라 오른쪽과 아래 칸, XLSX 빈 병합 범위와 덮인 자리, PDF 체크박스 choice, 칸 기호 글은 라벨 아님, 형식과 이름 추측, 템플릿 id) |
+| 단위 | `packages/docparse/tests/test_slot_text.py`(괄호 안쪽 범위, 라벨, 선택지, 칸 위치, 날짜 자리 채우기와 다시 채우기) |
+| 단위 | `packages/docparse/tests/test_row_date_fill.py`(체크 줄과 날짜 자리의 탐지, 채우기, 검증을 DOCX 와 HWPX 로, 없는 자리와 잘못된 로케이터 모양) |
+| 단위 | `packages/docparse/tests/test_field_detect.py`(규칙마다 정상과 경계, 병합 칸 중복 없음, 병합 폭 따라 오른쪽과 아래 칸, XLSX 빈 병합 범위와 덮인 자리, PDF 체크박스 choice, 칸 기호 글은 라벨 아님, 형식과 이름 추측, 템플릿 id, 체크 줄 묶기와 여러 개 고르는 줄, 날짜와 기간, 선택지 59개) |
 
-**제약과 미구현**: PPTX 는 마스터와 레이아웃의 글을 읽지 않고(`# ponytail`), 노트와 차트 글은 읽기만 한다. 편집 계획이 읽기 전용 문단을 가리키면 `고칠 수 없는 대상(읽기 전용)` 문제로 막는다. PDF 는 본문을 고치지 않고 폼 필드만 채우며, 서명 필드와 값 없는 상위 노드는 kind other 로 싣는다(`# ponytail`). 채운 PDF 의 외형은 보는 프로그램이 다시 그리므로(`NeedAppearances`) pdftoppm 렌더에 값이 안 보일 수 있다. 그래서 쓰기 도구의 PDF 미리보기는 PDF 그대로 HUD 의 PDF 뷰어로 보낸다. 테스트의 PDF 는 pypdf 로 만든 작은 폼이고 실제 공문 PDF 양식은 아직 확인하지 않았다. `detect_fields` 는 규칙 기반이라 그림으로 본 검토는 하지 않는다. 빈 괄호는 바로 앞 낱말이 라벨이라 `(   )` 앞에 낱말이 없거나 숫자뿐이면 못 찾고, 체크 칸은 한 문단 안의 칸만 한 묶음으로 본다. 후보는 사용자가 확인하는 초안이다. HWPX 는 본문 문단에 바로 든 표만 읽고(셀 안 표, 글상자, 머리글, 바닥글, 각주는 보지 않음, `# ponytail`), HWP 는 python-hwpx 가 HWPX 모델로 바꿔 열어 옮기지 못한 내용이 결과에서 빠질 수 있다(`meta.unconverted`). rhwp 파싱은 프로세스 안이라 시간 제한이 없다(`# ponytail`). 리눅스에서 rhwp 가 직접 그리면 글꼴을 정확한 이름으로만 찾아 한글이 빠지고, rhwp 휠의 FreeType 에 `FT_Palette_Select` 가 없어 import 가 실패한다. ash-mcp 이미지는 휠의 FreeType 을 시스템 것으로 교체하고 `librsvg2-bin` 을 깐다(`mcp/Dockerfile`). 테스트의 HWPX, HWP 는 python-hwpx 로 만든 것이고 한/글로 만든 실제 공고 양식은 아직 확인하지 않았다. DOCX 의 중첩 표는 읽지 않고, 하이퍼링크 안의 run 은 치환하지 않는다(`# ponytail`). 채우기는 DOCX 머리글, 바닥글, 중첩 표, 하이퍼링크 안을 보지 않고(`# ponytail`), 그림이 든 run 에 토큰이 있으면 그 run 의 그림이 사라진다. XLSX 자리표시자는 수식 칸 안에서 바꾸지 않는다. anchor_text 는 본문 문단을 먼저, 그다음 표 칸마다 그 칸의 문단 안에서 처음 나온 기준 글만 쓴다. XLSX 는 openpyxl 이 차트와 그림을 저장하지 않는다(`# ponytail`). 테스트는 코드로 만든 작은 파일로 왕복하고, LibreOffice 렌더는 프로그램이 없는 경우만 검사한다(실제 렌더는 ash-mcp 컨테이너에서 수동 확인). rhwp 렌더는 테스트에서 실제로 PDF, PNG 를 만든다.
+**제약과 미구현**: PPTX 는 마스터와 레이아웃의 글을 읽지 않고(`# ponytail`), 노트와 차트 글은 읽기만 한다. 편집 계획이 읽기 전용 문단을 가리키면 `고칠 수 없는 대상(읽기 전용)` 문제로 막는다. PDF 는 본문을 고치지 않고 폼 필드만 채우며, 서명 필드와 값 없는 상위 노드는 kind other 로 싣는다(`# ponytail`). 채운 PDF 의 외형은 보는 프로그램이 다시 그린다(`NeedAppearances`). 한글을 그리지 못하는 프로그램에서는 값이 안 보일 수 있다. 쓰기 도구의 PDF 미리보기는 PDF 그대로 HUD 의 PDF 뷰어로 보낸다. 테스트의 PDF 는 pypdf 로 만든 작은 폼이고 실제 양식은 미국 W-9(필드 23개)와 I-9(128개)로 채우기와 HUD 의 Chrome PDF 뷰어 표시를 확인했다(2026-12-25). 뷰어와 ash-mcp 컨테이너의 PNG(2026-12-26) 모두 한글과 영문, 체크가 보인다. PPTX 는 빈 제목 틀처럼 라벨이 없는 도형을 후보로 내지 않는다. `detect_fields` 는 규칙 기반이고, 그림으로 보는 검토는 HUD 의 양식 등록 창이 한다. `locate` 는 HWPX 의 칸 안 문단(rhwp 가 문단 배경을 그리지 않는다), PPTX 의 문단 여럿인 도형 속 빈 문단, 돌려 놓은 PDF 쪽(`# ponytail`), XLSX 의 쓰인 범위 밖 칸을 찾지 못하고, 문서에 배정한 색과 똑같은 색이 있으면 자리가 넓어진다(`# ponytail`). HWPX 는 칠한 사본의 줄이 원본과 몇 px 다를 수 있다. 빈 괄호는 바로 앞 낱말이 라벨이라 `(   )` 앞에 낱말이 없거나 숫자뿐이면 못 찾고, 체크 칸은 한 문단 안의 칸만 한 묶음으로 본다. 후보는 사용자가 확인하는 초안이다. HWPX 는 본문 문단에 바로 든 표만 읽고(셀 안 표, 글상자, 머리글, 바닥글, 각주는 보지 않음, `# ponytail`), HWP 는 python-hwpx 가 HWPX 모델로 바꿔 열어 옮기지 못한 내용이 결과에서 빠질 수 있다(`meta.unconverted`). rhwp 파싱은 프로세스 안이라 시간 제한이 없다(`# ponytail`). 리눅스에서 rhwp 가 직접 그리면 글꼴을 정확한 이름으로만 찾아 한글이 빠지고, rhwp 휠의 FreeType 에 `FT_Palette_Select` 가 없어 import 가 실패한다. ash-mcp 이미지는 휠의 FreeType 을 시스템 것으로 교체하고 `librsvg2-bin` 을 깐다(`mcp/Dockerfile`). 테스트의 HWPX, HWP 는 python-hwpx 로 만든 것이고 한/글로 만든 실제 공고 양식은 아직 확인하지 않았다. DOCX 의 중첩 표는 읽지 않고, 하이퍼링크 안의 run 은 치환하지 않는다(`# ponytail`). 채우기는 DOCX 머리글, 바닥글, 중첩 표, 하이퍼링크 안을 보지 않고(`# ponytail`), 그림이 든 run 에 토큰이 있으면 그 run 의 그림이 사라진다. XLSX 자리표시자는 수식 칸 안에서 바꾸지 않는다. anchor_text 는 본문 문단을 먼저, 그다음 표 칸마다 그 칸의 문단 안에서 처음 나온 기준 글만 쓴다. XLSX 는 openpyxl 이 차트와 그림을 저장하지 않는다(`# ponytail`). 테스트는 코드로 만든 작은 파일로 왕복하고, LibreOffice 렌더는 프로그램이 없는 경우만 검사한다(실제 렌더는 ash-mcp 컨테이너에서 수동 확인). rhwp 렌더는 테스트에서 실제로 PDF, PNG 를 만든다.
 
 ---
 
@@ -582,16 +590,17 @@
 | 입력 | 결과 |
 |---|---|
 | `list_documents(subdir)` | 폴더 안 DOCX, XLSX, HWPX, HWP, PPTX, PDF 목록(상대 경로, 크기, 수정 시각). 숨김 폴더(`.render`)는 뺀다 |
-| `inspect_document(path, include_empty, table, offset, limit)` | id 가 붙은 문단과 표 셀. 빈 문단은 기본으로 뺀다. 항목이 2000개를 넘으면 들어가는 표까지 싣고 나머지 표는 `tables_omitted[{id, name, rows, cols, cells_total}]` 와 `truncated` 로 알린다. `table`(표 id 나 시트 이름)을 주면 그 표의 셀만 `offset` 부터 `limit`(최대 2000)개, 더 있으면 `next_offset`. 없는 표는 `error`. PDF 는 `fields[{id, name, kind, value, page}]` 가 붙는다(폼 필드가 없는 문서는 키 없음). 읽기 전용 문단(PDF 글 줄, PPTX 노트와 차트)에는 `readonly: true`, 병합 칸에는 1보다 큰 `row_span`, `col_span` 이 붙는다. DOCX, HWPX 의 표에는 본문에서 그 앞에 오는 문단 수 `anchor` 가 붙는다 |
+| `inspect_document(path, include_empty, table, offset, limit)` | id 가 붙은 문단과 표 셀. 빈 문단은 기본으로 뺀다. 항목이 2000개를 넘으면 들어가는 표까지 싣고 나머지 표는 `tables_omitted[{id, name, rows, cols, cells_total}]` 와 `truncated` 로 알린다. `table`(표 id 나 시트 이름)을 주면 그 표의 셀만 `offset` 부터 `limit`(최대 2000)개, 더 있으면 `next_offset`. 없는 표는 `error`. PDF 는 `fields[{id, name, kind, value, page}]` 가 붙는다(폼 필드가 없는 문서는 키 없음). 읽기 전용 문단(PDF 글 줄, PPTX 노트와 차트)에는 `readonly: true`, 병합 칸에는 1보다 큰 `row_span`, `col_span` 이 붙는다. DOCX, HWPX 의 표에는 본문에서 그 앞에 오는 문단 수 `anchor` 가, 문단이 둘 이상인 칸에는 문단마다 고칠 `paragraphs[{id, text}]` 가 붙는다 |
 | `plan_edit(path, replacements[{target, text}])` | `plan_id`, 바뀔 곳, 문제. 같은 원본 상태와 같은 계획이면 같은 `plan_id` |
 | `apply_edit(plan_id)` | 새 파일 경로와 검증 결과(`.hwp` 원본의 결과는 `.hwpx`). 문제가 있는 계획, 모르는 id, 계획 뒤 바뀐 원본은 `error`. 같은 `plan_id` 를 다시 부르면 처음 결과를 그대로 돌려준다 |
 | `render_document(path, html \| pdf \| png)` | html 은 본문 문자열, pdf 와 png 는 `.render/<이름>/` 아래 파일 경로. 백엔드가 png, pdf 결과를 문서 첨부(`kind: document`, `store: docs`, `pages`)로 만들어 HUD 문서 창에 띄운다 |
+| `locate_spots(path)` | HUD 문서 창이 쓴다. `{path, spots, preview, reason?}`. 쪽 PNG(`preview`)와 그 위의 자리(`docparse.locate`). 그림과 자리의 쪽 수가 다르거나 `.hwp` 면 `spots` 를 비우고 `reason` 에 이유. 원본의 크기와 수정 시각이 같으면 앞 결과를 그대로 준다(최근 16개, 프로세스 메모리) |
 | 사용자 "그 신청서 채워줘"(채우기 뒤) | fill_template, apply_edit, create_document 결과의 `preview`(저장한 파일의 png, PDF 원본은 pdf 렌더)가 HUD 문서 창에 바로 뜬다. 렌더가 실패해도 저장은 성공이고 `preview.error` 만 실린다 |
 | `list_templates()` | 등록된 템플릿마다 `template_id`, `format`, `kind`, `source`(등록한 원본의 상대 경로), `fields`(개수) |
 | `get_template_schema(template_id)` | 위 요약과 `fields[{name, type, required, max_chars, max_lines}]`. 로케이터는 싣지 않는다. 모르는 id 는 `error` |
 | `register_template(path, template_id, kind, fields)` | placeholder 는 `{{이름}}` 을 찾아 필드로(fields 는 type 등 덮기), blank_form 은 fields 에 locator 필수(choice 는 options 도). 자리가 문서에 없으면 `error` 와 `issues`, 등록하지 않음. 결과는 요약, `registered`, `fields`. 같은 id 와 같은 원본을 다시 부르면 `registered: false` 로 있던 것을 돌려주고, 같은 id 에 원본이 다르면 새 버전 id 를 요구하는 `error` |
-| `detect_fields(path)` | `{path, template_id: 제안 id, format, candidates[{name, label, type, required, locator, rule, confidence}]}`. 아무것도 저장하지 않고 같은 파일이면 같은 결과. 후보의 name, type, required, locator 는 그대로 `register_template(kind=blank_form)` 의 fields 가 된다. 200개를 넘으면 앞 200개와 `truncated`. 경로 검사와 20MB 제한은 다른 도구와 같고 오류는 `error` |
-| `make_placeholder_copy(path, fields)` | 빈 양식 옆에 `<이름>.template.<확장자>`(HWP 는 .hwpx) 사본을 만들고 fields 의 자리마다 `{{필드 이름}}` 을 넣어 `{source, path, placeholders, created, next, preview}`. 자리는 table_cell, anchor_text, sheet_cell, shape_text, inline_slot 만(checkbox, form_field 는 `error`). 자리가 문서에 없으면 `error` 와 `issues`. 같은 자리표시자를 가진 사본이 이미 있으면 다시 만들지 않고 `created: false`, 다른 사본이면 덮어쓰지 않고 `error`. 쓰기 도구(readOnlyHint 거짓) |
+| `detect_fields(path)` | `{path, template_id: 제안 id, format, candidates[{name, label, type, required, locator, rule, confidence, spot, spots}]}`(`spot` 은 값이 들어갈 자리의 id, `spots` 는 그 자리 전부. checkbox_row 는 칸마다 하나). 아무것도 저장하지 않고 같은 파일이면 같은 결과. 후보의 name, type, required, locator 는 그대로 `register_template(kind=blank_form)` 의 fields 가 된다. 200개를 넘으면 앞 200개와 `truncated`. 경로 검사와 20MB 제한은 다른 도구와 같고 오류는 `error` |
+| `make_placeholder_copy(path, fields)` | 빈 양식 옆에 `<이름>.template.<확장자>`(HWP 는 .hwpx) 사본을 만들고 fields 의 자리마다 `{{필드 이름}}` 을 넣어 `{source, path, placeholders, created, next, preview}`. 자리는 table_cell, anchor_text, sheet_cell, shape_text, inline_slot 만(checkbox, checkbox_row, date_slot, form_field 는 `error`). 자리가 문서에 없으면 `error` 와 `issues`. 같은 자리표시자를 가진 사본이 이미 있으면 다시 만들지 않고 `created: false`, 다른 사본이면 덮어쓰지 않고 `error`. 쓰기 도구(readOnlyHint 거짓) |
 | `fill_template(template_id, values)` | 값 검사에 걸리면 `error` 와 `issues`(파일 없음). 통과하면 원본 자리 옆 `<이름>.filled-<시각>.<확장자>` 에 저장하고 `{template_id, fill_id, path, verify{ok, issues}, preview}`. 검증이 실패해도 파일은 남기고 이유를 싣는다. 같은 템플릿과 같은 값이면 같은 `fill_id` 라 다시 불러도 처음 결과를 그대로 돌려주고 파일을 더 만들지 않는다. 같은 초에 다른 값으로 채워 이름이 겹치면 `-<fill_id>` 를 붙인다 |
 | `create_document(path, title, blocks, slides, sheets)` | 확장자로 형식을 정해 DOCX 는 `title`, `blocks[{type: heading \| paragraph \| bullets \| table, text, level, items, rows}]`, PPTX 는 `slides[{title, subtitle, bullets, table, notes}]`, XLSX 는 `sheets[{name, rows}]` 로 새 파일을 만들고 `{path, format, paragraphs, tables, slides, preview}`. 확장자와 칸이 맞지 않거나 빈 슬라이드, 겹치는 시트 이름이면 `error`(파일 없음). 이미 있는 파일은 덮어쓰지 않고 `error`. 같은 경로와 같은 내용으로 다시 부르면 처음 결과를 그대로 돌려준다(프로세스 메모리) |
 | 사용자 "발표 자료 PPTX 만들어줘" | 문서 에이전트가 구성을 보여 확인받고 create_document(승인)로 문서 폴더에 만들면 결과의 `preview` 가 HUD 문서 창에 뜬다 |
@@ -605,7 +614,7 @@
 
 | 파일 | 층 | 역할 |
 |---|---|---|
-| `packages/docs_mcp/src/docs_mcp/docs_server.py` | api | MCPServer 와 도구 열두 개(`DocsService`), 주석(readOnlyHint) |
+| `packages/docs_mcp/src/docs_mcp/docs_server.py` | api | MCPServer 와 도구 열세 개(`DocsService`), 주석(readOnlyHint) |
 | `packages/docparse/src/docparse/create/document_builder.py` | service | 내용 명세(`DocumentSpec`)로 새 DOCX, PPTX, XLSX 쓰기(숨김 임시 파일에 쓴 뒤 이름 바꾸기, 있는 파일 거절) |
 | `packages/docs_mcp/src/docs_mcp/docs_paths.py` | common | 문서 폴더 안 경로 검사(숨김 이름 거부), 결과, 렌더, 템플릿 자리, 목록 |
 | `packages/docs_mcp/src/docs_mcp/plan_store.py` | repository | 편집 계획 보관(원본 크기와 수정 시각으로 id) |
@@ -617,9 +626,10 @@
 | `src/ash_industry/ui/web/router/docs_router.py` | ui | `GET /api/docs/files/{path}`: 문서 폴더(`ASH_DOCS__DIR`) `.render/` 아래 png, pdf 만 |
 | `src/ash_industry/ui/web/static/app/media.js` | ui | 결과물 모달의 문서 보기(쪽 넘김, PDF 뷰어). 띄우고 닫을 때 `media:document` 이벤트로 원본 경로를 알린다 |
 | `src/ash_industry/app/docs_bridge.py` | service | HUD 가 에이전트 없이 docs MCP 도구를 부를 때 정책 판정(에이전트 이름 `hud`, ask 는 버튼 누름을 승인으로 보고 deny 만 막음), 호출(서버 시간 제한), 결과 기록, 결과 글을 dict 와 문서 첨부로 |
-| `src/ash_industry/ui/web/router/doc_edit_router.py` | ui | `GET /api/docs/structure`, `POST /api/docs/plan`, `POST /api/docs/apply`, `GET /api/docs/fields`, `POST /api/docs/templates`(입력은 pydantic 으로 먼저 검사) |
-| `src/ash_industry/ui/web/static/app/doc-edit.js` | ui | 문서 창의 `편집`(흰 종이 위에서 문단과 칸을 바로 고치는 에디터, 저장 한 번으로 미리보기와 적용) |
-| `src/ash_industry/ui/web/static/app/form-register.js` | ui | 양식 등록 창. `detect_fields` 결과로 열려 필드 후보를 고쳐 등록 |
+| `src/ash_industry/ui/web/router/doc_edit_router.py` | ui | `GET /api/docs/structure`, `GET /api/docs/spots`, `POST /api/docs/plan`, `POST /api/docs/apply`, `GET /api/docs/fields`, `POST /api/docs/templates`(입력은 pydantic 으로 먼저 검사) |
+| `src/ash_industry/ui/web/static/app/doc-edit.js` | ui | 문서 창의 `편집`(쪽 그림의 자리를 눌러 고치기, 흰 종이 위에서 문단과 칸을 바로 고치는 에디터, 저장 한 번으로 미리보기와 적용) |
+| `src/ash_industry/ui/web/static/app/doc-spots.js` | ui | 쪽 그림 위에 자리를 얹는 층(고치기, 양식 검토)과 그 자리의 입력 칸 |
+| `src/ash_industry/ui/web/static/app/form-register.js` | ui | 양식 등록 창. `detect_fields` 결과로 열려 필드 후보를 쪽 그림에 표시하고 고쳐 등록 |
 | `src/ash_industry/ui/web/static/app/doc-ui.js` | ui | 편집 보기와 양식 등록 창이 같이 쓰는 요소 만들기와 REST 호출 |
 
 **테스트**
@@ -627,9 +637,9 @@
 | 종류 | 파일 |
 |---|---|
 | 단위 | `packages/docs_mcp/tests/test_docs_paths.py` |
-| 단위 | `packages/docs_mcp/tests/test_docs_server.py`(detect_fields 에서 등록과 채우기까지 DOCX, XLSX 와 HWPX 탐지, PPTX 와 PDF 목록, 폼 필드 채우기) |
+| 단위 | `packages/docs_mcp/tests/test_docs_server.py`(detect_fields 에서 등록과 채우기까지 DOCX, XLSX 와 HWPX 탐지, PPTX 와 PDF 목록, 폼 필드 채우기, 자리 결과 재사용과 쪽 수 불일치, 칸 안 문단 하나만 고치기) |
 | 단위 | `tests/unit/test_doc_edit_docs_bridge.py`(hud 기록과 문서 첨부, 정책 deny 는 부르지 않음, 서버 없음, 시간 초과, 실패 기록, 결과 글 해석) |
-| 통합 | `tests/integ/test_doc_edit.py`(구조, 나눠 읽기, 미리보기, 적용 뒤 문서 첨부, 필드 후보, 등록 오류 422, 잘못된 입력은 부르기 전에 422, 서버 없으면 503) |
+| 통합 | `tests/integ/test_doc_edit.py`(구조, 나눠 읽기, 미리보기, 적용 뒤 문서 첨부, 쪽 그림과 자리, 필드 후보, 등록 오류 422, 잘못된 입력은 부르기 전에 422, 서버 없으면 503) |
 | 단위 | `tests/unit/test_tools_tool_artifacts.py`(문서 첨부), `tests/unit/test_docs_docs_router.py`(렌더 파일만, 경로 탈출 404), `tests/unit/test_mcp_mcp_loader.py`(docs 서버 첨부) |
 | 단위 | `packages/docs_mcp/tests/test_template_store.py` |
 | 단위 | `packages/docparse/tests/test_document_builder.py`(형식별 만들고 다시 읽기, 맞지 않는 내용과 있는 파일 거절), `packages/docs_mcp/tests/test_docs_server.py`(create_document 한 번만 만들기, 경로 거절) |
@@ -1753,7 +1763,9 @@
 | `POST /api/schedules/{name}` `{enabled}` | 켜기, 끄기 |
 | 실행 시각 | ws `reminder`, 열린 화면이 없으면 최근 20건을 보류 큐에 두고 다음 접속 때 `missed:true` 로. `scheduler.notice_backend=postgres` 면 보류 큐가 `ash_pending_notices` 테이블에 있어 재시작해도 이어진다(알림 `id` 로 upsert). `deliver: conversation` 이면 최근 대화 세션에 `proactive_message` |
 
-**처리 흐름**: `schedule_cmd` 또는 `tool` 에서 `classify` 로, `scheduler_loader` 저장, `SchedulerService` 루프가 때가 된 `ScheduledTask` 를 새 세션에서 실행, 알림 순. `run_until` 이 지난 작업은 `set_enabled` 로 꺼서 저장 파일에도 남기므로 재시작해도 다시 켜지지 않는다. cron 작업은 마지막으로 돌린 슬롯보다 뒤인 슬롯이 보이면 경과 시간과 무관하게 한 번 돌린다. 호스트 절전으로 정각을 여럿 지나쳐도 깨어난 뒤 가장 최근 슬롯 하나만 따라잡는다. 기동 직후에는 작업 기록(`JobBoard`, `workflow.backend=postgres` 면 재시작해도 남는다)에서 cron 작업마다 마지막으로 끝까지 돌린 실행의 슬롯을 되찾아(`_restore_last_runs`) 같은 슬롯을 다시 돌리지 않고 지나간 슬롯은 하나 따라잡는다. 기록이 없거나 돌다 죽은 실행(끝 시각이 없음)이면 60초 안의 슬롯만 돌려 켤 때마다 모든 작업이 터지지 않게 한다. 작업 실행 중 프로바이더 오류(스트림 단절 포함. `anthropic.py`, `openai.py` 가 `httpx.HTTPError` 도 `ErrorEvent` 로 바꾼다)가 나면 같은 세션에서 한 번 더 불러 모델이 한 데까지를 보고 잇고, 또 실패하면 실패 알림이다.
+**처리 흐름**: `schedule_cmd` 또는 `tool` 에서 `classify` 로, `scheduler_loader` 저장, `SchedulerService` 루프가 때가 된 `ScheduledTask` 를 새 세션에서 실행, 알림 순. `run_until` 이 지난 작업은 `set_enabled` 로 꺼서 저장 파일에도 남기므로 재시작해도 다시 켜지지 않는다. cron 작업은 마지막으로 돌린 슬롯보다 뒤인 슬롯이 보이면 경과 시간과 무관하게 한 번 돌린다. 호스트 절전으로 정각을 여럿 지나쳐도 깨어난 뒤 가장 최근 슬롯 하나만 따라잡는다. 기동 직후에는 작업 기록(`JobBoard`, `workflow.backend=postgres` 면 재시작해도 남는다)에서 cron 작업마다 마지막으로 끝까지 돌린 실행의 슬롯을 되찾아(`_restore_last_runs`) 같은 슬롯을 다시 돌리지 않고 지나간 슬롯은 하나 따라잡는다. 기록이 없거나 돌다 죽은 실행(끝 시각이 없음)이면 60초 안의 슬롯만 돌려 켤 때마다 모든 작업이 터지지 않게 한다. 작업 실행 중 프로바이더 오류(스트림 단절 포함. `anthropic.py`, `openai.py` 가 `httpx.HTTPError` 도 `ErrorEvent` 로 바꾼다)가 나면 같은 세션에서 한 번 더 불러 모델이 한 데까지를 보고 잇는다. 또 실패하면 이유를 작업 기록의 `last_error` 에 적고 실패 알림을 보낸다.
+
+연결이 끊긴 실패(`connection_lost`. 덮개를 닫은 Mac 이 몇 초만 깨어난 사이에 돈 차례 등)는 알리지 않고 그 차례를 1, 2, 5, 10, 20, 40, 60분 뒤에 다시 한다(`RETRY_MINUTES`). 다음 차례가 오면 지난 차례는 버리고, 재시작해도 작업 기록에서 되찾아 다시 한다. 읽기만 하는 cron `task` 작업만 다시 한다. `act`, `goal`, `tool`, 한 번 실행 작업은 바로 실패 알림이다. 같은 차례를 여러 번 다시 해도 연속 실패(`fail_streak`)는 한 번으로 센다. 프롬프트에 `[quiet]` 가 있는 작업(체크인)은 두 차례 잇달아 실패할 때 한 번만 알리고, 성공하면 처음부터 다시 센다.
 
 **구현 파일**
 
@@ -1900,14 +1912,14 @@
 
 ### settings: 설정 화면
 
-**설명**: 화면에서 고칠 수 있는 설정(voice, proactive, thought, focus 의 일부와 HUD 단축키 `shortcuts`)을 `~/.ash/settings.yaml` 에 저장하고 같은 요청 안에서 지금 프로세스에 쓴다. 이 파일은 설정 원천 중 가장 앞(yaml, 환경변수, `.env` 순)이라 compose 가 넣은 환경변수도 이기고, 다음 기동도 같은 값으로 뜬다. 바로 쓸 수 없는 키(`thought.enabled`)만 재시작 대기로 남고, 재시작은 SET 화면의 버튼이 Ion 또는 백엔드 자기 재시작으로 한다. 전체 적용값은 이름이 비밀값처럼 보이는 항목(`*_key`, `*_token`, `*_dsn`, `*webhook*` 등)을 `***` 로 가려 보인다.
+**설명**: 화면에서 고칠 수 있는 설정(voice, proactive, thought, focus 의 일부, HUD 단축키 `shortcuts`, LIVE 카드 `live`)을 `~/.ash/settings.yaml` 에 저장하고 같은 요청 안에서 지금 프로세스에 쓴다. 이 파일은 설정 원천 중 가장 앞(yaml, 환경변수, `.env` 순)이라 compose 가 넣은 환경변수도 이기고, 다음 기동도 같은 값으로 뜬다. 바로 쓸 수 없는 키(`thought.enabled`)만 재시작 대기로 남고, 재시작은 SET 화면의 버튼이 Ion 또는 백엔드 자기 재시작으로 한다. 전체 적용값은 이름이 비밀값처럼 보이는 항목(`*_key`, `*_token`, `*_dsn`, `*webhook*` 등)을 `***` 로 가려 보인다.
 
 **입력과 결과**
 
 | 입력 | 결과 |
 |---|---|
 | `GET /api/settings` | `fields`(고칠 수 있는 항목의 형식과 범위), `editable`(그 항목의 적용값), `pending`(저장했지만 아직 반영되지 않은 값), `effective`(가린 전체 적용값), `path` |
-| `PUT /api/settings {voice?, proactive?, thought?, focus?, shortcuts?, security?}` | 허용 목록 밖 필드, 범위나 형식 밖 값, 다른 단축키와 겹치는 단축키는 422(`detail[].msg` 에 이유). 바뀐 게 있으면 yaml 을 원자적으로 쓰고 `changed: true`. 프로세스에 쓴 키는 `applied`, 못 쓴 키는 `restart_required: true` 와 `restart_keys` |
+| `PUT /api/settings {voice?, proactive?, thought?, focus?, shortcuts?, live?, security?}` | 허용 목록 밖 필드, 범위나 형식 밖 값, 다른 단축키와 겹치는 단축키는 422(`detail[].msg` 에 이유). 바뀐 게 있으면 yaml 을 원자적으로 쓰고 `changed: true`. 프로세스에 쓴 키는 `applied`, 못 쓴 키는 `restart_required: true` 와 `restart_keys` |
 | `GET /api/settings/preferences`, `PUT /api/settings/preferences {text}` | 먼저 말하기 선호 파일의 전체 글(4000자). 같은 글이면 `changed: false`. 성찰이 매번 읽으므로 다음 성찰부터 반영 |
 | `POST /api/restart` | 열린 HUD 전부에 `restarting` 을 보내고 프로세스가 정상 종료(exit 0)해 Docker 의 `restart: unless-stopped` 가 다시 띄운다. 컨테이너 밖이면 409 |
 | `GET /api/health` | `{ok: true}`. 데스크톱 셸과 Ion 이 백엔드 확인에 쓴다 |
@@ -1933,6 +1945,7 @@
 | `thought.router_threshold` | `ThoughtRouter`(세션마다, 복사) | `threshold_provider` 로 매번 설정에서 읽음 |
 | `thought.enabled` | open loop 저장소, 사고 엔진, 답 분류기, `/journal` 명령 등 기동 때 구조 | 재시작 대기(`restart_required`) |
 | `focus.enabled` | `WebState.focus` | `WebState.rebuild_focus` 로 만들거나 내려놓음 |
+| `live.auto_close` | 백엔드는 쓰지 않는다. HUD 의 `live-view.js` 가 작업이 끝날 때마다 `GET /api/settings` 의 `editable.live` 를 읽는다 | 공유 객체에 쓰기만. 모든 창에서 다음에 끝나는 작업부터. 읽지 못하면 닫지 않는다 |
 | `shortcuts.*` | 백엔드는 쓰지 않는다. HUD 의 `shortcuts.js` 가 시작할 때 `GET /api/settings` 의 `editable.shortcuts` 를, SET 에서 저장하면 응답의 같은 값을 읽는다 | 공유 객체에 쓰기만. 다른 창은 새로 고치거나 SET 을 열면 반영. 읽지 못하면(접근 키 없음, 백엔드 없음) 화면 기본값 |
 
 정의 파일이 `proactive` 를 고정한 팀 에이전트는 설정 사본을 들므로 그 사본에도 같은 값을 쓴다(`enabled` 는 정의대로 둔다).

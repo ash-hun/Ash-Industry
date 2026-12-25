@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pypdf.errors import PdfReadError
 from pypdf import PdfReader, PdfWriter
 
-from docparse.document_model import Document, FormField, Paragraph, form_field_id, paragraph_id
+from docparse.document_model import Document, FormField, Paragraph, Spot, SpotMap, form_field_id, paragraph_id
 from docparse.template.template_schema import AnyLocator, FillValue, FormFieldLocator
 from docparse.edit_plan import EditPlan
 
@@ -82,6 +82,29 @@ def _lines(reader: PdfReader) -> tuple[Paragraph, ...]:
     return tuple(out)
 
 
+def field_spots(path: Path) -> SpotMap:
+    """폼 필드 위젯의 자리. PDF 가 좌표(왼쪽 아래 기준)를 갖고 있어 그리지 않고 읽는다."""
+    reader = _open(path)
+    spots: list[Spot] = []
+    for n, page in enumerate(reader.pages, start=1):
+        box = page.cropbox
+        width, height = float(box.width), float(box.height)
+        # ponytail: 돌려 놓은 쪽은 좌표도 돌려야 해서 뺀다, 그런 양식이 나오면
+        if page.rotation % 360 or not width or not height:
+            continue
+        for ref in page.get("/Annots") or []:
+            annot = ref.get_object()
+            if annot.get("/Subtype") != "/Widget" or "/Rect" not in annot:
+                continue
+            x0, y0, x1, y1 = (float(v) for v in annot["/Rect"])
+            left, top = (min(x0, x1) - float(box.left)) / width, (float(box.top) - max(y0, y1)) / height
+            spots.append(Spot(
+                id=form_field_id(_full_name(annot)), page=n, x=round(left, 4), y=round(top, 4),
+                w=round(abs(x1 - x0) / width, 4), h=round(abs(y1 - y0) / height, 4),
+            ))
+    return SpotMap(pages=len(reader.pages), spots=tuple(spots))
+
+
 class PdfAdapter:
     suffixes: tuple[str, ...] = (".pdf",)
 
@@ -111,6 +134,9 @@ class PdfAdapter:
         with open(out_path, "wb") as f:
             writer.write(f)
         return self.inspect(out_path)
+
+    def paint(self, path: Path, colors: Mapping[str, str], out_path: Path) -> None:
+        raise ValueError("PDF 는 칠하지 않는다. 폼 필드 자리는 field_spots 가 읽는다")
 
     def to_html(self, path: Path) -> str:
         doc = self.inspect(path)

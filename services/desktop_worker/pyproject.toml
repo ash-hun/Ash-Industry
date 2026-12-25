@@ -1,4 +1,4 @@
-# Mac 호스트에서 도는 화면 안내 워커. 컨테이너는 Mac 화면을 볼 수 없어 Docker 밖에서 돌고, 앱과 따로 의존성을 잠근다.
+# Mac 호스트에서 도는 화면 안내, 조작 워커. 컨테이너가 게이트웨이의 유닉스 소켓에 닿지 못해 Docker 밖에서 요청을 옮기고, 앱과 따로 의존성을 잠근다.
 # 백엔드는 MCP(streamable-http, host.docker.internal:8772)로 붙는다.
 [project]
 name = "ash-desktop-worker"
@@ -7,7 +7,6 @@ requires-python = "==3.11.*"
 dependencies = [
   "mcp>=2.0,<3",
   "uvicorn>=0.30",
-  "pyobjc-framework-vision>=11.0; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

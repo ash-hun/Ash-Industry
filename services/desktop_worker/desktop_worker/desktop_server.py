@@ -6,23 +6,17 @@ import logging
 import uvicorn
 from pydantic import Field
 from typing import Annotated, Any
-from collections.abc import Iterator
 from contextlib import contextmanager
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from mcp.server.mcpserver import MCPServer
 from starlette.responses import JSONResponse
-from desktop_worker.cua_client import CuaClient
-from desktop_worker.text_reader import TextReader
-from desktop_worker.screen_rules import ScreenRefused
+from collections.abc import Iterator, Sequence
 from mcp.server.mcpserver.exceptions import ToolError
-from desktop_worker.gateway_client import GatewayClient
 from desktop_worker.operator_tools import add_operator_tools
-from desktop_worker.screen_service import Pointed, ScreenService
 from desktop_worker.worker_config import WorkerConfig, load_config
 from mcp.server.transport_security import TransportSecuritySettings
-
-logger = logging.getLogger(__name__)
+from desktop_worker.gateway_client import GatewayClient, ScreenRefused
 
 # 화면을 바꾸지는 않지만 읽기로 표시하지 않는다. 백엔드는 읽기 도구를 묻지 않고 허용하고,
 # 사람이 없는 알림 실행(브리핑, 체크인)에도 내준다. 화면은 그렇게 읽히면 안 된다
@@ -51,15 +45,6 @@ class AccessKeyGate:
         await self._app(scope, receive, send)
 
 
-def _report(done: Pointed) -> str:
-    lines = [f"'{done.app}' 창에서 '{done.text}' 자리에 포인터를 띄웠다."]
-    if not done.exact:
-        lines.append("글자가 똑같지는 않고 비슷하다.")
-    if done.total > 1:
-        lines.append(f"같은 글이 {done.total}곳에 있고 위에서 {done.nth}번째를 가리켰다.")
-    return " ".join(lines)
-
-
 @contextmanager
 def _told_to_model() -> Iterator[None]:
     """거절 사유를 모델에 보인다. SDK 는 ToolError 가 아닌 예외의 글을 숨긴다."""
@@ -69,7 +54,7 @@ def _told_to_model() -> Iterator[None]:
         raise ToolError(str(exc)) from exc
 
 
-def build_server(service: ScreenService, gateway: GatewayClient) -> MCPServer:
+def build_server(gateway: GatewayClient, excluded: Sequence[str] = (), skipped: Sequence[str] = ()) -> MCPServer:
     server = MCPServer("desktop", instructions=(
         "사용자의 Mac 창에서 글자를 찾아 가리키고, 사용자가 허용하고 승인한 앱을 조작한다."
     ))
@@ -91,14 +76,16 @@ def build_server(service: ScreenService, gateway: GatewayClient) -> MCPServer:
     )
     async def point_at_text(texts: Texts, app: str = "", nth: int = 1) -> str:
         with _told_to_model():
-            return _report(await service.point(texts, app, nth))
+            return await gateway.ask(
+                "point", texts=texts, app=app, nth=nth, exclude=list(excluded), skip=list(skipped),
+            )
 
     @server.tool(
         name="clear_pointer", annotations=POINT, structured_output=False, description="안내용 포인터를 지운다.",
     )
     async def clear_pointer() -> str:
         with _told_to_model():
-            return "지웠다" if await service.clear() else "띄운 포인터가 없다"
+            return await gateway.ask("clear_pointer")
 
     add_operator_tools(server, gateway)
 
@@ -113,28 +100,15 @@ def build_server(service: ScreenService, gateway: GatewayClient) -> MCPServer:
     return server
 
 
-def build_app(service: ScreenService, gateway: GatewayClient, access_key: str) -> AccessKeyGate:
+def build_app(gateway: GatewayClient, config: WorkerConfig) -> AccessKeyGate:
     security = TransportSecuritySettings(allowed_hosts=ALLOWED_HOSTS, allowed_origins=[])
-    return AccessKeyGate(build_server(service, gateway).streamable_http_app(transport_security=security), access_key)
-
-
-def _log_warm_up(task: asyncio.Task[None]) -> None:
-    # 실패해도 서버는 띄운다. 같은 까닭으로 실패하면 도구를 부를 때 모델에 사유가 간다
-    if not task.cancelled() and task.exception() is not None:
-        logger.warning("text recognition warm-up failed: %s", task.exception())
+    server = build_server(gateway, config.excluded_apps, config.skip_apps)
+    return AccessKeyGate(server.streamable_http_app(transport_security=security), config.access_key)
 
 
 async def serve(config: WorkerConfig) -> None:
-    cua = CuaClient(config.cua_path, config.socket)
-    reader = TextReader()
-    service = ScreenService(cua, reader, config.excluded_apps, config.skip_apps)
-    app = build_app(service, GatewayClient(config.gateway_socket), config.access_key)
-    warming = asyncio.create_task(asyncio.to_thread(reader.warm_up))
-    warming.add_done_callback(_log_warm_up)
-    try:
-        await uvicorn.Server(uvicorn.Config(app, host=config.host, port=config.port, log_level="warning")).serve()
-    finally:
-        await cua.close()
+    app = build_app(GatewayClient(config.gateway_socket), config)
+    await uvicorn.Server(uvicorn.Config(app, host=config.host, port=config.port, log_level="warning")).serve()
 
 
 def main() -> None:

@@ -137,9 +137,9 @@
       </div>
     </section>
 
-    <!-- Jarvis 가 조작하는 Mac 창(app/live-view.js). 작업이 도는 동안만 보인다 -->
+    <!-- Jarvis 가 조작하는 Mac 창(app/live-view.js). 작업이 시작되면 뜨고, 끝난 뒤에는 닫을 때까지 남는다 -->
     <section class="hud-card live-card" id="live-card" aria-label="Jarvis 가 조작하는 창" hidden>
-      <div class="panel-head"><span>Live</span><span class="count" id="live-app"></span></div>
+      <div class="panel-head"><span>Live</span><span class="count" id="live-app"></span><button class="live-close" id="live-close" type="button" title="닫기" aria-label="LIVE 카드 닫기">×</button></div>
       <button class="live-open" id="live-open" type="button" title="크게 보기" hidden><img id="live-image" alt="Jarvis 가 조작하는 창의 지금 화면"></button>
       <p class="live-note" id="live-note" hidden></p>
     </section>

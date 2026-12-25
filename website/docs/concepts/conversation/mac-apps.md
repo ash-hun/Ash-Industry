@@ -9,38 +9,14 @@ title: Mac 앱 조작
 
 | 기능 | 하는 일 | 설치할 것 | macOS 권한 |
 |---|---|---|---|
-| 화면 안내 | 창에서 글자를 찾아 포인터로 가리킨다. 누르거나 입력하지 않는다 | 화면 안내 워커 | CuaDriver 에 화면 기록 |
+| 화면 안내 | 창에서 글자를 찾아 포인터로 가리킨다. 누르거나 입력하지 않는다 | 화면 안내 워커, Ash Desktop Gateway | Ash Desktop Gateway 에 화면 기록 |
 | 앱 조작 | 허용한 앱에서 누르고 입력한다 | 화면 안내 워커, Ash Desktop Gateway | Ash Desktop Gateway 에 손쉬운 사용. 작업 화면을 보려면 화면 기록도 |
 
 컨테이너는 Mac 화면을 볼 수 없어 둘 다 Mac 에서 직접 도는 프로그램이 맡고, 백엔드는 [MCP 서버](../extension.md#mcp-서버)로 붙는다. 저장소를 내려받은 Mac 에서만 쓸 수 있다. 게이트웨이는 macOS 14 이상이 필요하다.
 
-## 화면 안내 설치하기
+## 설치하기
 
-1. 워커를 설치한다. Cua Driver 를 받아 설치하고 접근 키를 만들어 로그인할 때 띄운다. 다시 실행해도 같은 상태다.
-
-   ```bash
-   services/desktop_worker/install-launchd.sh
-   ```
-
-2. 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 녹음에서 CuaDriver 를 켠다.
-3. `ASH_MCP_SERVERS` 목록에 아래 항목을 더하고 `docker compose --profile web up -d` 로 백엔드를 다시 만든다. 이 값을 직접 적으면 기본 목록을 통째로 바꾸므로 쓰던 서버도 함께 적는다([설정](../../reference/configuration.md#mcp-서버)).
-
-   ```json
-   {"name": "desktop", "transport": "streamable-http", "url": "http://host.docker.internal:8772/mcp",
-    "timeout": 30, "auth_token": "<~/.ash/desktop-worker/access_key 의 값>"}
-   ```
-
-:::warning
-
-CuaDriver 에는 손쉬운 사용을 켜지 않는다. 안내에는 필요 없고, 켜면 다른 프로그램도 그 권한으로 클릭할 수 있다.
-
-:::
-
-기본은 찾을 때마다 승인을 묻고, [auto mode](./tools-and-approval.md#auto-mode) 를 켠 에이전트는 묻지 않는다. 비밀번호 관리 앱은 읽지 않는다. 더 막을 앱은 `~/.ash/desktop-worker/worker.env` 에 `DESKTOP_EXCLUDED_APPS="카카오톡,메시지"` 처럼 적고 설치 명령을 다시 실행한다.
-
-## 앱 조작 설치하기
-
-화면 안내 워커를 먼저 설치한다. Xcode 와 코드 서명 인증서(Apple Development)가 필요하다.
+두 기능이 같은 프로그램 둘을 쓴다. 워커는 백엔드의 요청을 옮기고, 화면을 읽고 조작하는 일은 게이트웨이가 한다. 게이트웨이를 빌드하려면 Xcode 와 코드 서명 인증서(Apple Development)가 필요하다.
 
 1. 게이트웨이를 빌드한다. 서명해 `/Applications` 에 설치하고 로그인할 때 띄운다.
 
@@ -48,8 +24,29 @@ CuaDriver 에는 손쉬운 사용을 켜지 않는다. 안내에는 필요 없�
    services/desktop_gateway/build.sh
    ```
 
-2. 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Ash Desktop Gateway 를 켠다.
-3. 메뉴 막대의 손가락 아이콘 > 허용 앱 목록에서 앱을 추가하고, 허용할 동작을 고른 뒤 저장한다. 저장할 때 Touch ID 나 로그인 암호를 묻는다. 새 앱은 찾기만 켜진 채로 들어간다.
+2. 워커를 설치한다. 접근 키를 만들고 로그인할 때 띄운다. 다시 실행해도 같은 상태다.
+
+   ```bash
+   services/desktop_worker/install-launchd.sh
+   ```
+
+3. `ASH_MCP_SERVERS` 목록에 아래 항목을 더하고 `docker compose --profile web up -d` 로 백엔드를 다시 만든다. 이 값을 직접 적으면 기본 목록을 통째로 바꾸므로 쓰던 서버도 함께 적는다([설정](../../reference/configuration.md#mcp-서버)).
+
+   ```json
+   {"name": "desktop", "transport": "streamable-http", "url": "http://host.docker.internal:8772/mcp",
+    "timeout": 30, "auth_token": "<~/.ash/desktop-worker/access_key 의 값>"}
+   ```
+4. 시스템 설정 > 개인정보 보호 및 보안에서 Ash Desktop Gateway 를 켠다. 화면 안내는 화면 및 시스템 오디오 녹음, 앱 조작은 손쉬운 사용이다. 워커에는 아무 권한도 주지 않는다.
+
+전에 설치한 CuaDriver 는 더 쓰지 않는다. 시스템 설정의 화면 및 시스템 오디오 녹음에서 끄고 `/Applications/CuaDriver.app` 을 지워도 된다.
+
+## 화면 안내 쓰기
+
+기본은 찾을 때마다 승인을 묻고, [auto mode](./tools-and-approval.md#auto-mode) 를 켠 에이전트는 묻지 않는다. 비밀번호 관리 앱은 읽지 않는다. 더 막을 앱은 `~/.ash/desktop-worker/worker.env` 에 `DESKTOP_EXCLUDED_APPS="카카오톡,메시지"` 처럼 적고 설치 명령을 다시 실행한다.
+
+## 조작할 앱 허용하기
+
+메뉴 막대의 손가락 아이콘 > 허용 앱 목록에서 앱을 추가하고, 허용할 동작을 고른 뒤 저장한다. 저장할 때 Touch ID 나 로그인 암호를 묻는다. 새 앱은 찾기만 켜진 채로 들어간다.
 
 터미널, 코드 편집기, 비밀번호 앱, 시스템 설정은 추가할 수 없다. 개발사 서명이 없는 앱도 넣을 수 없다.
 
@@ -68,12 +65,12 @@ CuaDriver 에는 손쉬운 사용을 켜지 않는다. 안내에는 필요 없�
 
 ### HUD 에서 작업 화면 보기
 
-작업하는 동안 HUD 왼쪽 열의 LIVE 카드에 그 앱 창이 보인다. 카드를 누르면 크게 보이고, 작업이 끝나면 카드도 사라진다. 기본은 꺼져 있다.
+작업하는 동안 HUD 왼쪽 열의 LIVE 카드에 그 앱 창이 보인다. 카드를 누르면 크게 보인다. 작업이 끝나면 마지막 장면이 남고, 카드의 × 로 닫는다. 저절로 닫히게 하려면 SET 화면의 "자동 모달 닫힘" 을 켠다. 화면 보이기는 앱마다 켜야 하고 기본은 꺼져 있다.
 
 1. 허용 앱 목록에서 그 앱의 "HUD에 화면 보이기" 를 켜고 저장한다
 2. 시스템 설정의 화면 및 시스템 오디오 녹음에서 Ash Desktop Gateway 를 켠다
 
-HUD 접근 키가 있는 다른 기기에서도 보인다.
+브라우저는 탭과 주소창을 빼고, 허용한 사이트의 페이지가 앞에 있을 때 그 페이지만 보인다(macOS 14.2 이상). HUD 접근 키가 있는 다른 기기에서도 보인다.
 
 ## 모델에 가는 것과 가지 않는 것
 
@@ -104,4 +101,4 @@ HUD 접근 키가 있는 다른 기기에서도 보인다.
 
 - 글자 없는 아이콘은 가리키지 못한다. 스위치는 옆의 이름을 가리킨다
 - 지금까지 실제로 확인한 조작 앱은 메모다. 앱마다 화면 요소를 내놓는 방식이 달라 되지 않는 앱이 있을 수 있다
-- 워커가 뜬 뒤 첫 글자 인식은 15초쯤 걸린다
+- 게이트웨이가 뜬 뒤 첫 글자 인식은 15초쯤 걸린다

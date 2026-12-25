@@ -77,6 +77,17 @@ def test_put_settings_saves_hud_shortcuts_and_get_returns_them(client, settings_
     assert AshSettings().shortcuts.voice_start == "Alt+Space"
 
 
+def test_live_card_stays_open_unless_auto_close_is_saved(client, settings_file):
+    before = client.get("/api/settings").json()
+    saved = client.put("/api/settings", json={"live": {"auto_close": True}}).json()
+
+    assert before["editable"]["live"] == {"auto_close": False}
+    assert before["fields"]["live"]["auto_close"] == {"title": "자동 모달 닫힘", "type": "boolean"}
+    assert saved["applied"] == ["live.auto_close"] and saved["restart_required"] is False
+    assert client.get("/api/settings").json()["editable"]["live"] == {"auto_close": True}
+    assert client.put("/api/settings", json={"live": {"auto_close": "maybe"}}).status_code == 422
+
+
 def test_put_settings_rejects_duplicate_or_malformed_shortcuts(client, settings_file):
     dup = client.put("/api/settings", json={"shortcuts": {"agent_prev": "Escape"}})
     bad = client.put("/api/settings", json={"shortcuts": {"voice_stop": "Cmd+J"}})

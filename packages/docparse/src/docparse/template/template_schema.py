@@ -7,7 +7,7 @@ from typing import Any, Literal, Annotated
 from collections.abc import Mapping, Sequence
 from pydantic import Field, BaseModel, ConfigDict, field_validator, model_validator
 
-from docparse.template.slot_text import slot_span, box_positions
+from docparse.template.slot_text import line_span, slot_span, date_slots, box_positions
 from docparse.document_model import Document, cell_id
 
 TOKEN = re.compile(r"\{\{(\w+)\}\}")
@@ -17,6 +17,7 @@ INTEGER = re.compile(r"^-?\d+$")
 TEMPLATE_ID = r"^[0-9A-Za-z가-힣_-]{1,64}$"
 # 본문 문단(p3)이나 표 칸 안 문단(t0r1c2p0)
 PARAGRAPH_ID = r"^(p\d+|t\d+r\d+c\d+p\d+)$"
+SHAPE_PARAGRAPH_ID = r"^s\d+sh\d+p\d+$"
 
 FieldType = Literal["text", "long_text", "date", "date_range", "number", "choice"]
 FillValue = str | int | float
@@ -88,6 +89,24 @@ class ShapeTextLocator(BaseModel):
     shape: int = Field(ge=1)
 
 
+class ShapeLineLocator(BaseModel):
+    """PPTX 도형 문단(id)에서 label 뒤의 글을 값으로 바꾼다. label 은 콜론까지 적는다. tail 은 값 뒤에 남길 글(단위),
+    lines 는 바꿔 쓸 글이 이어진 문단 수다. 둘째 문단부터는 비운다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["shape_line"] = "shape_line"
+    paragraph: str = Field(pattern=SHAPE_PARAGRAPH_ID)
+    label: str = Field(min_length=1, max_length=60)
+    tail: str = Field(default="", max_length=60)
+    lines: int = Field(default=1, ge=1, le=10)
+
+    @property
+    def paragraphs(self) -> tuple[str, ...]:
+        head, _, first = self.paragraph.rpartition("p")
+        return tuple(f"{head}p{int(first) + n}" for n in range(self.lines))
+
+
 class InlineSlotLocator(BaseModel):
     """DOCX, HWPX 문단(id)에서 label 바로 뒤 첫 빈 괄호 안. 괄호와 뒤 글은 그대로 두고 안쪽만 값으로 바꾼다."""
 
@@ -108,6 +127,44 @@ class CheckboxLocator(BaseModel):
     options: tuple[str, ...] = Field(min_length=1, max_length=20)
 
 
+class BoxRef(BaseModel):
+    """체크 칸 하나. 선택지마다 문단(표의 칸)이 다른 줄에 쓴다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    paragraph: str = Field(pattern=PARAGRAPH_ID)
+    option: str = Field(min_length=1, max_length=60)
+
+
+class CheckboxRowLocator(BaseModel):
+    """DOCX, HWPX 표에서 칸마다 `□ 선택지` 가 하나씩인 줄. 고른 칸만 ■ 로 칠하고 나머지는 □ 로 둔다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["checkbox_row"] = "checkbox_row"
+    boxes: tuple[BoxRef, ...] = Field(min_length=2, max_length=20)
+
+    @model_validator(mode="after")
+    def _unique_options(self) -> "CheckboxRowLocator":
+        if len(set(self.options)) != len(self.boxes):
+            raise ValueError("선택지 이름이 겹친다")
+        return self
+
+    @property
+    def options(self) -> tuple[str, ...]:
+        return tuple(b.option for b in self.boxes)
+
+
+class DateSlotLocator(BaseModel):
+    """DOCX, HWPX 문단(id)에서 index 번째(0부터) `년 월 일` 자리. date_range 는 index 와 그다음 자리를 쓴다."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["date_slot"] = "date_slot"
+    paragraph: str = Field(pattern=PARAGRAPH_ID)
+    index: int = Field(default=0, ge=0)
+
+
 class FormFieldLocator(BaseModel):
     """PDF AcroForm 필드 이름(전체 이름). 체크박스는 켜는 값 이름(보통 /Yes)이나 Off."""
 
@@ -119,7 +176,8 @@ class FormFieldLocator(BaseModel):
 
 AnyLocator = (
     PlaceholderLocator | TableCellLocator | AnchorTextLocator | SheetCellLocator | ShapeTextLocator
-    | FormFieldLocator | InlineSlotLocator | CheckboxLocator
+    | FormFieldLocator | InlineSlotLocator | CheckboxLocator | CheckboxRowLocator | DateSlotLocator
+    | ShapeLineLocator
 )
 Locator = Annotated[AnyLocator, Field(discriminator="kind")]
 
@@ -133,12 +191,15 @@ class TemplateField(BaseModel):
     max_chars: int | None = Field(default=None, ge=1)
     max_lines: int | None = Field(default=None, ge=1)
     # choice 의 값은 이 중 하나다. checkbox 자리는 비우면 로케이터의 선택지를 쓴다
-    options: tuple[str, ...] = Field(default=(), max_length=20)
+    # PDF 의 나라나 주 목록이 수십에서 수백 개다(미국 I-9 의 주 목록 59개)
+    options: tuple[str, ...] = Field(default=(), max_length=300)
     locator: Locator
 
     @model_validator(mode="after")
     def _choice_options(self) -> "TemplateField":
-        if isinstance(self.locator, CheckboxLocator):
+        if isinstance(self.locator, DateSlotLocator) and self.type not in ("date", "date_range"):
+            raise ValueError("date_slot 자리의 필드는 type date 나 date_range 다")
+        if isinstance(self.locator, CheckboxLocator | CheckboxRowLocator):
             if not self.options:
                 object.__setattr__(self, "options", self.locator.options)
             elif not set(self.options) <= set(self.locator.options):
@@ -208,10 +269,19 @@ def schema_from_placeholders(
     )
 
 
-def _inline_issue(loc: InlineSlotLocator | CheckboxLocator, texts: Mapping[str, str]) -> str:
+def _inline_issue(item: TemplateField, texts: Mapping[str, str]) -> str:
+    loc = item.locator
+    if isinstance(loc, CheckboxRowLocator):
+        bad = [b for b in loc.boxes if box_positions(texts.get(b.paragraph, ""), (b.option,)) is None]
+        return f"선택지 칸이 없다 {', '.join(f'{b.paragraph} {b.option}' for b in bad)}" if bad else ""
+    if not isinstance(loc, InlineSlotLocator | CheckboxLocator | DateSlotLocator):
+        return ""
     text = texts.get(loc.paragraph)
     if text is None:
         return f"문단이 없다 {loc.paragraph}"
+    if isinstance(loc, DateSlotLocator):
+        need = loc.index + (2 if item.type == "date_range" else 1)
+        return "" if len(date_slots(text)) >= need else f"{loc.paragraph} 에 년 월 일 자리가 {need}개 없다"
     if isinstance(loc, InlineSlotLocator):
         return "" if slot_span(text, loc.label) else f"{loc.paragraph} 에 '{loc.label}' 뒤 빈 괄호가 없다"
     return "" if box_positions(text, loc.options) else f"{loc.paragraph} 에 선택지 칸이 없다 {', '.join(loc.options)}"
@@ -223,10 +293,10 @@ def check_locators(schema: TemplateSchema, document: Document) -> list[str]:
     issues: list[str] = []
     for item in schema.fields:
         loc = item.locator
-        if isinstance(loc, InlineSlotLocator | CheckboxLocator):
+        if isinstance(loc, InlineSlotLocator | CheckboxLocator | CheckboxRowLocator | DateSlotLocator):
             if document.format not in TEXT_FORMATS:
                 issues.append(f"{item.name}: {loc.kind} 는 DOCX, HWPX 만")
-            elif problem := _inline_issue(loc, texts):
+            elif problem := _inline_issue(item, texts):
                 issues.append(f"{item.name}: {problem}")
         elif isinstance(loc, PlaceholderLocator):
             if not any(loc.token in t for t in texts.values()):
@@ -241,6 +311,13 @@ def check_locators(schema: TemplateSchema, document: Document) -> list[str]:
                 issues.append(f"{item.name}: shape_text 는 PPTX 만")
             elif not any(p.id.startswith(f"s{loc.slide}sh{loc.shape}p") for p in document.paragraphs):
                 issues.append(f"{item.name}: 글 도형이 없다 s{loc.slide}sh{loc.shape}")
+        elif isinstance(loc, ShapeLineLocator):
+            if document.format != "pptx":
+                issues.append(f"{item.name}: shape_line 은 PPTX 만")
+            elif any(p not in texts for p in loc.paragraphs):
+                issues.append(f"{item.name}: 문단이 없다 {', '.join(p for p in loc.paragraphs if p not in texts)}")
+            elif line_span(texts[loc.paragraph], loc.label, loc.tail) is None:
+                issues.append(f"{item.name}: {loc.paragraph} 이 '{loc.label}' 로 시작하지 않는다")
         elif isinstance(loc, FormFieldLocator):
             if document.format != "pdf":
                 issues.append(f"{item.name}: form_field 는 PDF 만")
@@ -348,6 +425,11 @@ def render_value(item: TemplateField, value: Any) -> str:
             raise ValueError(f"기간 형식이 아니다: {item.name}")
         return f"{m.group(1)} ~ {m.group(2)}"
     return text
+
+
+def dates_in(text: str) -> tuple[date, ...]:
+    """render_value 가 만든 날짜나 기간 글의 날짜 하나나 둘."""
+    return tuple(date.fromisoformat(part.strip()) for part in text.split("~"))
 
 
 def typed_value(item: TemplateField, value: Any) -> FillValue:

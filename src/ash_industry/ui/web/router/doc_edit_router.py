@@ -21,6 +21,14 @@ STRUCTURE_EXAMPLE = {
         {"id": "t0r0c0", "row": 0, "col": 0, "text": "성명"}, {"id": "t0r0c1", "row": 0, "col": 1, "text": ""},
     ]}],
 }
+SPOTS_EXAMPLE = {
+    "path": "uploads/3f2a9c1d0b7e-출장신청서.docx",
+    "spots": [{"id": "t0r0c1", "page": 1, "x": 0.31, "y": 0.18, "w": 0.52, "h": 0.03}],
+    "document": {
+        "kind": "document", "path": ".render/출장신청서/출장신청서-1.png", "title": "출장신청서.docx", "store": "docs",
+        "pages": [".render/출장신청서/출장신청서-1.png"], "source": "uploads/3f2a9c1d0b7e-출장신청서.docx",
+    },
+}
 PLAN_EXAMPLE = {
     "plan_id": "9c1d0b7e3f2a", "path": "uploads/3f2a9c1d0b7e-출장신청서.docx", "ok": True, "issues": [],
     "changes": [{"target": "t0r0c1", "before": "", "after": "홍길동"}],
@@ -89,6 +97,20 @@ def build_doc_edit_router(state: WebState) -> APIRouter:
         if table:
             params |= {"table": table, "offset": offset}
         return await _call("inspect_document", params)
+
+    @router.get(
+        "/api/docs/spots",
+        summary="쪽 그림 위의 자리",
+        description=(
+            "docs MCP 의 locate_spots. 쪽 그림(document)과 문단, 칸, 폼 필드가 그 그림의 어디에 있는지를 준다."
+            " 문서를 두 번 그리므로 편집이나 양식 검토를 시작할 때만 부른다."
+        ),
+        responses={200: {"content": {"application/json": {"example": SPOTS_EXAMPLE}}}},
+    )
+    async def spots(
+        path: str = Query(min_length=1, max_length=PATH_MAX, description="문서 폴더 기준 상대 경로"),
+    ) -> JSONResponse:
+        return await _call("locate_spots", {"path": path})
 
     @router.post(
         "/api/docs/plan",

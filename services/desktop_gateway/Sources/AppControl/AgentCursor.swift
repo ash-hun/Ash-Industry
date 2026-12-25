@@ -59,10 +59,11 @@ final class CursorView: NSView {
 
 @MainActor
 final class AgentCursor {
-    private static let size = CGSize(width: 190, height: 80)
-    private let view = CursorView(frame: CGRect(origin: .zero, size: size))
+    private let view: CursorView
     private var window: NSWindow?
     private var hiding: Task<Void, Never>?
+
+    init(width: Double = 190) { view = CursorView(frame: CGRect(x: 0, y: 0, width: width, height: 80)) }
 
     private func origin(for point: CGPoint) -> CGPoint { CGPoint(x: point.x - CursorView.tip.x, y: point.y - CursorView.tip.y) }
 
@@ -79,6 +80,36 @@ final class AgentCursor {
             self.window = window
         }
         await SpacePlacer.show(window, with: element)
+        await glide(window, to: end)
+    }
+
+    /// 지금 보는 화면의 한 자리에 띄우고 seconds 뒤에 지운다. point 는 주 화면 왼쪽 위가 원점이다.
+    func appear(at point: CGPoint, text: String, seconds: Double) async {
+        hiding?.cancel()
+        view.text = text
+        let end = origin(for: flipped(CGRect(origin: point, size: .zero)).origin)
+        let window = window ?? overlay(view)
+        if self.window == nil {
+            // 전체 화면 앱 위에도 뜨게 한다
+            window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+            window.setFrameOrigin(CGPoint(x: end.x - 120, y: end.y - 120))
+            self.window = window
+        }
+        window.orderFrontRegardless()
+        // 움직이는 동안 지워 달라고 할 수 있어 지울 시각을 먼저 정한다
+        hide(after: seconds)
+        await glide(window, to: end)
+    }
+
+    /// 지운 것이 있으면 true.
+    func close() -> Bool {
+        hiding?.cancel()
+        defer { window = nil }
+        window?.close()
+        return window != nil
+    }
+
+    private func glide(_ window: NSWindow, to end: CGPoint) async {
         let start = window.frame.origin
         let steps = min(max(Int(hypot(end.x - start.x, end.y - start.y) / 18), 12), 40)
         for step in 1...steps {

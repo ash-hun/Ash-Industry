@@ -9,8 +9,8 @@ from docx import Document as new_docx
 from pypdf.generic import NameObject, ArrayObject, FloatObject, TextStringObject, DictionaryObject
 
 from docs_mcp.docs_server import DocsService, build_server
+from docparse import SlideSpec, Spot, SpotMap
 from docs_mcp.docs_paths import DocsPaths
-from docparse import SlideSpec
 
 
 def test_list_and_inspect(service: DocsService) -> None:
@@ -64,18 +64,18 @@ def test_write_succeeds_when_preview_render_fails(root: Path) -> None:
     assert made["paragraphs"] == 1 and "error" in made["preview"] and (root / "새.docx").exists()
 
 
-def test_build_server_registers_twelve_tools(root: Path) -> None:
+def test_build_server_registers_thirteen_tools(root: Path) -> None:
     server = build_server(DocsService(DocsPaths(root)))
     tools = {t.name: t for t in server._tool_manager.list_tools()}
     assert set(tools) == {
         "list_documents", "inspect_document", "plan_edit", "apply_edit", "render_document",
         "list_templates", "get_template_schema", "register_template", "fill_template", "detect_fields",
-        "create_document", "make_placeholder_copy",
+        "create_document", "make_placeholder_copy", "locate_spots",
     }
     for name in ("apply_edit", "register_template", "fill_template", "create_document", "make_placeholder_copy"):
         annotations = tools[name].annotations
         assert annotations is not None and annotations.read_only_hint is False
-    for name in ("list_templates", "get_template_schema", "detect_fields"):
+    for name in ("list_templates", "get_template_schema", "detect_fields", "locate_spots"):
         annotations = tools[name].annotations
         assert annotations is not None and annotations.read_only_hint
     assert tools["inspect_document"].annotations is not None and tools["inspect_document"].annotations.read_only_hint
@@ -364,3 +364,44 @@ def test_placeholder_copy_refuses_checkbox_missing_and_conflict(service: DocsSer
     (root / "칸.template.docx").write_bytes((root / "칸.docx").read_bytes())
     anchor = {"name": "x", "locator": {"kind": "anchor_text", "after": "□ 예"}}
     assert "이미 다른 사본" in service.make_placeholder_copy("칸.docx", [anchor])["error"]
+
+
+def test_locate_spots_reuses_result_until_source_changes(
+    service: DocsService, root: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Path] = []
+
+    def fake_locate(path: Path, renderer: Any = None) -> SpotMap:
+        calls.append(path)
+        return SpotMap(pages=len(calls), spots=(Spot(id="p0", page=1, x=0.1, y=0.1, w=0.5, h=0.1),))
+
+    monkeypatch.setattr("docs_mcp.docs_server.locate", fake_locate)
+    first = service.locate_spots("sub/a.docx")
+    assert first["spots"][0]["id"] == "p0" and first["preview"]["files"] == [".render/a/a-1.png"]
+    assert service.locate_spots("sub/a.docx") == first and len(calls) == 1
+    source = root / "sub" / "a.docx"
+    source.write_bytes(source.read_bytes() + b" ")
+    # 그림은 한 쪽인데 자리는 두 쪽에서 찾았다. 어긋난 자리를 주지 않는다
+    changed = service.locate_spots("sub/a.docx")
+    assert len(calls) == 2 and changed["spots"] == [] and "2쪽" in changed["reason"]
+    assert "error" in service.locate_spots("../a.docx") and "error" in service.locate_spots("sub/none.docx")
+
+
+def test_cell_paragraphs_and_candidate_spots(service: DocsService, root: Path) -> None:
+    doc = new_docx()
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "성명"
+    table.cell(1, 0).text = "첫 줄"
+    table.cell(1, 0).add_paragraph("둘째 줄")
+    doc.save(str(root / "form.docx"))
+    cells = {c["id"]: c for c in service.inspect_document("form.docx", include_empty=True)["tables"][0]["cells"]}
+    assert cells["t0r1c0"]["paragraphs"] == [
+        {"id": "t0r1c0p0", "text": "첫 줄"}, {"id": "t0r1c0p1", "text": "둘째 줄"},
+    ]
+    assert "paragraphs" not in cells["t0r0c0"]
+    assert service.detect_fields("form.docx")["candidates"][0]["spot"] == "t0r0c1"
+    plan = service.plan_edit("form.docx", [{"target": "t0r1c0p1", "text": "고친 줄"}])
+    applied = service.apply_edit(plan["plan_id"])
+    assert applied["verify"]["ok"]
+    after = {c["id"]: c for c in service.inspect_document(applied["output"])["tables"][0]["cells"]}
+    assert after["t0r1c0"]["text"] == "첫 줄\n고친 줄"

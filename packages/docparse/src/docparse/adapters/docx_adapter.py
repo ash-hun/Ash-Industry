@@ -4,14 +4,17 @@ import re
 import mammoth
 from typing import Any
 from pathlib import Path
+from docx.oxml.ns import qn
+from docx.oxml import OxmlElement
 from collections.abc import Mapping
 from docx import Document as load_docx
 
 from docparse.template.template_schema import (
-    AnyLocator, FillValue, CheckboxLocator, TableCellLocator, InlineSlotLocator, AnchorTextLocator, PlaceholderLocator,
+    AnyLocator, FillValue, CheckboxLocator, DateSlotLocator, TableCellLocator, InlineSlotLocator, AnchorTextLocator,
+    PlaceholderLocator, CheckboxRowLocator, dates_in,
 )
 from docparse.document_model import Cell, Document, Paragraph, Run, Table, cell_id, paragraph_id, table_id
-from docparse.template.slot_text import BOX_EMPTY, BOX_CHECKED, slot_span, box_positions
+from docparse.template.slot_text import BOX_EMPTY, BOX_CHECKED, slot_span, date_edits, box_positions
 from docparse.edit_plan import EditPlan
 
 CELL_PARAGRAPH = re.compile(r"^(t\d+r\d+c\d+)p(\d+)$")
@@ -82,9 +85,16 @@ def _replace_token(para: Any, token: str, text: str) -> int:
     return count
 
 
-def _fill_inline(para: Any, locator: InlineSlotLocator | CheckboxLocator, text: str) -> None:
-    """빈 괄호는 안쪽만, 체크 칸은 칸 기호 한 글자씩 바꾼다. 둘레 글과 run 서식은 그대로다."""
+def _fill_inline(para: Any, locator: InlineSlotLocator | CheckboxLocator | DateSlotLocator, text: str) -> None:
+    """빈 괄호는 안쪽만, 체크 칸은 칸 기호 한 글자씩, 날짜는 숫자 자리만 바꾼다. 둘레 글과 run 서식은 그대로다."""
     joined = _runs_text(para)
+    if isinstance(locator, DateSlotLocator):
+        edits = date_edits(joined, locator.index, dates_in(text))
+        if edits is None:
+            raise KeyError(f"년 월 일 자리가 없다: {locator.paragraph} {locator.index}")
+        for start, end, part in edits:
+            _replace_span(para, start, end, part)
+        return
     if isinstance(locator, InlineSlotLocator):
         span = slot_span(joined, locator.label)
         if span is None:
@@ -132,6 +142,15 @@ def _unique_cells(doc: Any) -> list[Any]:
     return cells
 
 
+def _shade(props: Any, color: str) -> None:
+    """문단 속성(pPr)이나 칸 속성(tcPr)의 배경을 color 로."""
+    for old in props.findall(qn("w:shd")):
+        props.remove(old)
+    shade = OxmlElement("w:shd")
+    for name, value in (("val", "clear"), ("color", "auto"), ("fill", color)):
+        shade.set(qn(f"w:{name}"), value)
+    props.append(shade)
+
 
 def _table_anchors(doc: Any) -> list[int]:
     """본문의 표마다 그 앞에 오는 본문 문단 수. doc.paragraphs, doc.tables 와 같은 본문 직속 요소만 센다."""
@@ -144,6 +163,7 @@ def _table_anchors(doc: Any) -> list[int]:
         elif tag == "tbl":
             anchors.append(count)
     return anchors
+
 
 class DocxAdapter:
     suffixes: tuple[str, ...] = (".docx",)
@@ -236,7 +256,12 @@ class DocxAdapter:
             if not any(_fill_after_anchor(scope, locator.after, text) for scope in scopes):
                 raise KeyError(f"기준 글이 없다: {locator.after!r}")
             return
-        if isinstance(locator, InlineSlotLocator | CheckboxLocator):
+        if isinstance(locator, CheckboxRowLocator):
+            for box in locator.boxes:
+                one = CheckboxLocator(paragraph=box.paragraph, options=(box.option,))
+                _fill_inline(self._paragraph(doc, box.paragraph), one, text)
+            return
+        if isinstance(locator, InlineSlotLocator | CheckboxLocator | DateSlotLocator):
             _fill_inline(self._paragraph(doc, locator.paragraph), locator, text)
             return
         raise KeyError(f"DOCX 에 쓸 수 없는 자리: {locator.kind}")
@@ -250,6 +275,15 @@ class DocxAdapter:
         except IndexError as exc:
             raise KeyError(f"문단이 없다: {pid}") from exc
         raise KeyError(f"문단이 없다: {pid}")
+
+    def paint(self, path: Path, colors: Mapping[str, str], out_path: Path) -> None:
+        doc = load_docx(str(path))
+        for target, color in colors.items():
+            if CELL.match(target):
+                _shade(self._cell(doc, target)._tc.get_or_add_tcPr(), color)
+            else:
+                _shade(self._paragraph(doc, target)._p.get_or_add_pPr(), color)
+        doc.save(str(out_path))
 
     def to_html(self, path: Path) -> str:
         with open(path, "rb") as f:

@@ -8,14 +8,6 @@ from collections.abc import Mapping
 DEFAULT_PORT = 8772
 DEFAULT_HOME = "~/.ash/desktop-worker"
 DEFAULT_GATEWAY_SOCKET = "~/.ash/desktop-gateway/gateway.sock"
-DEFAULT_CUA = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
-# 비밀이 보이는 앱. 이름은 macOS 언어에 따라 바뀌어 한국어와 영어를 함께 둔다
-SECRET_APPS = (
-    "1Password", "Bitwarden", "Dashlane", "LastPass", "Enpass", "KeePassXC", "Proton Pass",
-    "Passwords", "암호", "Keychain Access", "키체인 접근",
-)
-# 질문을 적는 화면. 맨 앞 창을 고를 때 건너뛴다
-HUD_APPS = ("Ash Industry",)
 
 
 def _names(raw: str) -> tuple[str, ...]:
@@ -26,16 +18,12 @@ def _names(raw: str) -> tuple[str, ...]:
 class WorkerConfig:
     access_key: str
     home: Path
-    cua_path: Path
     gateway_socket: Path
     host: str = "127.0.0.1"
     port: int = DEFAULT_PORT
-    excluded_apps: tuple[str, ...] = SECRET_APPS
-    skip_apps: tuple[str, ...] = HUD_APPS
-
-    @property
-    def socket(self) -> Path:
-        return self.home / "cua.sock"
+    # 게이트웨이가 정한 비밀번호 앱과 HUD 에 더할 앱 이름
+    excluded_apps: tuple[str, ...] = ()
+    skip_apps: tuple[str, ...] = ()
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> WorkerConfig:
@@ -48,9 +36,8 @@ def load_config(env: Mapping[str, str] = os.environ) -> WorkerConfig:
     return WorkerConfig(
         access_key=key.strip(),
         home=home,
-        cua_path=Path(env.get("DESKTOP_CUA_PATH", DEFAULT_CUA)),
         gateway_socket=Path(env.get("DESKTOP_GATEWAY_SOCKET", DEFAULT_GATEWAY_SOCKET)).expanduser(),
         port=int(env.get("DESKTOP_PORT", str(DEFAULT_PORT))),
-        excluded_apps=(*SECRET_APPS, *_names(env.get("DESKTOP_EXCLUDED_APPS", ""))),
-        skip_apps=(*HUD_APPS, *_names(env.get("DESKTOP_SKIP_APPS", ""))),
+        excluded_apps=_names(env.get("DESKTOP_EXCLUDED_APPS", "")),
+        skip_apps=_names(env.get("DESKTOP_SKIP_APPS", "")),
     )

@@ -5,13 +5,14 @@ from docparse.template.template_schema import (
     scan_placeholders, schema_from_placeholders,
 )
 from docparse.parser_registry import (
-    SUPPORTED_SUFFIXES, apply, fill, render, inspect, to_html, place_tokens, output_suffix,
+    SUPPORTED_SUFFIXES, apply, fill, locate, render, inspect, to_html, place_tokens, output_suffix,
 )
 from docparse.create.document_builder import CREATE_SUFFIXES, Block, DocumentSpec, SheetSpec, SlideSpec, create
+from docparse.document_model import Cell, Document, FormField, Paragraph, Run, Spot, SpotMap, Table
 from docparse.template.field_detect import FieldCandidate, detect_fields, suggest_template_id
-from docparse.document_model import Cell, Document, FormField, Paragraph, Run, Table
 from docparse.verify.verify_service import VerifyResult, verify_edit, verify_fill
 from docparse.edit_plan import Change, EditPlan, Replacement, preview
+from docparse.render.spot_finder import spot_id_for, spot_ids_for
 from docparse.render.render_service import RenderUnavailable
 
 __all__ = [
@@ -31,6 +32,8 @@ __all__ = [
     "Run",
     "SheetSpec",
     "SlideSpec",
+    "Spot",
+    "SpotMap",
     "Table",
     "TemplateField",
     "TemplateSchema",
@@ -42,6 +45,7 @@ __all__ = [
     "detect_fields",
     "fill",
     "inspect",
+    "locate",
     "output_suffix",
     "place_tokens",
     "preview",
@@ -49,6 +53,8 @@ __all__ = [
     "render_value",
     "scan_placeholders",
     "schema_from_placeholders",
+    "spot_id_for",
+    "spot_ids_for",
     "suggest_template_id",
     "to_html",
     "validate_values",

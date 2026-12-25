@@ -1555,7 +1555,7 @@ GET /api/settings
 | 필드 | 타입 | 널 허용 | 설명 |
 |---|---|---|---|
 | `path` | string | 아니오 | 저장 파일 경로(`ASH_SETTINGS_FILE`, 기본 `~/.ash/settings.yaml`) |
-| `fields` | object | 아니오 | 섹션(`voice`, `proactive`, `thought`, `focus`, `shortcuts`) → 필드 → `{title, type, enum?, minimum?, maximum?, pattern?}`. 편집 허용 목록(`SettingsPatch`)에서 유도한다 |
+| `fields` | object | 아니오 | 섹션(`voice`, `proactive`, `thought`, `focus`, `shortcuts`, `live`, `security`) → 필드 → `{title, type, enum?, minimum?, maximum?, pattern?}`. 편집 허용 목록(`SettingsPatch`)에서 유도한다 |
 | `editable` | object | 아니오 | `fields` 와 같은 모양으로 지금 프로세스의 적용값 |
 | `pending` | object | 아니오 | settings.yaml 에 있지만 적용값과 다른 값. 비어 있지 않으면 백엔드를 다시 띄워야 반영된다 |
 | `effective` | object | 아니오 | 전체 설정. 이름이 `key`, `token`, `secret`, `password`, `dsn` 으로 끝나거나(`_` 구분) `webhook` 이 든 값은 `***`(빈 값은 그대로) |
@@ -1608,6 +1608,7 @@ PUT /api/settings
 | `thought` | object | 아니오 | `enabled`(boolean), `router_threshold`(0~1) |
 | `focus` | object | 아니오 | `enabled`(boolean) |
 | `shortcuts` | object | 아니오 | HUD 안 단축키 `voice_start`(기본 `Ctrl+Shift+Enter`), `voice_stop`(기본 `Escape`), `agent_prev`(기본 `Ctrl+Shift+ArrowLeft`), `agent_next`(기본 `Ctrl+Shift+ArrowRight`). 각각 `Ctrl`, `Alt`, `Shift`, `Meta` 를 `+` 로 잇고 끝에 키 이름 하나(`A`~`Z`, `0`~`9`, `F1`~`F12`, `Enter`, `Escape`, `Space`, `Tab`, `Backspace`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, 방향키 `ArrowUp`/`ArrowDown`/`ArrowLeft`/`ArrowRight`). 지금 적용값에 얹은 넷이 서로 같으면(수정키 순서와 글자 대소문자는 무시) 422 |
+| `live` | object | 아니오 | `auto_close`(boolean, 기본 `false`). HUD 의 LIVE 카드를 작업이 끝난 뒤 스스로 닫을지 |
 
 모르는 섹션이나 필드는 422 다. 비운 섹션과 필드는 건드리지 않는다.
 
@@ -1954,7 +1955,7 @@ GET /api/docs/files/.render/출장신청서/출장신청서-1.png
 
 ### GET /api/docs/structure
 
-HUD 문서 창의 편집 보기가 문서 구조를 받는다. 백엔드가 docs MCP 의 `inspect_document(include_empty=true)` 를 불러 결과를 그대로 준다. 아래 다섯 엔드포인트(이것과 plan, apply, fields, templates)는 같은 규약을 따른다.
+HUD 문서 창의 편집 보기가 문서 구조를 받는다. 백엔드가 docs MCP 의 `inspect_document(include_empty=true)` 를 불러 결과를 그대로 준다. 아래 여섯 엔드포인트(이것과 spots, plan, apply, fields, templates)는 같은 규약을 따른다.
 
 - 호출 기록과 MCP 정책의 에이전트 이름은 `hud` 다.
 - 정책이 `deny` 면 403 이다. `ask` 는 사용자가 버튼을 누른 것을 승인으로 보고 부른다.
@@ -1986,7 +1987,7 @@ GET /api/docs/structure?path=uploads/3f2a9c1d0b7e-출장신청서.docx
 
 #### Response Body
 
-`inspect_document` 결과. `path`, `format`, `paragraphs[{id, text, style?, readonly?}]`, `tables[{id, name?, anchor?, rows, cols, cells[{id, row, col, text, address?, row_span?, col_span?}]}]`(anchor 는 본문에서 표 앞에 오는 문단 수, DOCX 와 HWPX 만), 큰 문서는 `tables_omitted`, `truncated`, 나눠 읽을 때 `next_offset`.
+`inspect_document` 결과. `path`, `format`, `paragraphs[{id, text, style?, readonly?}]`, `tables[{id, name?, anchor?, rows, cols, cells[{id, row, col, text, address?, row_span?, col_span?, paragraphs?[{id, text}]}]}]`(paragraphs 는 문단이 둘 이상인 칸만, anchor 는 본문에서 표 앞에 오는 문단 수, DOCX 와 HWPX 만), 큰 문서는 `tables_omitted`, `truncated`, 나눠 읽을 때 `next_offset`.
 
 ```json
 {"path": "uploads/3f2a9c1d0b7e-출장신청서.docx", "format": "docx",
@@ -2007,6 +2008,33 @@ GET /api/docs/structure?path=uploads/3f2a9c1d0b7e-출장신청서.docx
 #### 특이사항
 
 **재호출**: 상태를 바꾸지 않는다. 호출 기록(`~/.ash/mcp_audit`)에 한 줄씩 쌓인다.
+
+---
+
+### GET /api/docs/spots
+
+쪽 그림과, 문단, 칸, 폼 필드가 그 그림의 어디에 있는지. docs MCP 의 `locate_spots`. 문서를 두 번 그리므로 HUD 는 편집이나 양식 검토를 시작할 때만 부른다.
+
+#### Endpoint
+
+```
+GET /api/docs/spots?path=uploads/3f2a9c1d0b7e-출장신청서.docx
+```
+
+#### Response Body
+
+`{path, spots[{id, page, x, y, w, h}], preview, document, reason?}`. `page` 는 1부터, 좌표는 쪽 왼쪽 위를 기준으로 한 쪽 크기 대비 0에서 1이다. `id` 는 structure 의 id 이고 PDF 폼 필드는 `f:<이름>`. `document` 는 문서 창이 띄울 쪽 그림 첨부다. 자리를 줄 수 없으면(`.hwp`, 그림과 쪽 수가 다름) `spots` 가 비고 `reason` 에 이유가 온다. 응답 코드는 structure 와 같다(렌더 실패는 422).
+
+```json
+{"path": "uploads/3f2a9c1d0b7e-출장신청서.docx",
+ "spots": [{"id": "t0r0c1", "page": 1, "x": 0.31, "y": 0.18, "w": 0.52, "h": 0.03}],
+ "document": {"kind": "document", "path": ".render/출장신청서/출장신청서-1.png", "title": "출장신청서.docx", "store": "docs",
+              "pages": [".render/출장신청서/출장신청서-1.png"], "source": "uploads/3f2a9c1d0b7e-출장신청서.docx"}}
+```
+
+#### 특이사항
+
+**재호출**: 원본이 그대로면 docs 서버가 앞 결과를 돌려준다. 원본은 바꾸지 않고 `.render/` 의 쪽 그림만 같은 경로에 다시 쓴다.
 
 ---
 
@@ -2084,7 +2112,7 @@ GET /api/docs/fields?path=uploads/3f2a9c1d0b7e-출장신청서.docx
 
 #### Response Body
 
-`{template_id, format, candidates[{name, label, type, required, options, locator, rule, confidence}], truncated?}`
+`{template_id, format, candidates[{name, label, type, required, options, locator, rule, confidence, spot, spots}], truncated?}`. `spot` 은 값이 들어갈 자리의 id 로 spots 의 `id` 와 맞춘다(정할 수 없으면 빈 글). `spots` 는 그 필드가 쓰는 자리 전부이고, 표에서 칸마다 선택지가 하나씩인 줄(`checkbox_row`)은 칸마다 하나다. HWPX 의 칸 안 문단 id 는 spots 에 없으므로 칸 id 로 찾는다
 
 #### 특이사항
 
@@ -2609,7 +2637,7 @@ GET /api/desktop/live
 
 | 필드 | 타입 | 널 허용 | 설명 |
 |---|---|---|---|
-| `state` | string | 아니오 | `live` 그림이 있다. `idle` 도는 작업이 없거나 화면이 잠겼다. `hidden` 그 앱의 "HUD에 화면 보이기" 가 꺼져 있다. `no_permission` 게이트웨이에 화면 기록 권한이 없다. `browser` 브라우저라 보이지 않는다. `off` `desktop` MCP 서버가 설정에 없다. `error` 워커나 게이트웨이가 답하지 않거나 창을 찍지 못했다 |
+| `state` | string | 아니오 | `live` 그림이 있다. `idle` 도는 작업이 없거나 화면이 잠겼다. `hidden` 그 앱의 "HUD에 화면 보이기" 가 꺼져 있다. `no_permission` 게이트웨이에 화면 기록 권한이 없다. `browser` 브라우저인데 허용한 사이트의 페이지가 앞에 없다(있으면 `live` 이고 그 페이지 자리만 담는다). `off` `desktop` MCP 서버가 설정에 없다. `error` 워커나 게이트웨이가 답하지 않거나 창을 찍지 못했다 |
 | `app` | string | 아니오 | 조작 중인 앱 이름. 없으면 빈 글 |
 | `image` | string | 아니오 | 창 하나의 JPEG(긴 변 1200px 까지)을 base64 로. `live` 가 아니면 빈 글 |
 
@@ -2803,7 +2831,7 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 | `proactive_message` | `session_id`, `text`, `kind`(`filler`/`proactive`/`answer`), `speak`, `message_id` | 먼저 건네는 말. `proactive` 는 세션 대화 기록에도 assistant 메시지로 남아(히스토리에 보이고 다음 턴 모델이 안다) 사람이 건넨 말처럼 이어진다. 그 뒤 첫 `user_message` 를 서버가 이 말에 대한 반응(accept, dismiss, 딴 얘기는 약한 무시)으로 분류해 학습한다. 화면은 피드백을 묻지 않는다. `answer` 는 선응답으로 닫은 뒤 뒤에서 이어 돈 턴이 끝났을 때의 답이다. 대화 기록에도 남고(그 턴의 도구 호출과 결과 뒤), 화면은 에이전트의 답으로 그리며, 외부 알림 채널로도 간다. `message_id` 는 그 작업의 `task_id`. 지금 서버는 `filler` 를 보내지 않는다(선응답은 그 턴의 스트림과 `agent_end` 로 온다). Focus 작업 중이거나 그 세션이 답하는 중이면 `proactive` 를 보내지 않는다(`filler`, `answer` 는 보낸다). `speak` 는 지금 늘 false 다 |
 | `approval_request` | `id`(uuid4), `command`(앞 500자), `reason`, `always_pattern`(없으면 빈 문자열), `detail`(앞 4000자. 무엇이 나가는지 전체: `bash` 는 명령과 timeout, `write_file` 은 경로와 내용 앞 2000자, `edit_file` 은 바꿀 글과 바뀔 글, 그 밖은 비밀값 키를 가린 인자) | 도구 실행 승인 요청. 같은 세션의 열린 연결 전부에 보내고, 기다리는 중에 새로 붙은 연결에도 보낸다. 요청 때 연결이 없어도 그 세션에 화면이 한 번이라도 붙었었다면 기다린다(다른 에이전트로 옮겨 간 경우). 화면이 붙은 적 없는 세션이면 바로 거부. 120초 안에 답이 없으면 거부로 처리 |
 | `approval_resolved` | `id`, `timeout?` | 그 요청이 끝났다(어느 연결의 답, 또는 시간 초과). 아직 모달을 띄운 연결은 닫는다. 시간 초과면 `timeout: true` 이고, 에이전트 응답도 `승인 요청에 시간 안에 답이 없어 …` 로 거부(`승인이 거부되어 …`)와 구분된다 |
-| `reminder` | `id`, `name`, `label`, `kind`, `agent`, `once`, `title`, `text`, `error`, `delayed_sec`, `fired_at`, `missed?` | 스케줄 실행 결과. 열린 연결 전부에 방송하고, 없으면 최근 20건을 쌓아 다음 접속 때 `missed: true` 로 보낸다. `label` 은 사람에게 보일 제목이다(사람이 붙인 이름, `/schedule` 이 붙인 이름이면 알림은 `알림`, 작업은 할 일 첫 줄). `kind: tool` 작업은 도구가 빈 글을 주면 보내지 않는다(새 공고가 없는 날 등). `kind: goal` 작업은 이미 알린 것만 있거나 알릴 것이 없으면 보내지 않고, `label` 은 `목표: <목표 문장 앞 60자>` 다. `deliver: conversation` 작업은 사용자가 그 에이전트와 최근 대화한 세션에 `proactive_message`(`kind: proactive`)로 건네고, 그런 세션이 없거나 건넬 수 없을 때만 이 이벤트로 보낸다 |
+| `reminder` | `id`, `name`, `label`, `kind`, `agent`, `once`, `title`, `text`, `error`, `delayed_sec`, `fired_at`, `missed?` | 스케줄 실행 결과. 열린 연결 전부에 방송하고, 없으면 최근 20건을 쌓아 다음 접속 때 `missed: true` 로 보낸다. `label` 은 사람에게 보일 제목이다(사람이 붙인 이름, `/schedule` 이 붙인 이름이면 알림은 `알림`, 작업은 할 일 첫 줄). `title` 은 화면의 머리줄이고 작업의 `description`, 없으면 `label` 이다. 연결이 끊겨 다시 할 차례와, `[quiet]` 를 답할 수 있는 작업의 첫 실패는 보내지 않는다. `kind: tool` 작업은 도구가 빈 글을 주면 보내지 않는다(새 공고가 없는 날 등). `kind: goal` 작업은 이미 알린 것만 있거나 알릴 것이 없으면 보내지 않고, `label` 은 `목표: <목표 문장 앞 60자>` 다. `deliver: conversation` 작업은 사용자가 그 에이전트와 최근 대화한 세션에 `proactive_message`(`kind: proactive`)로 건네고, 그런 세션이 없거나 건넬 수 없을 때만 이 이벤트로 보낸다 |
 | `voice_tts_audio` | `data`(base64), `mime`, `text`, `id`, `more?` | 합성 결과. `text` 는 실제로 읽은 글이다. `data` 가 비면 브라우저 TTS 로(`text` 는 기호를 지운 문장). `ASH_VOICE__SPEAK_ENGLISH=true` 면 main 세션의 한국어 글은 `source` 와 상관없이 LLM 이 짧은 영어로 옮겨 영어 TTS 로 읽고(말투는 `voice.english_style`) `text` 에 그 영어를 준다. 옮기지 못하면(실패, 8초 초과) `voice.english_fallback`(기본 "I've put it on your screen.")을 읽는다. 다른 에이전트 세션은 원문 그대로다. 화면 글과 대화 기록은 한국어 그대로다. `id` 는 요청의 `id`(없었으면 null). 화면은 멈춘 읽기의 결과를 이 값으로 버린다. 요청이 `stream: true` 였으면 소리 조각마다 `more: true` 로 오고(`text` 는 그 조각이 속한 문장), 끝에 `data:""`, `text:""`, `more: false` 가 한 번 온다. 화면은 조각을 앞 조각이 끝나는 시각에 예약해 잇는다. 소리가 하나도 없었으면 끝 메시지의 `text` 에 읽을 글을 실어 브라우저가 읽게 한다. Qwen 서버가 첫 조각 전에 닿지 않으면 그 문장을 Piper 로 통째로 읽고, 조각을 보내다 끊기면 그 문장의 나머지는 읽지 않는다 |
 | `voice_stt_result` | `text`, `error?`, `ambient?`, `silent?`, `unclear?`, `heard?` | 전사 결과. 말소리가 `voice.command_max_sec`(기본 12초)보다 길거나 글이 `voice.command_max_chars`(기본 120자)보다 길면 주변 대화로 보고 `text` 를 비우고 `ambient: true` 와 앞 80자 `heard` 를 준다. 되묻지 않는다(확신도 검사보다 먼저). 문장이 하나도 안 나오면(소음만 녹음) `text` 를 비우고 `silent: true` 만 준다. 되묻지 않는다. 확신도가 낮으면(말소리 없을 확률 > 0.6 또는 평균 로그 확률 < -1.0) `text` 를 비우고 `unclear: true` 와 받아 적은 글 `heard` 를 준다. 이때 서버가 이어서 되묻는 말을 `id` 없는 `voice_tts_audio` 로 보낸다(main 은 영어 `voice.english_unclear`, 기본 "I'm sorry, I didn't catch that.", 다른 에이전트는 한국어) |
 | `voice_wake` | `score` | 바이너리 프레임의 오디오에서 웨이크워드를 들었다. 점수가 `ASH_VOICE__WAKE_THRESHOLD`(0.5) 이상인 첫 프레임에서 한 번 보내고, 그 뒤 1초(13프레임)는 다시 보내지 않는다 |
@@ -2932,7 +2960,7 @@ Focus 동안 매 턴 앞에서 분석 sub-agent 가, 뒤에서 기록과 진행 
 | `running` | boolean | 아니오 | 지금 도는 중 |
 | `last_started_ms`, `last_ended_ms` | integer | 예 | 마지막 시작과 끝(epoch ms) |
 | `last_ok` | boolean | 예 | 마지막 실행이 성공했는지. 스케줄은 결과를 만들어 건넸는지 |
-| `last_error` | string | 아니오 | 실패 이유 앞 200자 |
+| `last_error` | string | 아니오 | 실패 이유 앞 200자. 프로바이더 연결이 끊긴 실패는 `연결이 끊겼다: <오류>` 다 |
 | `fail_streak` | integer | 아니오 | 마지막 성공 뒤 연속 실패 수 |
 | `delivered` | boolean | 예 | 만든 결과를 건넸는지. 건넬 것이 없었으면(실행 실패, 알릴 것 없음, 스케줄이 아닌 작업) null. `last_ok: false` 에 `delivered: false` 면 실행은 됐는데 전달만 실패한 것 |
 | `enabled`, `next_run`, `agent` | | | 스케줄만. [Schedule](#schedule) 의 같은 필드 |

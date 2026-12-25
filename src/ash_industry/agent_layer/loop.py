@@ -347,6 +347,7 @@ async def _stream_assistant(
                 usage=event.usage,
                 stop_reason="stop",
                 error_message=event.message,
+                connection_lost=event.connection_lost,
             )
 
     logger.info(

@@ -1,6 +1,7 @@
 """[service] HWPX 어댑터. python-hwpx 로 HWPX 와 HWP 를 읽고 run 단위로 치환하거나 양식을 채워 HWPX 로 저장한다."""
 
 import re
+import copy
 import html
 import warnings
 from typing import Any
@@ -10,10 +11,11 @@ from hwpx.opc.package import HwpxPackageError
 from hwpx import HwpxError, HwpxDocument, Hwp5ConversionWarning
 
 from docparse.template.template_schema import (
-    AnyLocator, FillValue, CheckboxLocator, TableCellLocator, InlineSlotLocator, AnchorTextLocator, PlaceholderLocator,
+    AnyLocator, FillValue, CheckboxLocator, DateSlotLocator, TableCellLocator, InlineSlotLocator, AnchorTextLocator,
+    PlaceholderLocator, CheckboxRowLocator, dates_in,
 )
 from docparse.document_model import Cell, Document, Paragraph, Run, Table, cell_id, paragraph_id, table_id
-from docparse.template.slot_text import BOX_EMPTY, BOX_CHECKED, slot_span, box_positions
+from docparse.template.slot_text import BOX_EMPTY, BOX_CHECKED, slot_span, date_edits, box_positions
 from docparse.edit_plan import EditPlan
 
 CELL_PARAGRAPH = re.compile(r"^(t\d+r\d+c\d+)p(\d+)$")
@@ -125,9 +127,16 @@ def _replace_token(para: Any, token: str, text: str) -> int:
     return count
 
 
-def _fill_inline(para: Any, locator: InlineSlotLocator | CheckboxLocator, text: str) -> None:
-    """빈 괄호는 안쪽만, 체크 칸은 칸 기호 한 글자씩 바꾼다. 둘레 글과 run 서식은 그대로다."""
+def _fill_inline(para: Any, locator: InlineSlotLocator | CheckboxLocator | DateSlotLocator, text: str) -> None:
+    """빈 괄호는 안쪽만, 체크 칸은 칸 기호 한 글자씩, 날짜는 숫자 자리만 바꾼다. 둘레 글과 run 서식은 그대로다."""
     joined = _runs_text(para)
+    if isinstance(locator, DateSlotLocator):
+        edits = date_edits(joined, locator.index, dates_in(text))
+        if edits is None:
+            raise KeyError(f"년 월 일 자리가 없다: {locator.paragraph} {locator.index}")
+        for start, end, part in edits:
+            _replace_span(para, start, end, part)
+        return
     if isinstance(locator, InlineSlotLocator):
         span = slot_span(joined, locator.label)
         if span is None:
@@ -189,6 +198,46 @@ def _conversion_meta(doc: Any) -> dict[str, str]:
     if not lost:
         return {"source_format": "hwp"}
     return {"source_format": "hwp", "unconverted": ", ".join(f"{k} x{v}" for k, v in sorted(lost.items()))}
+
+
+def _shade_paragraph(doc: Any, para: Any, color: str) -> None:
+    """문단 모양(paraPr)을 배경만 바꾼 사본으로 갈음한다. 같은 모양을 쓰는 다른 문단은 그대로다."""
+    header = doc.parts.headers[0]
+    shapes = [e for e in header.element.iter() if e.tag.endswith("}paraPr")]
+    source = next((e for e in shapes if e.get("id") == str(para.para_pr_id_ref)), None)
+    border = None if source is None else next((e for e in source.iter() if e.tag.endswith("}border")), None)
+    if source is None or border is None:
+        return
+    shape = copy.deepcopy(source)
+    shape_id = str(max(int(e.get("id")) for e in shapes) + 1)
+    shape.set("id", shape_id)
+    fill = para.section.document.ensure_shading_border_fill(
+        f"#{color}", base_border_fill_id=border.get("borderFillIDRef"),
+    )
+    next(e for e in shape.iter() if e.tag.endswith("}border")).set("borderFillIDRef", str(fill))
+    group = source.getparent()
+    group.append(shape)
+    group.set("itemCnt", str(len(group)))
+    header.mark_dirty()
+    para.element.set("paraPrIDRef", shape_id)
+    para.section.mark_dirty()
+
+
+def _saved_layout(doc: Any) -> list[tuple[Any, Any]]:
+    """문단마다 한/글이 저장해 둔 줄 배치(linesegarray). 없는 문단은 뺀다."""
+    return [
+        (seg.getparent(), copy.deepcopy(seg))
+        for section in doc.sections for seg in section.element.iter() if seg.tag.endswith("}linesegarray")
+    ]
+
+
+def _restore_layout(layout: list[tuple[Any, Any]]) -> None:
+    """배경을 칠하면 python-hwpx 가 저장할 때 줄 배치를 지우고, 그러면 rhwp 가 다시 계산해 뒤의 자리가 밀린다(2026-12-25
+    실측). 글은 그대로라 배치가 여전히 맞다. 열 때 있던 요소는 지우고 새로 넣은 요소는 두므로 사본으로 바꿔 넣는다."""
+    for para, seg in layout:
+        for old in [child for child in para if child.tag == seg.tag]:
+            para.remove(old)
+        para.append(seg)
 
 
 def _table_html(table: Any) -> str:
@@ -293,7 +342,12 @@ class HwpxAdapter:
             if not any(_fill_after_anchor(scope, locator.after, text) for scope in scopes):
                 raise KeyError(f"기준 글이 없다: {locator.after!r}")
             return
-        if isinstance(locator, InlineSlotLocator | CheckboxLocator):
+        if isinstance(locator, CheckboxRowLocator):
+            for box in locator.boxes:
+                one = CheckboxLocator(paragraph=box.paragraph, options=(box.option,))
+                _fill_inline(self._paragraph(doc, box.paragraph), one, text)
+            return
+        if isinstance(locator, InlineSlotLocator | CheckboxLocator | DateSlotLocator):
             _fill_inline(self._paragraph(doc, locator.paragraph), locator, text)
             return
         raise KeyError(f"HWPX 에 쓸 수 없는 자리: {locator.kind}")
@@ -304,6 +358,19 @@ class HwpxAdapter:
         if m := CELL_PARAGRAPH.match(pid):
             return self._at(self._cell(doc, m.group(1)).paragraphs, int(m.group(2)), pid)
         raise KeyError(f"문단이 없다: {pid}")
+
+    def paint(self, path: Path, colors: Mapping[str, str], out_path: Path) -> None:
+        with _open(path) as doc:
+            layout = _saved_layout(doc)
+            tables = _tables(doc)
+            for target, color in colors.items():
+                if m := CELL.match(target):
+                    tables[int(m.group(1))].set_cell_shading(int(m.group(2)), int(m.group(3)), f"#{color}")
+                elif BODY_PARAGRAPH.match(target):
+                    # rhwp 는 칸 안 문단의 배경을 그리지 않는다(2026-12-25 실측). 칸만 칠한다
+                    _shade_paragraph(doc, self._paragraph(doc, target), color)
+            _restore_layout(layout)
+            _save(doc, out_path)
 
     def to_html(self, path: Path) -> str:
         """문단과 표를 문서 순서대로. 병합은 rowspan, colspan 으로 옮기고 글은 모두 이스케이프한다."""

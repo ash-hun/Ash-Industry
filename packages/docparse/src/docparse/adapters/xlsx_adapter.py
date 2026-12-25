@@ -6,6 +6,7 @@ from typing import Any
 from pathlib import Path
 from openpyxl import load_workbook
 from collections.abc import Mapping
+from openpyxl.styles import PatternFill
 from openpyxl.cell.cell import MergedCell
 
 from docparse.template.template_schema import AnyLocator, FillValue, SheetCellLocator, PlaceholderLocator
@@ -120,6 +121,21 @@ class XlsxAdapter:
         if isinstance(cell, MergedCell):
             raise KeyError(f"병합 범위의 왼쪽 위 칸이 아니다: {locator.sheet}!{locator.cell}")
         _set_value(cell, value)
+
+    def paint(self, path: Path, colors: Mapping[str, str], out_path: Path) -> None:
+        wb = load_workbook(str(path))
+        try:
+            for target, color in colors.items():
+                m = CELL.match(target)
+                if m is None:
+                    continue
+                ws = wb.worksheets[int(m.group(1))]
+                cell = ws.cell(row=int(m.group(2)) + 1, column=int(m.group(3)) + 1)
+                if not isinstance(cell, MergedCell):
+                    cell.fill = PatternFill("solid", fgColor=color)
+            wb.save(str(out_path))
+        finally:
+            wb.close()
 
     def to_html(self, path: Path) -> str:
         doc = self.inspect(path)

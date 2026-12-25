@@ -18,6 +18,8 @@ RESULTS: dict[str, Any] = {
                   "changes": [{"target": "p0", "before": "제목", "after": "새 제목"}]},
     "apply_edit": {"plan_id": "9c1d0b7e3f2a", "output": "a.edited-1.docx", "verify": {"ok": True},
                    "preview": {"path": "a.edited-1.docx", "format": "png", "files": [".render/a.edited-1/a-1.png"]}},
+    "locate_spots": {"path": "a.docx", "spots": [{"id": "p0", "page": 1, "x": 0.1, "y": 0.1, "w": 0.5, "h": 0.1}],
+                     "preview": {"path": "a.docx", "format": "png", "files": [".render/a/a-1.png"]}},
     "detect_fields": {"template_id": "a-v1", "format": "docx", "candidates": []},
     "register_template": {"error": "채울 자리를 찾지 못했다", "issues": ["x: 표 칸이 없다 t0r0c1"]},
 }
@@ -56,6 +58,16 @@ def test_structure_plan_apply_fields_and_register(monkeypatch, tmp_path, calls):
     assert calls[0] == ("inspect_document", {"path": "a.docx", "include_empty": True})
     assert calls[1] == ("inspect_document", {"path": "a.docx", "include_empty": True, "table": "t3", "offset": 2000})
     assert calls[-1][1]["kind"] == "blank_form" and part.status_code == 200
+
+
+def test_spots_come_with_page_images(monkeypatch, tmp_path, calls):
+    with web_client(web_assembly(monkeypatch, tmp_path)) as client:
+        found = client.get("/api/docs/spots", params={"path": "a.docx"})
+        no_path = client.get("/api/docs/spots")
+
+    assert found.json()["spots"][0]["id"] == "p0"
+    assert found.json()["document"]["pages"] == [".render/a/a-1.png"]
+    assert no_path.status_code == 422 and calls == [("locate_spots", {"path": "a.docx"})]
 
 
 def test_bad_input_is_rejected_before_calling(monkeypatch, tmp_path, calls):

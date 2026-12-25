@@ -3,11 +3,11 @@
 import copy
 import uuid
 import asyncio
-from datetime import datetime
 from functools import partial
-from dataclasses import dataclass
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
 from collections.abc import Awaitable, Callable, Coroutine
 
 from ash_industry.core.scheduler.task import ScheduledTask, run_kind_for, task_label
@@ -45,6 +45,36 @@ TICK_SEC = 10
 SCHEDULE_JOB_PREFIX = "schedule:"
 # 지금 실행(_run) 이 전달 뒤에 부를 도구 settle 목록. 실행 밖에서 부른 도구는 None 이라 바로 기록한다
 _settles: ContextVar[list[Callable[[bool], None]] | None] = ContextVar("ash_scheduler_settles", default=None)
+
+# 연결이 끊겨 실패한 차례를 다시 하기까지의 분. 합이 2시간 18분이라 3시간 간격 체크인은 다음 차례 전에 끝난다.
+# ponytail: 연결됐는지 따로 보지 않고 시간만 잰다, 잠깐 깨는 일이 잦아 횟수를 다 쓰면 연결 확인을 앞에 둔다
+RETRY_MINUTES = (1, 2, 5, 10, 20, 40, 60)
+# 작업 기록의 이유 머리. 재시작 뒤 다시 할 차례를 이것으로 알아본다
+CONNECTION_LOST = "연결이 끊겼다"
+# 조용한 작업([quiet] 를 답할 수 있는 작업)은 이만큼 잇달아 실패해야 알린다
+QUIET_FAILS = 2
+
+
+@dataclass(frozen=True)
+class CronSlot:
+    """cron 작업의 한 차례. retries 는 이 차례를 다시 한 횟수, next_at 은 다시 할 시각이다."""
+
+    at: datetime
+    fired: datetime
+    retries: int = 0
+    next_at: datetime | None = None
+
+
+@dataclass
+class RunFailure:
+    """지금 실행이 실패한 이유. lost 면 연결이 끊긴 실패다."""
+
+    reason: str = ""
+    lost: bool = False
+
+
+# 지금 실행(_run) 의 실패 이유를 적을 곳. 실행 밖에서는 None
+_failure: ContextVar[RunFailure | None] = ContextVar("ash_scheduler_failure", default=None)
 
 
 @dataclass(frozen=True)
@@ -88,14 +118,26 @@ def slot_at(schedule: str, started: datetime, croniter: Any) -> datetime | None:
     return slot
 
 
-def job_outcome(text: str | None, delivered: bool) -> tuple[bool, str]:
+def next_retry(slot: CronSlot) -> CronSlot | None:
+    """실패한 차례를 다시 할 때. 횟수를 다 썼으면 None. 순수 함수."""
+    if slot.retries >= len(RETRY_MINUTES):
+        return None
+    return replace(slot, next_at=slot.fired + timedelta(minutes=RETRY_MINUTES[slot.retries]))
+
+
+def retryable(task: ScheduledTask) -> bool:
+    """처음부터 다시 해도 되는 작업인가. act 작업은 끊기기 전에 이미 쓴 것이 있을 수 있어 뺀다. 순수 함수."""
+    return task.kind == "task" and run_kind_for(task) == "notify"
+
+
+def job_outcome(text: str | None, delivered: bool, reason: str = "") -> tuple[bool, str]:
     """작업 기록에 적을 (성공, 오류). 실패는 못 만든 것(None)과 만들었는데 못 건넨 것뿐이다.
 
     알릴 것이 없어 빈 글을 준 차례는 성공이다. 이걸 실패로 적으면 새 소식이 드문 팀 에이전트가 매 정각 실패로 쌓여
     Ion 이 연속 실패 사고를 열고, 성공 시각이 한 번도 안 찍혀 정체 규칙은 영영 안 울렸다(11-13 실측). 순수 함수.
     """
     if text is None:
-        return False, "결과를 만들지 못했다"
+        return False, reason or "결과를 만들지 못했다"
     if not text.strip() or delivered:
         return True, ""
     return False, "결과를 건네지 못했다"
@@ -155,6 +197,8 @@ class SchedulerService:
         self._goals: GoalRunner | None = None
         self._jobs: JobBoard | None = None
         self._last_run: dict[str, datetime] = {}  # cron 작업별 마지막으로 실행한 cron 슬롯
+        self._retries: dict[str, CronSlot] = {}  # 연결이 끊겨 다시 할 차례
+        self._told_failing: set[str] = set()  # 잇단 실패를 이미 알린 조용한 작업. 성공하면 뺀다
         self._bg: set[asyncio.Task[None]] = set()
 
     def set_agent_resolver(self, resolver: AgentResolver | None) -> None:
@@ -312,12 +356,15 @@ class SchedulerService:
             slot = slot_at(task.schedule, datetime.fromtimestamp(record.last_started_ms / 1000), croniter)
             if slot is not None:
                 self._last_run[task.name] = slot
+                if not record.last_ok and record.last_error.startswith(CONNECTION_LOST) and retryable(task):
+                    self._retries[task.name] = CronSlot(at=slot, fired=slot, retries=1, next_at=slot)
 
     def _tick(self, now_dt: datetime, croniter: Any) -> list[asyncio.Task[None]]:
         """한 번 훑어 때가 된 작업을 띄운다. 띄운 백그라운드 task 목록을 돌려준다."""
         fired: list[asyncio.Task[None]] = []
         for task in list(self._tasks):
             if not task.enabled:
+                self._retries.pop(task.name, None)
                 continue
 
             # 정한 시각 한 번. 서버가 꺼져 있어 지난 것도 켜지는 즉시 보낸다(지연 초 표시)
@@ -352,7 +399,15 @@ class SchedulerService:
                         f" last={self._last_run[task.name].isoformat()}"
                     )
                 self._last_run[task.name] = prev
-                fired.append(self._spawn(self._run_and_deliver(task)))
+                self._retries.pop(task.name, None)
+                fired.append(self._spawn(self._run_and_deliver(task, CronSlot(at=prev, fired=now_dt))))
+                continue
+            waiting = self._retries.get(task.name)
+            if waiting is not None and waiting.next_at is not None and now_dt >= waiting.next_at:
+                del self._retries[task.name]
+                again = CronSlot(at=waiting.at, fired=now_dt, retries=waiting.retries + 1)
+                logger.info(f"[Scheduler] '{task.name}' retrying slot {again.at.isoformat()} ({again.retries})")
+                fired.append(self._spawn(self._run_and_deliver(task, again)))
         return fired
 
     def _due(self, name: str, prev: datetime, now_dt: datetime) -> bool:
@@ -387,6 +442,7 @@ class SchedulerService:
         """한 번 실행 작업을 목록과 저장 파일에서 내린다(두 번 울리지 않게 실행 전에)."""
         if task in self._tasks:
             self._tasks.remove(task)
+        self._retries.pop(task.name, None)
         task.enabled = False
         from ash_industry.core.scheduler.scheduler_loader import remove_task_file
 
@@ -395,28 +451,65 @@ class SchedulerService:
     async def _fire_once(self, task: ScheduledTask, delay_sec: int) -> None:
         await self._run(task, delay_sec)
 
-    async def _run_and_deliver(self, task: ScheduledTask) -> None:
-        await self._run(task, 0)
+    async def _run_and_deliver(self, task: ScheduledTask, slot: CronSlot | None = None) -> None:
+        await self._run(task, 0, slot)
 
-    async def _run(self, task: ScheduledTask, delay_sec: int) -> None:
+    def _fail(self, task: ScheduledTask, reason: str, lost: bool = False) -> None:
+        """실패를 로그와 지금 실행의 기록에 남긴다."""
+        logger.info(f"[Scheduler] Task '{task.name}' failed: {reason}")
+        failure = _failure.get()
+        if failure is not None:
+            failure.reason, failure.lost = f"{CONNECTION_LOST}: {reason}" if lost else reason, lost
+
+    def _retry_later(self, task: ScheduledTask, slot: CronSlot | None) -> bool:
+        """연결이 끊겨 실패한 차례를 남겨 둔다. 다시 할 수 없는 작업이거나 횟수를 다 썼으면 False."""
+        if slot is None or not retryable(task) or (later := next_retry(slot)) is None:
+            return False
+        # 실행이 길어져 그 사이 다음 차례가 시작됐으면 지난 차례는 버린다
+        if self._last_run.get(task.name) == slot.at and self.get_task(task.name) is task:
+            self._retries[task.name] = later
+        return True
+
+    def _tell_failure(self, task: ScheduledTask, slot: CronSlot | None) -> bool:
+        """이 실패를 알릴지. 조용한 작업은 차례가 잇달아 실패할 때 한 번만 알린다."""
+        if self._jobs is None or QUIET_REPLY not in task.prompt:
+            return True
+        record = self._jobs.get(f"{SCHEDULE_JOB_PREFIX}{task.name}")
+        streak = (record.fail_streak if record is not None else 0) + (0 if slot is not None and slot.retries else 1)
+        if streak < QUIET_FAILS or task.name in self._told_failing:
+            return False
+        self._told_failing.add(task.name)
+        return True
+
+    async def _run(self, task: ScheduledTask, delay_sec: int, slot: CronSlot | None = None) -> None:
         # 이번 실행에서 부른 도구 중 전달 뒤에 기록하는 것. 실행마다 따로라 같은 작업이 겹쳐 돌아도 섞이지 않는다
         settles: list[Callable[[bool], None]] = []
         token = _settles.set(settles)
-        job_id = f"schedule:{task.name}"
+        failure = RunFailure()
+        failure_token = _failure.set(failure)
+        job_id = f"{SCHEDULE_JOB_PREFIX}{task.name}"
         if self._jobs is not None:
             await self._jobs.start(job_id, "schedule", task.description or task.name)
         text: str | None = None
         delivered = False
         try:
             text = await self._produce(task)
-            delivered = await self._deliver(task, text, delay_sec)
+            if text is not None:
+                self._told_failing.discard(task.name)
+            later = text is None and failure.lost and self._retry_later(task, slot)
+            if text is not None or (not later and self._tell_failure(task, slot)):
+                delivered = await self._deliver(task, text, delay_sec)
         finally:
             _settles.reset(token)
+            _failure.reset(failure_token)
             if self._jobs is not None:
-                ok, error = job_outcome(text, delivered)
+                ok, error = job_outcome(text, delivered, failure.reason)
                 # 만들지 못했거나 알릴 것이 없던 차례는 건넬 것이 없어 delivered 가 None. 만들었는데 못 건넨 것과 가른다
                 nothing = text is None or not text.strip()
-                await self._jobs.finish(job_id, ok, error, delivered=None if nothing else delivered)
+                await self._jobs.finish(
+                    job_id, ok, error, delivered=None if nothing else delivered,
+                    same_slot=slot is not None and slot.retries > 0,
+                )
         for settle in settles:
             try:
                 settle(delivered)
@@ -460,7 +553,7 @@ class SchedulerService:
             "kind": task.kind,
             "agent": task.agent,
             "once": task.run_at is not None,
-            "title": (task.prompt or task_label(task))[:160],
+            "title": task.description or task_label(task),
             "text": text if text is not None else "실행에 실패했습니다.",
             "error": text is None,
             "delayed_sec": delay_sec,
@@ -481,7 +574,7 @@ class SchedulerService:
     async def _execute_goal(self, task: ScheduledTask) -> str | None:
         """목표 한 차례. 알릴 말(없으면 빈 글). 러너가 없으면 실패(None)."""
         if self._goals is None:
-            logger.info(f"[Scheduler] Goal task '{task.name}' failed: no goal runner")
+            self._fail(task, "목표 러너가 없다")
             return None
         resolved = self._resolve(task)
         ask = sorted({*self._ask_tools(task, resolved), *GOAL_TURN_EXCLUDED})
@@ -512,7 +605,7 @@ class SchedulerService:
 
         resolved = self._resolve(task)
         if task.agent != MAIN_AGENT and resolved is None:
-            logger.info(f"[Scheduler] Task '{task.name}' failed: unknown agent '{task.agent}'")
+            self._fail(task, f"모르는 에이전트: {task.agent}")
             return None
         filtered = self._registry_for(task, resolved)
         if pick is not None:
@@ -561,7 +654,7 @@ class SchedulerService:
                 logger.info(f"[Scheduler] Task '{task.name}' provider error, retrying once: {result.error_message}")
                 result = await session.prompt(task.prompt)
             if result is not None and result.error_message is not None:
-                logger.info(f"[Scheduler] Task '{task.name}' failed: {result.error_message}")
+                self._fail(task, result.error_message, result.connection_lost)
                 return None
             tokens_in, tokens_out = await self._turn_tokens(session_id)
             # 작업 한 번의 비용을 실제 기록으로 보려고 남긴다(모델 호출 전부의 합)
@@ -573,7 +666,7 @@ class SchedulerService:
             # 체크인처럼 "알릴 것 없음" 을 모델이 말로 하면 빈 글로 바꿔 보내지 않는다
             return "" if text.strip() == QUIET_REPLY else text
         except Exception as exc:
-            logger.info(f"[Scheduler] Task '{task.name}' failed: {exc}")
+            self._fail(task, str(exc) or repr(exc))
             return None
 
     async def _turn_tokens(self, session_id: str) -> tuple[int, int]:
@@ -644,11 +737,11 @@ class SchedulerService:
         """task.tool 을 task.args 로 바로 부른 글. 도구가 없거나 오류면 None."""
         resolved = self._resolve(task)
         if task.agent != MAIN_AGENT and resolved is None:
-            logger.info(f"[Scheduler] Tool task '{task.name}' failed: unknown agent '{task.agent}'")
+            self._fail(task, f"모르는 에이전트: {task.agent}")
             return None
         registry = self._registry_for(task, resolved)
         if registry.get(task.tool) is None:
-            logger.info(f"[Scheduler] Tool task '{task.name}' failed: unknown tool '{task.tool}'")
+            self._fail(task, f"모르는 도구: {task.tool}")
             return None
         return await self._call_tool(task, registry, task.tool, dict(task.args))
 
@@ -665,7 +758,7 @@ class SchedulerService:
         decision = await self._sandbox_for(task.agent).decide(name, params)
         if decision != "allow":
             # blocked: 위험 명령, policy: MCP 정책, deny: 승인이 필요한 MCP 도구(물을 사람이 없고 auto mode 도 꺼짐)
-            logger.info(f"[Scheduler] Tool task '{task.name}' not run: {decision} for '{name}'")
+            self._fail(task, f"허용되지 않은 도구 호출: {name} ({decision})")
             return None
         # 전달 결과를 받는 도구(settle)면 전한 뒤에 기록하게 한다. 감싼 도구는 settle 이 없어 지금처럼 바로 기록한다
         settles = _settles.get()
@@ -686,6 +779,6 @@ class SchedulerService:
             settles.append(partial(settle, call_id))
         text = "\n".join(c.text for c in result.content if isinstance(c, TextContent))
         if result.is_error:
-            logger.info(f"[Scheduler] Tool task '{task.name}' failed: {text[:200]}")
+            self._fail(task, text[:200])
             return None
         return text

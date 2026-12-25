@@ -61,6 +61,8 @@ class AssistantMessage(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     stop_reason: StopReason = "stop"
     error_message: str | None = None
+    # 프로바이더에 닿지 못했거나 스트림이 끊긴 실패. 나중에 다시 하면 될 일이라 거절(4xx, 5xx)과 가른다
+    connection_lost: bool = False
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
 
     def text(self) -> str:
@@ -133,6 +135,7 @@ class ErrorEvent(BaseModel):
     type: Literal["error"] = "error"
     message: str
     code: str | None = None
+    connection_lost: bool = False
     # 끊기기 전까지 프로바이더가 알려 준 사용량. 과금은 됐는데 답은 없는 구간을 예산에 넣는다
     usage: Usage = Field(default_factory=Usage)
 

@@ -4,20 +4,26 @@ import re
 import html
 from typing import Any
 from pathlib import Path
+from pptx.oxml.ns import qn
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 from pptx.exc import PackageNotFoundError
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from collections.abc import Iterator, Mapping
 
 from docparse.template.template_schema import (
-    AnyLocator, FillValue, ShapeTextLocator, TableCellLocator, PlaceholderLocator,
+    AnyLocator, FillValue, ShapeLineLocator, ShapeTextLocator, TableCellLocator, PlaceholderLocator,
 )
 from docparse.document_model import Cell, Document, Paragraph, Run, Table, cell_id, paragraph_id, table_id
+from docparse.template.slot_text import line_span
 from docparse.edit_plan import EditPlan
 
 SHAPE_PARAGRAPH = re.compile(r"^s(\d+)sh(\d+)p(\d+)$")
 CELL_PARAGRAPH = re.compile(r"^(t\d+r\d+c\d+)p(\d+)$")
 CELL = re.compile(r"^t(\d+)r(\d+)c(\d+)$")
+HIGHLIGHT_AFTER = (
+    "ln", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill", "effectLst", "effectDag",
+)
 
 
 def shape_prefix(slide: int, shape_id: int) -> str:
@@ -150,6 +156,15 @@ def _replace_span(para: Any, start: int, end: int, text: str) -> None:
             run._r.getparent().remove(run._r)
 
 
+def _write_span(para: Any, start: int, end: int, text: str) -> None:
+    """_replace_span 과 같되 빈 범위면 start 앞 글자를 가진 run 뒤에 넣는다."""
+    if start < end:
+        _replace_span(para, start, end, text)
+        return
+    last = _runs_text(para)[start - 1]
+    _replace_span(para, start - 1, start, last + text)
+
+
 def _replace_token(para: Any, token: str, text: str) -> int:
     """문단 안 token 을 모두 바꾼 횟수. 넣은 값 뒤부터 다시 찾아 값에 token 이 있어도 끝난다."""
     count = 0
@@ -167,6 +182,24 @@ def _unique_cells(table: Any) -> Iterator[tuple[int, int, Any]]:
         for c, cell in enumerate(row.cells):
             if not cell.is_spanned:
                 yield r, c, cell
+
+
+def _highlight(para: Any, color: str) -> None:
+    """글자 배경(a:highlight). 글이 없는 문단은 칠할 것이 없다."""
+    for run in para.runs:
+        props = run._r.get_or_add_rPr()
+        for old in props.findall(qn("a:highlight")):
+            props.remove(old)
+        mark = props.makeelement(qn("a:highlight"), {})
+        mark.append(mark.makeelement(qn("a:srgbClr"), {"val": color}))
+        # 스키마 순서: 선, 채우기, 효과 다음이 highlight 다
+        head = [e for e in props if e.tag.rsplit("}", 1)[-1] in HIGHLIGHT_AFTER]
+        props.insert(len(head), mark)
+
+
+def _fill(target: Any, color: str) -> None:
+    target.fill.solid()
+    target.fill.fore_color.rgb = RGBColor(*bytes.fromhex(color))  # type: ignore[no-untyped-call]
 
 
 class PptxAdapter:
@@ -215,9 +248,8 @@ class PptxAdapter:
         return self.inspect(out_path)
 
     def _apply_one(self, prs: Any, target: str, text: str) -> None:
-        if m := SHAPE_PARAGRAPH.match(target):
-            frame = self._shape(prs, int(m.group(1)), int(m.group(2))).text_frame
-            _set_paragraph_text(self._at(frame.paragraphs, int(m.group(3)), target), text)
+        if SHAPE_PARAGRAPH.match(target):
+            _set_paragraph_text(self._shape_paragraph(prs, target), text)
             return
         if m := CELL_PARAGRAPH.match(target):
             cell = self._cell(prs, m.group(1))
@@ -238,6 +270,12 @@ class PptxAdapter:
         if found is None:
             raise KeyError(f"글 도형이 없다: {shape_prefix(slide, shape_id)}")
         return found
+
+    def _shape_paragraph(self, prs: Any, pid: str) -> Any:
+        m = SHAPE_PARAGRAPH.match(pid)
+        if m is None:
+            raise KeyError(pid)
+        return self._at(self._shape(prs, int(m.group(1)), int(m.group(2))).text_frame.paragraphs, int(m.group(3)), pid)
 
     def _cell(self, prs: Any, cid: str) -> Any:
         m = CELL.match(cid)
@@ -270,10 +308,38 @@ class PptxAdapter:
         if isinstance(locator, ShapeTextLocator):
             _set_frame_text(self._shape(prs, locator.slide, locator.shape).text_frame, text)
             return
+        if isinstance(locator, ShapeLineLocator):
+            first, *rest = (self._shape_paragraph(prs, p) for p in locator.paragraphs)
+            span = line_span(_runs_text(first), locator.label, locator.tail)
+            if span is None:
+                raise KeyError(f"'{locator.label}' 로 시작하지 않는다: {locator.paragraph}")
+            _write_span(first, *span, f" {text} " if locator.tail else f" {text}")
+            for para in rest:
+                _set_paragraph_text(para, "")
+            return
         if isinstance(locator, TableCellLocator):
             _set_frame_text(self._cell(prs, cell_id(locator.table, locator.row, locator.col)).text_frame, text)
             return
         raise KeyError(f"PPTX 에 쓸 수 없는 자리: {locator.kind}")
+
+    def paint(self, path: Path, colors: Mapping[str, str], out_path: Path) -> None:
+        """문단이 하나인 도형은 도형째, 여럿이면 문단의 글자 배경을 칠한다. PPTX 문단에는 배경이 없다."""
+        prs = _open(path)
+        for target, color in colors.items():
+            if m := SHAPE_PARAGRAPH.match(target):
+                shape = self._shape(prs, int(m.group(1)), int(m.group(2)))
+                paragraphs = shape.text_frame.paragraphs
+                if len(paragraphs) == 1:
+                    _fill(shape, color)
+                else:
+                    _highlight(self._at(paragraphs, int(m.group(3)), target), color)
+            elif m := CELL_PARAGRAPH.match(target):
+                paragraphs = self._cell(prs, m.group(1)).text_frame.paragraphs
+                if len(paragraphs) > 1:
+                    _highlight(self._at(paragraphs, int(m.group(2)), target), color)
+            elif CELL.match(target):
+                _fill(self._cell(prs, target), color)
+        prs.save(str(out_path))
 
     def to_html(self, path: Path) -> str:
         doc = self.inspect(path)

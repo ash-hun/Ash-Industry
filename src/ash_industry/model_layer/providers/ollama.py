@@ -104,7 +104,7 @@ class OllamaProvider(Provider):
                             yield StopEvent(reason=_stop_reason(chunk, bool(tool_buffers)), usage=usage)
 
         except httpx.HTTPError as exc:
-            yield ErrorEvent(message=str(exc))
+            yield ErrorEvent(message=str(exc), connection_lost=isinstance(exc, httpx.TransportError))
 
 
 def _stop_reason(chunk: dict[str, Any], had_tool_calls: bool) -> StopReason:

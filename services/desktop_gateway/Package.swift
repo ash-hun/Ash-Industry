@@ -9,12 +9,14 @@ let package = Package(
         .target(name: "GatewayRules"),
         .target(name: "AllowlistStore", dependencies: ["GatewayRules"]),
         .target(name: "TaskApproval", dependencies: ["GatewayRules"]),
+        .target(name: "ScreenGuide", dependencies: ["GatewayRules"]),
         .target(name: "AppControl", dependencies: ["GatewayRules"]),
         .executableTarget(
-            name: "GatewayApp", dependencies: ["GatewayRules", "AllowlistStore", "TaskApproval", "AppControl"]
+            name: "GatewayApp", dependencies: ["GatewayRules", "AllowlistStore", "TaskApproval", "ScreenGuide", "AppControl"]
         ),
         .testTarget(name: "GatewayRulesTests", dependencies: ["GatewayRules"]),
         .testTarget(name: "AllowlistStoreTests", dependencies: ["GatewayRules", "AllowlistStore"]),
         .testTarget(name: "TaskApprovalTests", dependencies: ["GatewayRules", "TaskApproval"]),
+        .testTarget(name: "ScreenGuideTests", dependencies: ["GatewayRules", "ScreenGuide"]),
     ]
 )

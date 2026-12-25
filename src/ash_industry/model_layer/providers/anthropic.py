@@ -129,7 +129,10 @@ class AnthropicProvider(Provider):
 
         except (anthropic.APIError, httpx.HTTPError) as exc:
             # 절전 복귀 직후 스트림이 끊기면(incomplete chunked read) SDK 오류가 아니라 전송 오류로 온다
-            yield ErrorEvent(message=str(exc), code=str(getattr(exc, "status_code", None)), usage=seen)
+            yield ErrorEvent(
+                message=str(exc), code=str(getattr(exc, "status_code", None)), usage=seen,
+                connection_lost=isinstance(exc, (anthropic.APIConnectionError, httpx.TransportError)),
+            )
 
 
 def _system_blocks(context: LLMContext) -> list[dict[str, Any]]:

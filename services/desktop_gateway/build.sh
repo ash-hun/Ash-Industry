@@ -38,6 +38,12 @@ for _ in $(seq 1 40); do
   launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1 || break
   sleep 0.25
 done
+# Finder 로 직접 연 앱은 launchd 가 내리지 못한다. 남아 있으면 새 앱이 중복 실행으로 보고 바로 끝난다
+pkill -f "^$app/Contents/MacOS/desktop-gateway" || true
+for _ in $(seq 1 40); do
+  pgrep -f "^$app/Contents/MacOS/desktop-gateway" >/dev/null || break
+  sleep 0.25
+done
 rm -rf "$app"
 ditto "$new" "$app"
 launchctl bootstrap "gui/$(id -u)" "$plist"

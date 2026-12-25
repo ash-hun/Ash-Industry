@@ -112,7 +112,7 @@ class VLLMProvider(Provider):
                         yield StopEvent(reason=stop_map.get(finish, "stop"), usage=usage)
 
         except httpx.HTTPError as exc:
-            yield ErrorEvent(message=str(exc))
+            yield ErrorEvent(message=str(exc), connection_lost=isinstance(exc, httpx.TransportError))
 
 
 def _convert_messages(context: LLMContext) -> list[dict[str, Any]]:

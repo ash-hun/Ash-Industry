@@ -502,6 +502,15 @@ class ShortcutsConfig(BaseModel):
         return self
 
 
+class LiveConfig(BaseModel):
+    """Web HUD 의 LIVE 카드(에이전트가 조작하는 Mac 창)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    # false 면 작업이 끝나도 사용자가 닫을 때까지 마지막 장면을 둔다
+    auto_close: bool = False
+
+
 class VoiceConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -610,6 +619,7 @@ class AshSettings(BaseSettings):
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     focus: FocusConfig = Field(default_factory=FocusConfig)
     shortcuts: ShortcutsConfig = Field(default_factory=ShortcutsConfig)
+    live: LiveConfig = Field(default_factory=LiveConfig)
     thought: ThoughtConfig = Field(default_factory=ThoughtConfig)
     proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
     polish: PolishConfig = Field(default_factory=PolishConfig)

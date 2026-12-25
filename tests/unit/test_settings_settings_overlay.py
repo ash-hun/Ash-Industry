@@ -85,7 +85,7 @@ def test_overlay_read_treats_missing_or_non_mapping_file_as_empty(tmp_path):
 def test_editable_values_and_pending_changes_follow_allowlist():
     editable = editable_values(AshSettings())
 
-    assert set(editable) == {"voice", "proactive", "thought", "focus", "shortcuts", "security"}
+    assert set(editable) == {"voice", "proactive", "thought", "focus", "shortcuts", "live", "security"}
     assert "api_key" not in editable["thought"]
     current = editable["voice"]["wake_threshold"]
     stored = {"voice": {"wake_threshold": current, "stt_provider": "zzz", "unknown": 1}}
