@@ -17,6 +17,15 @@ OPTION = re.compile(r"[" + BOXES + r"]\s*(?P<option>[^" + BOXES + r"]*)")
 # 선택지 끝의 괄호 자리(`기타(   )`)는 선택지 이름이 아니다. 괄호를 채워도 선택지를 찾을 수 있게 뗀다
 OPTION_TAIL = re.compile(r"\s*[(（][^)）]*[)）]?\s*$")
 OPTION_MAX = 20
+# `□에 체크 표시하여 주시기 바랍니다` 처럼 칸을 가리켜 말한 글. 뒤에 조사나 `표시해` 가 바로 붙는다
+BOX_MENTION = re.compile(
+    r"\s*(?:(?:안|란|칸)?\s*(?:에|을|를|로)(?=[\s\"'(（∨√✓✔vV])"
+    r"[^" + BOXES + r"]{0,12}?(?:체크|표시|표기|선택|[∨√✓✔vV]\s*표)"
+    r"|(?:체크|표시|표기)\s*(?:하|해|한|된|바랍|요망))"
+)
+# `동의함 □   동의안함 □` 처럼 칸이 이름 뒤에 오는 줄에서 이름이 아닌 글. 콜론 앞은 묶음 이름이고 나머지는 구분 기호다
+TRAILING_HEAD = re.compile(r"^.*[:：]")
+TRAILING_TRIM = " \t\u3000\xa0/|,，·ㆍ‧"
 # 채운 날짜도 같은 자리로 다시 찾는다. 앞 글자를 막아 `생년 월 일` 과 `10년` 을 날짜 머리로 보지 않는다
 DATE_PART = SLOT_BLANK + r"*\d{0,2}" + SLOT_BLANK + r"*"
 DATE = re.compile(
@@ -110,10 +119,42 @@ def slot_labels(text: str) -> list[str]:
     return out
 
 
+def _trailing_pairs(text: str) -> list[tuple[str, int]] | None:
+    """칸이 이름 뒤에 오는 글의 (선택지, 칸 위치). 한 줄이고, 칸이 둘 이상이고, 칸마다 앞에 이름이 있고, 마지막 칸 뒤에
+    글이 없어야 한다. `1. □` 과 `동의함 □ 동의하지 않음` 처럼 어느 쪽인지 알 수 없는 글은 None."""
+    at = [i for i, ch in enumerate(text) if ch in BOXES]
+    if len(at) < 2 or "\n" in text.strip() or text[at[-1] + 1 :].strip(" \t\u3000\xa0)）]"):
+        return None
+    out: list[tuple[str, int]] = []
+    start = 0
+    for i in at:
+        name = text[start:i] if out else TRAILING_HEAD.sub("", text[start:i]).lstrip(" \t\u3000\xa0(（[")
+        name = name.strip(TRAILING_TRIM)
+        if not any(ch.isalpha() for ch in name):
+            return None
+        out.append((name, i))
+        start = i + 1
+    return out
+
+
+def box_head(text: str) -> str:
+    """칸 묶음 앞의 글. 칸이 이름 뒤에 오면 첫 칸 앞의 글은 선택지라 콜론까지만 묶음 이름이다."""
+    head = text[: min((i for i, ch in enumerate(text) if ch in BOXES), default=0)]
+    if _trailing_pairs(text) is None:
+        return head
+    m = TRAILING_HEAD.match(head)
+    return m.group() if m else ""
+
+
 def box_options(text: str) -> list[str]:
-    """칸 기호마다 뒤에 붙은 선택지 이름. 끝의 괄호 자리는 떼고, 비었거나 너무 긴 것은 빼며 겹치면 한 번만."""
+    """칸 기호마다 붙은 선택지 이름. 보통 칸 뒤의 글이고, 칸이 이름 뒤에 오는 줄이면 칸 앞의 글이다.
+    끝의 괄호 자리는 떼고, 비었거나 너무 긴 것은 빼며 겹치면 한 번만. 안내 문장의 기호는 칸이 아니다."""
+    if (pairs := _trailing_pairs(text)) is not None:
+        return list(dict.fromkeys(name for name, _ in pairs if len(name) <= OPTION_MAX))
     out: list[str] = []
     for m in OPTION.finditer(text):
+        if BOX_MENTION.match(m.group("option")):
+            continue
         option = OPTION_TAIL.sub("", m.group("option")).strip()
         if not re.search(r"[(（]", option):
             # `(□본사 □공장)` 의 닫는 괄호는 묶음의 것이다
@@ -124,8 +165,16 @@ def box_options(text: str) -> list[str]:
 
 
 def box_positions(text: str, options: tuple[str, ...]) -> dict[str, int] | None:
-    """선택지마다 앞 칸 기호의 위치. 선택지가 글에 나온 순서대로 다 있어야 하고, 하나라도 없으면 None."""
+    """선택지마다 제 칸 기호의 위치. 선택지가 글에 나온 순서대로 다 있어야 하고, 하나라도 없으면 None."""
     out: dict[str, int] = {}
+    if (pairs := _trailing_pairs(text)) is not None:
+        rest = iter(pairs)
+        for option in options:
+            found = next((i for name, i in rest if name == option), None)
+            if found is None:
+                return None
+            out[option] = found
+        return out
     at = 0
     for option in options:
         m = re.compile(r"[" + BOXES + r"]\s*" + re.escape(option)).search(text, at)

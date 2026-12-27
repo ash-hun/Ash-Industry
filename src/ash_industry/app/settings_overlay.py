@@ -30,6 +30,9 @@ class VoicePatch(BaseModel):
     stt_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}-[A-Z]{2}$")
     tts_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     wake_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    addressee_enabled: bool | None = Field(default=None, title="나에게 한 말만 듣기")
+    overhear_enabled: bool | None = Field(default=None, title="곁에서 듣기 시험 운전")
+    overhear_speak: bool | None = Field(default=None, title="곁에서 듣다가 먼저 말하기 (맞음 90% 전에는 잠김)")
     # 주변 대화 판정. 0 이면 그 기준은 끈다
     command_max_sec: float | None = Field(default=None, ge=0, le=120)
     command_max_chars: int | None = Field(default=None, ge=0, le=2000)

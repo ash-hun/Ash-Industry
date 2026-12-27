@@ -19,8 +19,9 @@ SENTENCES = [
 
 
 async def main() -> None:
-    options = get_settings().voice.english_tts_options()
-    tts = PiperTTSProvider(**options)  # type: ignore[arg-type]
+    # 영어 음성을 qwen 으로 두었어도 Piper 를 잰다
+    voice = get_settings().voice
+    tts = PiperTTSProvider(voice.piper_model, voice.piper_noise_scale)
     await tts.synthesize("Warm up.")
     rows = []
     for text in SENTENCES:

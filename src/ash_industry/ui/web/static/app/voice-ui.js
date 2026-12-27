@@ -1,11 +1,11 @@
 // 음성 입출력 배선 — 구체 클릭으로 켜고, 전사는 입력창과 같은 길로 보낸다. 말로 시작한 대화는 읽은 뒤 다시 듣는다.
-import { sendUserText, setInputEnabled, updateHighlight, isTurnBusy } from './composer.js';
+import { sendUserText, setInputEnabled, updateHighlight, isTurnBusy, endAwaitingReply } from './composer.js';
 import { setStatus, currentStatus, logActivity } from './shell.js';
 import { answerApprovalByVoice, isApprovalOpen } from './approval.js';
 import { escapeHtml } from './markdown.js';
 import { isAgentBusy } from './events.js';
 import { appendMsg } from './messages.js';
-import { focusCommandFromSpeech } from './focus.js';
+import { focusCommandFromSpeech, isFocusOn } from './focus.js';
 import { hasPhrase, phraseWav } from './phrases.js';
 import { onShortcut } from './shortcuts.js';
 import { setView } from './view.js';
@@ -32,8 +32,15 @@ let _speechSeq = 0;
 const _awaitingSpeech = new Set();  // 보냈지만 아직 오디오가 오지 않은 읽기 요청 id
 let _approvalListens = 0;  // 음성 승인 답을 기다리며 남은 듣기 횟수
 let _silentListens = 0;    // 소음만 녹음된 결과 뒤 연달아 다시 들은 횟수
+// 답을 읽고 스스로 이어 듣는 중인지. 그때 들린 말만 서버가 에이전트에게 한 말인지 가린다
+let _followup = false;
+let _autoStart = false;   // 다음 듣기가 스스로 여는 것인지. 듣기가 열릴 때 _followup 으로 옮긴다
 let _held = null;          // 사용자가 말하거나 듣는 중이라 미뤄 둔 먼저 건네는 말 { text, opts }
 
+// "조용히 해" 를 들었다. 이름을 부르거나 듣기를 직접 켤 때까지 아무것도 읽지 않고 스스로 듣지도 않는다
+let _hushed = false;
+
+export function isHushed() { return _hushed; }
 export function isVoiceMode() { return _voiceMode; }
 export function clearVoiceMode() { _voiceMode = false; }
 export function isConversing() { return _conversing; }
@@ -42,6 +49,29 @@ function endConversation() {
   _conversing = false;
   _listenPending = false;
   _silentListens = 0;
+}
+
+// 접속할 때와 서버가 hush_changed 를 보낼 때마다 부른다. 몇 번 불러도 같은 상태로 맞춘다
+export function setHushed(on) {
+  _hushed = !!on;
+  HUD.setHushed(_hushed);
+  if (!_hushed) return;
+  // 이제 이름만이 깨우는 길이다. 주변 대화 뒤 쉬던 웨이크워드를 다시 켠다
+  document.dispatchEvent(new CustomEvent('voice:heard'));
+  clearVoiceMode();
+  voice.cancel();
+  stopSpeech();
+  if (isAgentBusy()) return;  // 하던 일은 이어 하고 답은 화면에만 보인다
+  endAwaitingReply();
+  setStatus('READY');
+  HUD.setState('idle');
+  setInputEnabled(true);
+}
+
+// 멈추라는 말을 서버가 알아들었다. 대화에는 사용자의 말만 남고, 조용해지는 것은 hush_changed 가 한다
+export function onHushSpeech(heard) {
+  showUser(heard);
+  logActivity('◎ voice · 조용히', 'sys');
 }
 
 function showUser(text) {
@@ -69,13 +99,15 @@ export const voice = new VoiceManager({
     }
     _voiceMode = true;
     _conversing = true;
+    // 새로 말을 걸었다. 앞 요청의 미뤄 둔 답을 뒤늦게 읽지 않는다. 화면에는 남아 있다
+    if (_held?.opts.source === 'reply') _held = null;
     // 진짜 요청이 들어왔다. 웨이크워드의 주변 대화 쉼을 푼다
     document.dispatchEvent(new CustomEvent('voice:heard'));
     // 일하는 중이면 대기 말이 되어 건네질 때 대화에 붙는다. 여기서 붙이면 두 번 보인다
     if (!isTurnBusy()) showUser(transcript);
     // "포커스 모드 <작업>", "포커스 모드 종료" 는 /focus 명령으로 보낸다
     const command = [transcript, ...alternatives].map(focusCommandFromSpeech).find(Boolean);
-    sendUserText(command || transcript);
+    sendUserText(command || transcript, [], { spoken: true });
   },
   onStateChange(state) {
     $sphereWrap.classList.remove('voice-listening', 'voice-speaking', 'voice-processing');
@@ -83,6 +115,8 @@ export const voice = new VoiceManager({
 
     if (state === 'listening') {
       _listenPending = true;
+      _followup = _autoStart;
+      _autoStart = false;
       setStatus('LISTENING', 'listening');
       HUD.setState('listening');
     } else if (state === 'speaking') {
@@ -113,7 +147,7 @@ export const voice = new VoiceManager({
       }
       const thenListen = _thenListen;
       _thenListen = null;
-      if (thenListen && thenListen()) setTimeout(() => voice.start(), LISTEN_AFTER_SPEECH_MS);
+      if (thenListen && thenListen()) setTimeout(() => listenOn(true), LISTEN_AFTER_SPEECH_MS);
       else listenAgainForApproval();
     }
   },
@@ -126,10 +160,20 @@ export const voice = new VoiceManager({
   },
   onAudioCaptured(base64, mime) {
     // 서버 STT 모드: 녹음된 오디오를 백엔드로 전송 → voice_stt_result 수신
-    send({ type: 'voice_stt_submit', data: base64, mime, sample_rate: 16000 });
+    // stop_taken: 승인이나 Focus 중의 "그만" 은 거부와 Focus 종료다
+    const stop_taken = isApprovalOpen() || isFocusOn();
+    const followup = _followup && !stop_taken;
+    send({ type: 'voice_stt_submit', data: base64, mime, sample_rate: 16000, stop_taken, followup, unasked: followup && !_conversing });
   },
 });
 window.voiceManager = voice;
+
+// 듣기를 연다. auto 는 부르거나 누르지 않았는데 스스로 이어 듣는 것
+export function listenOn(auto = false) {
+  if (voice.state !== 'idle') return;
+  _autoStart = auto;
+  voice.start();
+}
 
 // 미리 녹음한 문구를 읽는다. 말로 주고받는 중일 때만, always 면 늘.
 // 문구가 없거나 받지 못하면 false 를 돌려 부른 쪽이 원래대로(합성) 하게 한다
@@ -147,6 +191,10 @@ export async function cue(name, { always = false } = {}) {
 // source 는 무엇을 읽는지(reply, filler, proactive, reminder, approval, approval_answer)다.
 // 서버가 읽는 말을 밖(디스코드)에도 알릴 때 이미 따로 보낸 🔔, ⏰ 을 거른다
 export function requestSpeech(text, { thenListen = null, source = '' } = {}) {
+  if (_hushed) {
+    if (voice.state === 'processing') voice.setIdle();
+    return;
+  }
   _thenListen = thenListen;
   voice.setProcessing();
   const id = ++_speechSeq;
@@ -162,14 +210,30 @@ export function speakWhenFree(text, opts = {}) {
   else _held = { text, opts };
 }
 
+// 곁에서 듣다가 건네는 말. 지금 못 읽으면 미루지 않는다. 때를 놓친 말은 방해다. 읽은 뒤 한 번만 답을 듣는다
+export function speakOverheard(text) {
+  if (voice.state !== 'idle' || isSpeechActive() || isAgentBusy()) return;
+  requestSpeech(text, { thenListen: () => true, source: 'overheard' });
+}
+
 // 서버가 녹음에서 문장을 하나도 못 만들었다(소음만 들어옴). 오류가 아니므로 말로 주고받던 대화를 끝내지 않고
 // 다시 듣는다. 소음이 이어지면 SILENT_LISTEN_MAX 번 뒤 여느 무음처럼 대화를 끝낸다. 승인 대기 중이면 승인 듣기가 잇는다
-export function onSilentRecording() {
+export function onSilentRecording() { listenAgain(_followup); }
+
+// 이어 듣다가 들린 말이 에이전트에게 한 말이 아니었다. 답하지 않고 다시 듣는다
+export function onAsideSpeech(heard, why) {
+  const reason = why === 'voice' ? '다른 사람 목소리' : '나에게 한 말이 아님';
+  logActivity(`◎ voice · ${reason}, 무시 · ${heard.slice(0, 40)}`, 'sys');
+  document.dispatchEvent(new CustomEvent('voice:heard'));
+  listenAgain(true);
+}
+
+function listenAgain(auto) {
   if (_conversing && !isApprovalOpen() && _silentListens < SILENT_LISTEN_MAX) {
     _silentListens += 1;
     _listenPending = false;  // idle 전환이 대화를 끝내지 않게
     voice.setIdle();
-    setTimeout(() => { if (_conversing && voice.state === 'idle') voice.start(); }, LISTEN_AFTER_SPEECH_MS);
+    setTimeout(() => { if (_conversing) listenOn(auto); }, LISTEN_AFTER_SPEECH_MS);
     return;
   }
   voice.setIdle();
@@ -179,10 +243,12 @@ export function onSilentRecording() {
 // 웨이크워드는 이 신호를 받아 한동안 쉰다(회의 중에 거듭 깨어나지 않게)
 export function onAmbientSpeech(heard) {
   logActivity(`◎ voice · 주변 대화로 보고 무시 · ${heard.slice(0, 40)}`, 'sys');
+  // 곁에서 듣다가 건넨 말 뒤에는 하던 대화가 이어지는 것이 당연하다. 이름은 계속 들어야 한다
+  const afterOverheard = _followup && !_conversing;
   endConversation();
   _approvalListens = 0;
   voice.setIdle();
-  document.dispatchEvent(new CustomEvent('voice:ambient'));
+  if (!afterOverheard) document.dispatchEvent(new CustomEvent('voice:ambient'));
 }
 
 // 음성 승인 답을 기다린다. 질문이나 다른 읽기가 끝날 때, 인식이 말 없이 끝날 때마다 다시 듣는다.
@@ -230,10 +296,15 @@ onShortcut('voice_stop', () => {
 // 구체 클릭과 데스크톱 전역 단축키 → 듣기 토글. 읽는 중이면 멈춘다
 export function listenNow() {
   if (isSpeechActive()) { stopSpeech(); return; }
+  if (_hushed) {
+    setHushed(false);
+    send({ type: 'voice_hush', on: false });
+  }
   if (!voice.supported) {
     appendMsg('SYS', 'err', UNSUPPORTED_MSG);
     return;
   }
+  _autoStart = false;
   voice.toggle();
 }
 

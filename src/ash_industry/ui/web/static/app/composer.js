@@ -74,9 +74,11 @@ function askNotificationPermission() {
 
 // 대화에 이미 올린 사용자 텍스트를 서버로 보내고 대기 표시로 들어간다. 음성 전사도 같은 길을 탄다.
 // 에이전트가 일하는 중이면 대기 말로 보낸다. 대화에는 건네질 때(queue_delivered) 붙는다
-export function sendUserText(text, attachments = []) {
+// spoken 은 말로 한 것이다. 서버가 "그만" 같은 짧은 말도 조용히 있으라는 말로 본다
+export function sendUserText(text, attachments = [], { spoken = false } = {}) {
   const id = newQueueId();
   const extra = attachments.length ? { attachments: attachments.map((a) => a.id) } : {};
+  if (spoken) extra.spoken = true;
   if (_turnBusy) {
     send({ type: 'user_message', text, id, queued: true, ...extra });
     return;

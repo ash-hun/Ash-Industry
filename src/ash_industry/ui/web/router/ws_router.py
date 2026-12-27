@@ -6,6 +6,7 @@ import uuid
 import asyncio
 from typing import Any
 from pathlib import Path
+from functools import partial
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from ash_industry.ui.web.ws_tasks import (
@@ -26,10 +27,12 @@ from ash_industry.memory.scope import LOCAL_USER, MemoryScope
 from ash_industry.model_layer.model_types import ImageContent
 from ash_industry.ui.web.session_registry import UnknownAgent
 from ash_industry.voice.english import should_speak_english
+from ash_industry.voice.addressee_service import Verdict
+from ash_industry.voice.hush import is_hush, split_names
 from ash_industry.voice.speech_text import speech_text
+from ash_industry.voice.ear_service import EarService
 from ash_industry.ui.web.web_state import WebState
 from ash_industry.common.logger import get_logger
-from ash_industry.voice.wake import WakeDetector
 
 # 키 불일치로 서버가 끊을 때의 close code. 브라우저가 이 코드를 보고 키 입력을 띄운다
 # 메시지 하나에 붙이는 첨부 수 상한
@@ -125,9 +128,51 @@ def build_ws_router(state: WebState) -> APIRouter:
         # 같은 🔔 에 피드백이 두 번 와도(재전송, 키워드와 분류가 겹침) 학습은 한 번만
         feedback_ids: set[str] = set()
         voice_service = state.voice_service
-        # 웨이크워드 감지기는 첫 오디오가 올 때 만든다. 만들다 실패하면 이 연결에서는 다시 시도하지 않는다
-        wake_detector: WakeDetector | None = None
-        wake_on = state.wake is not None
+        names = split_names(settings.voice.wake_names)
+
+        async def on_wake(score: float) -> None:
+            if state.overhear is not None:
+                state.overhear.forget()
+            # 이름을 불렀다. 조용히 있던 것을 먼저 풀어야 화면이 대답을 읽는다
+            if state.hush.on:
+                await state.set_hush(False)
+            await ws.send_json({"type": "voice_wake", "score": round(score, 3)})
+
+        async def hush() -> None:
+            await state.set_hush(True)
+
+        async def judge(audio: bytes, heard: str, sure: bool, unasked: bool = False) -> Verdict:
+            return await state.addressee.judge(audio, await session.last_said(), heard, sure, unasked)
+
+        # 감지기는 첫 오디오가 올 때 만든다
+        overhear = state.overhear
+
+        async def say(text: str) -> bool:
+            # 대화에는 같은 세션의 화면 모두에, 소리는 듣고 있던 이 화면에서만
+            if not await session.interject(text):
+                return False
+            if state.yes_no is not None:
+                # 읽는 동안 올려 둔다. 처음 부르면 2초를 넘겨 대답을 놓친다
+                asyncio.create_task(state.yes_no.warm())
+            await adapter.send({"type": "overhear_speak", "text": text})
+            return True
+
+        def listens_in() -> bool:
+            on = settings.voice.overhear_enabled and not state.hush.on
+            return overhear is not None and overhear.listens(say, on)
+
+        def on_talk(text: str) -> None:
+            if overhear is not None:
+                overhear.hear(text)
+
+        def on_sound() -> None:
+            if overhear is not None:
+                overhear.sound()
+
+        ear = EarService(
+            state.wake, voice_service, on_wake, hush, names, settings.voice.wake_threshold,
+            listens_in, on_talk, on_sound,
+        )
 
         def notify_spoken(payload: dict[str, Any] | None) -> None:
             # 같은 세션을 연 화면마다 같은 말을 읽어 알려 온다. 밖으로는 첫 번째만 보낸다
@@ -158,7 +203,11 @@ def build_ws_router(state: WebState) -> APIRouter:
                     # 미리 녹음한 문구 이름. 화면은 이 이름만 /api/voice/phrases/{name} 으로 받는다
                     "phrases": sorted(state.phrases),
                     # true 면 대기 중에 16kHz PCM 을 바이너리 프레임으로 보내고 voice_wake 를 기다린다
-                    "wake": wake_on,
+                    "wake": state.wake is not None,
+                    # 조용히 있으라는 말을 들은 상태. 이름을 부르기 전까지 읽지도 듣지도 않는다
+                    "hushed": state.hush.on,
+                    # 곁에서 듣기 시험 운전이 켜져 있다. 화면은 듣고 있다는 카드를 보인다
+                    "overhear": overhear is not None and settings.voice.overhear_enabled,
                 },
                 "reply_classifier": state.reply_classifier is not None,
                 # 진행 중인 턴의 이벤트. 다른 에이전트로 옮겼다 돌아온 화면이 이력 뒤에 다시 그린다
@@ -184,20 +233,7 @@ def build_ws_router(state: WebState) -> APIRouter:
             while True:
                 frame = await receive_frame(ws)
                 if isinstance(frame, bytes):
-                    if not wake_on or state.wake is None:
-                        continue
-                    if wake_detector is None:
-                        try:
-                            wake_detector = await asyncio.to_thread(state.wake)
-                        except Exception as exc:
-                            logger.warning(f"[Voice] 웨이크워드 감지기 생성 실패, 이 연결에서 끈다: {exc}")
-                            wake_on = False
-                            continue
-                    score = wake_detector.feed(frame)
-                    if score is not None:
-                        # 화면이 "Yes, sir?" 를 못 읽었을 때 감지는 됐는지 가르려고 남긴다
-                        logger.info(f"[Voice] wake detected score={score:.3f} session={session_id}")
-                        await ws.send_json({"type": "voice_wake", "score": round(score, 3)})
+                    await ear.feed(frame)
                     continue
                 msg = frame
                 msg_type = msg.get("type", "")
@@ -205,6 +241,9 @@ def build_ws_router(state: WebState) -> APIRouter:
                 if msg_type == "user_message":
                     text = msg.get("text", "").strip()
                     attached = attachments_of(uploads, msg.get("attachments"))
+                    if text and not attached and is_hush(text, names, alone=bool(msg.get("spoken"))):
+                        await hush()
+                        continue
                     if text or attached:
                         state.registry.touch(session_id)
                         focus_command = parse_command(text) if state.focus is not None and text else None
@@ -292,13 +331,30 @@ def build_ws_router(state: WebState) -> APIRouter:
                 elif msg_type == "voice_stt_submit":
                     data = msg.get("data", "")
                     sample_rate = int(msg.get("sample_rate", DEFAULT_STT_SAMPLE_RATE))
+                    if overhear is not None:
+                        # 에이전트에게 말하기 시작했다. 곁에서 듣던 판단이 받아 적기와 대답을 늦추지 않게
+                        overhear.forget()
                     if data and voice_service:
                         v = state.settings.voice
+                        # 승인이나 Focus 중의 "그만" 은 거부와 Focus 종료다. 화면이 알려 준다
+                        alone = not msg.get("stop_taken")
+                        # 부르거나 눌러서 한 말은 가리지 않는다. 답을 읽고 스스로 이어 들은 말만 본다
+                        followup = bool(msg.get("followup")) and v.addressee_enabled
+                        if state.yes_no is not None and v.addressee_enabled and not followup:
+                            asyncio.create_task(state.yes_no.warm())
                         asyncio.create_task(run_stt(
                             ws, voice_service, data, sample_rate, agent_id,
                             command_max_sec=v.command_max_sec, command_max_chars=v.command_max_chars,
-                            unclear_main=v.english_unclear,
+                            unclear_main=v.english_unclear, on_hush=hush,
+                            hushes=partial(is_hush, names=names, alone=alone),
+                            judge=partial(judge, unasked=bool(msg.get("unasked"))) if followup else None,
                         ))
+
+                elif msg_type == "voice_overhear":
+                    ear.overhear(bool(msg.get("on")))
+
+                elif msg_type == "voice_hush":
+                    await state.set_hush(bool(msg.get("on")))
 
                 elif msg_type == "abort":
                     session.abort()
@@ -324,5 +380,8 @@ def build_ws_router(state: WebState) -> APIRouter:
             state.live_clients.discard(adapter)
             broker.detach(adapter)
             unsubscribe()
+            await ear.close()
+            if overhear is not None:
+                overhear.release(say)
 
     return router

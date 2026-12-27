@@ -144,6 +144,14 @@
       <p class="live-note" id="live-note" hidden></p>
     </section>
 
+    <!-- 곁에서 듣기 시험 운전(app/overhear.js). 켜져 있는 동안 늘 보여 듣고 있다는 것을 알린다 -->
+    <section class="hud-card overhear-card" id="overhear-card" aria-label="곁에서 듣기" hidden>
+      <div class="panel-head"><span>곁에서 듣는 중</span><span class="count" id="overhear-count"></span><button class="live-close" id="overhear-off" type="button">끄기</button></div>
+      <p class="overhear-speak" id="overhear-speak"></p>
+      <ul class="overhear-rules" id="overhear-rules"></ul>
+      <ul class="overhear-list" id="overhear-list" data-empty="아직 하려던 말이 없습니다"></ul>
+    </section>
+
     <section class="hud-card log-card">
       <div class="panel-head"><span>Activity</span><span class="count">LOG</span></div>
       <ol class="activity-log" id="activity-log"></ol>
@@ -265,6 +273,16 @@
     <div class="settings-actions">
       <span class="settings-status" id="desktop-status" role="status"></span>
       <button class="art-btn" type="button" id="desktop-save">SAVE</button>
+    </div>
+  </section>
+  <section class="hud-card settings-card" id="voiceprint-card" hidden>
+    <div class="panel-head"><span>내 목소리</span><span class="count" id="voiceprint-state">—</span></div>
+    <p class="settings-note">등록하면 답을 읽은 뒤 이어 들을 때 다른 사람의 말에 답하지 않는다. 문장 다섯 개를 5초씩 읽는다. 소리는 저장하지 않고, 목소리의 특징을 나타내는 숫자만 이 서버에 남긴다.</p>
+    <p class="settings-note" id="voiceprint-line" role="status"></p>
+    <div class="settings-actions">
+      <span class="settings-status" id="voiceprint-status" role="status"></span>
+      <button class="art-btn" type="button" id="voiceprint-forget" hidden>등록 삭제</button>
+      <button class="art-btn" type="button" id="voiceprint-enroll">등록</button>
     </div>
   </section>
   <section class="hud-card settings-card auto-card" id="auto-card">

@@ -6,6 +6,7 @@ import { onViewOpen } from './view.js';
 import { setLinkState, logActivity, SYSTEM } from './shell.js';
 import { connect } from './session.js';
 import { setShortcuts } from './shortcuts.js';
+import { loadVoiceprint } from './voiceprint.js';
 
 const SECTION_LABEL = {
   voice: 'Voice', proactive: 'Proactive', thought: 'Thought', focus: 'Focus', shortcuts: '단축키', live: '작업 화면(LIVE)', security: 'Security',
@@ -322,7 +323,7 @@ $desktopSave.addEventListener('click', async () => {
   else status($desktopStatus, `저장 실패: ${result.error || '알 수 없음'}`, 'err');
 });
 
-onViewOpen('settings', loadSettings);
+onViewOpen('settings', () => { loadVoiceprint(); return loadSettings(); });
 
 // ── MCP 도구 정책 ────────────────────────────────────────────────────────────
 // 서버·도구 표에서 모드(기본, allow, ask, deny), 시간당 상한, 인자 고정(key=v1|v2; key2=v)을 고치고 SAVE 로 정책 전체를

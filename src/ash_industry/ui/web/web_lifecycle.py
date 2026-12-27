@@ -85,6 +85,9 @@ class WebLifecycle:
                 reflects: list[Callable[[], Awaitable[object]]] = [
                     jobs.wrap("proactive:reflect", "proactive", "먼저 말할지 성찰", s.reflect) for s in sessions
                 ]
+                # 조용히 있으라고 했다. 성찰하지 않아 외부 이벤트도 inbox 에 남고, 풀리면 그때 본다
+                if state.hush.on:
+                    reflects = []
                 # 성찰 뒤에 공고화. 같은 틱에서 먼저 말할지 정한 다음 조용히 기억을 정리한다
                 if not consolidate:
                     return reflects

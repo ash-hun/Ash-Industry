@@ -44,6 +44,18 @@ class WhisperSTTProvider(STTProvider):
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(None, partial(self._transcribe_sync, audio_bytes))
 
+    async def spot(
+        self, wav: bytes, hint: str, language: str | None, max_tokens: int, vad: bool = False
+    ) -> str | None:
+        return await asyncio.to_thread(self._spot_sync, wav, hint, language, max_tokens, vad)
+
+    def _spot_sync(self, wav: bytes, hint: str, language: str | None, max_tokens: int, vad: bool) -> str:
+        segments, _ = self._model.transcribe(
+            io.BytesIO(wav), language=language, hotwords=hint or None, beam_size=1, without_timestamps=True,
+            max_new_tokens=max_tokens, vad_filter=vad,
+        )
+        return "".join(seg.text for seg in segments).strip()
+
     def _transcribe_sync(self, audio_bytes: bytes) -> Transcript:
         # 언어 감지는 transcribe 호출 때 끝나고, segments 는 꺼낼 때 해독한다. 다시 부르면 감지 비용만 한 번 더 든다
         segments, info = self._run(audio_bytes, None)

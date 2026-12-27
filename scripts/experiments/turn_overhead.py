@@ -10,7 +10,7 @@ import tempfile
 import statistics
 from typing import Any
 from pathlib import Path
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 
 os.environ.setdefault("ASH_LLM__PROVIDER", "faux")
 os.environ.setdefault("ASH_LOG_LEVEL", "WARNING")

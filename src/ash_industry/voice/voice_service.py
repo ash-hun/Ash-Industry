@@ -73,6 +73,12 @@ class VoiceService:
         stt = await self._server_stt()
         return await stt.transcribe(audio_bytes, sample_rate)
 
+    async def spot(self, wav: bytes, hint: str, language: str | None, max_tokens: int, vad: bool = False) -> str | None:
+        """짧은 소리를 빨리 받아 적는다. 서버 STT 가 없으면 None."""
+        if not self.server_stt_available:
+            return None
+        return await (await self._server_stt()).spot(wav, hint, language, max_tokens, vad)
+
     async def transcribe_scored(self, audio_bytes: bytes, sample_rate: int = DEFAULT_SAMPLE_RATE) -> Transcript:
         stt = await self._server_stt()
         scored = getattr(stt, "transcribe_scored", None)

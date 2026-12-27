@@ -11,7 +11,6 @@ from typing import Any
 from pathlib import Path
 from statistics import mean
 from types import ModuleType
-from datetime import datetime
 from collections.abc import Callable, Iterator
 from scripts.experiments.models import OLLAMA_URL, model_config
 from scripts.experiments.proactive_situation import engine as thought_engine

@@ -5,7 +5,7 @@ from datetime import date
 
 from docparse.template.slot_text import (
     LineSlot, date_at, line_slot, line_span, slot_span, date_edits, date_slots, single_box, box_options, slot_labels,
-    box_positions, has_blank_date,
+    box_head, box_positions, has_blank_date,
 )
 
 
@@ -91,3 +91,38 @@ def test_line_span_needs_the_anchor_and_the_tail() -> None:
     assert line_span(" 비용 :   천원", "비용 :", "천원") == (5, 8)
     assert line_span("총 비용 : 천원", "비용 :") is None
     assert line_span("비용 : 원", "비용 :", "천원") is None
+
+
+@pytest.mark.parametrize("text", [
+    "※ 각 항목의 내용을 숙지한 후 □에 체크 표시하여 주시기 바랍니다.",
+    "해당하는 □ 안에 ∨표 하십시오",
+    "해당란 □에 V 표시",
+    "동의하면 ☑ 표시해 주세요",
+])
+def test_instructions_about_boxes_are_not_options(text: str) -> None:
+    assert box_options(text) == []
+
+
+def test_options_that_look_like_instructions_stay() -> None:
+    names = ["체크카드", "에너지", "로봇", "을지로점", "표시장치"]
+    assert box_options(" ".join(f"□ {name}" for name in names)) == names
+    assert box_options("□에 체크하세요 □ 동의함 □ 동의하지 않음") == ["동의함", "동의하지 않음"]
+
+
+@pytest.mark.parametrize(("text", "options", "head"), [
+    ("동의함 □   동의안함 □", ["동의함", "동의안함"], ""),
+    ("(동의함 □   동의하지 않음 □)", ["동의함", "동의하지 않음"], ""),
+    ("동의 여부: 동의함 □ / 동의안함 ■", ["동의함", "동의안함"], "동의 여부:"),
+])
+def test_boxes_after_names_pair_with_the_name_before(text: str, options: list[str], head: str) -> None:
+    boxes = [i for i, ch in enumerate(text) if ch in "□■"]
+    assert box_options(text) == options and box_head(text) == head
+    assert box_positions(text, tuple(options)) == dict(zip(options, boxes, strict=True))
+    assert box_positions(text, (options[1],)) == {options[1]: boxes[1]}
+    assert box_positions(text, ("모름",)) is None
+
+
+def test_unclear_box_side_keeps_boxes_before_names() -> None:
+    assert box_options("1. □") == []
+    assert box_options("동의함\t□ 동의하지 않음") == ["동의하지 않음"]
+    assert box_head("성별 □ 남 □ 여") == "성별 "

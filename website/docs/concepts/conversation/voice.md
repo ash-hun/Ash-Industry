@@ -291,9 +291,61 @@ voice:
 
 #### 웨이크워드
 
-기다리는 동안 브라우저가 마이크 소리를 16kHz PCM 으로 WebSocket 바이너리 프레임에 실어 보낸다. 서버는 연결마다 openWakeWord 감지기를 하나 두고 80ms 마다 점수를 매긴다. 점수가 임계치를 넘으면 `voice_wake` 를 보내고, 화면은 `wake_up` 문구(있으면)를 읽은 뒤 바로 듣는다. 듣기, 읽기, 응답, 승인 중에는 보내지 않는다. 깨워 보낸 요청은 말로 시작한 요청이라 대화가 열리고, 응답을 다 읽은 뒤 다시 듣는다.
+기다리는 동안 브라우저가 마이크 소리를 16kHz PCM 으로 WebSocket 바이너리 프레임에 실어 보낸다. 서버는 연결마다 openWakeWord 감지기를 하나 두고 80ms 마다 점수를 매긴다. 점수가 임계치를 넘으면 `voice_wake` 를 보내고, 화면은 `wake_up` 문구(있으면)를 읽은 뒤 바로 듣는다. 사용자의 말을 듣는 중과 승인 중에는 보내지 않는다. 읽거나 답하는 중에 부르면 읽던 것을 끊고 듣는다. 깨워 보낸 요청은 말로 시작한 요청이라 대화가 열리고, 응답을 다 읽은 뒤 다시 듣는다.
 
 이름 끝 무렵 여러 프레임이 연달아 임계치를 넘으므로, 첫 프레임에서 한 번 깨고 그 뒤 1초는 무시한다.
+
+소리만으로는 비슷한 말에 깨어날 수 있다. 이름의 표기를 적어 두면 감지한 뒤 앞뒤 2초를 서버 STT 로 받아 적어, 글에 이름이 있을 때만 깬다. 확인에 1초쯤 걸린다. 서버 STT 가 없거나 늦으면 `voice.wake_threshold` 를 넘는 점수에서만 깬다.
+
+```yaml
+# ~/.ash/settings.yaml
+voice:
+  wake_names: 애쉬,ash
+  wake_candidate_threshold: 0.2   # 글로 확인할 후보로 볼 점수
+```
+
+#### 나에게 한 말만 듣기
+
+답을 읽은 뒤에는 이름을 부르지 않아도 이어 듣는다. 그때 들린 말이 에이전트에게 한 말이 아니면 답하지 않고 다시 듣는다. 이름을 부르거나 듣기를 눌러서 한 말은 가리지 않는다.
+
+- **목소리**: 설정 화면의 "내 목소리" 에서 문장 다섯 개를 읽어 등록하면, 다른 사람의 말을 거른다. 소리는 저장하지 않고 특징 숫자만 서버에 남는다. [WeSpeaker ResNet34-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM)(CC BY 4.0)의 `voxceleb_resnet34_LM.onnx` 를 받아 경로를 적는다.
+- **내용**: 로컬 Ollama 모델이 직전 답과 견주어, 옆 사람에게 한 말이나 혼잣말을 거른다. 모델이 2초 안에 답하지 못하면 에이전트에게 한 말로 본다.
+
+```yaml
+# ~/.ash/settings.yaml
+voice:
+  addressee_model: gemma4:e2b-it-qat
+  addressee_base_url: http://host.docker.internal:11434
+  speaker_model: /app/models/speaker/voxceleb_resnet34_LM.onnx
+```
+
+짧은 요청을 남에게 한 말로 잘못 볼 때가 있다. 이름을 붙여 다시 말하면 받는다. 브라우저 인식을 쓰면 이 기능은 동작하지 않는다. 설정 화면의 "나에게 한 말만 듣기" 로 끈다.
+
+#### 곁에서 듣기 (시험 운전)
+
+부르지 않아도 생활 대화를 듣다가, 도움이 필요한 순간을 찾는 기능의 시험 운전이다. 처음에는 소리 내어 말하지 않는다. "이때 이렇게 말하려 했다" 를 HUD 카드에만 남기고, 맞음과 틀림을 눌러 모은다. 기본은 꺼져 있고, 켜져 있는 동안에는 카드가 늘 보인다.
+
+- 견주는 것은 열린 약속과 앞으로 30일의 캘린더 일정이다. 대화가 여기에 어긋나거나, 기한을 넘기려 하거나, 여기서 답을 찾을 수 있을 때만 말하려 한다.
+- 들은 말은 최근 3분만 메모리에 있다가 버린다. 저장하지도 로그에 남기지도 않고, 판단은 로컬 Ollama 모델이 한다. 소리 내어 말할 때 `speak_english` 가 켜져 있으면 말할 문장만 번역하러 외부 모델로 나간다.
+- 이름을 부르거나 "조용히 해" 라고 하면 바로 멈춘다.
+- 최근 표시 20개 중 18개 이상이 맞음이고 "곁에서 듣다가 먼저 말하기" 를 켰을 때만 소리 내어 말한다. 하루 3번까지이고, 틀림이 쌓이면 다시 잠긴다.
+- 틀림이 셋 이상 모이면 말하지 않을 종류를 카드에 제안한다. 과거 표시로 검사해 맞음을 막지 않는 것만 보이고, 적용을 눌러야 쓴다. 언제든 되돌린다.
+
+```yaml
+# ~/.ash/settings.yaml
+voice:
+  overhear_model: gemma4:e4b   # addressee_base_url 의 Ollama 를 쓴다
+  overhear_enabled: true       # 설정 화면의 "곁에서 듣기 시험 운전" 과 같다
+  overhear_speak: false        # 켜도 표시가 쌓여 풀릴 때까지는 잠겨 있다
+```
+
+`gemma4:e4b` 는 메모리를 9GB 쓰고, 말해야 할 때의 절반 남짓을 놓친다. 곁에 다른 사람이 있으면 듣고 있다고 먼저 알린다.
+
+#### 조용히 있게 하기
+
+"조용히 해", "그만", "shut up" 이라고 말하거나 적으면 에이전트에 넘기지 않고 바로 멈춘다. 대답도 하지 않는다. 상태 라벨이 `QUIET` 로 바뀌고, 이름을 부르거나 듣기를 직접 켤 때까지 스스로 듣지도, 읽지도, 먼저 말을 걸지도 않는다. 하던 작업은 이어 하고 답은 화면에만 보인다. 재시작해도 이어진다.
+
+읽는 중에는 이름을 부르지 않고 말해도 된다. 그동안만 말소리를 받아 적어 멈추라는 말인지 보고, 아니면 버린다. 이 기능은 웨이크워드가 켜져 있고 서버 STT 를 쓸 수 있을 때 동작한다. "음악 그만 틀어" 처럼 다른 일을 가리키는 말은 그대로 에이전트에 간다.
 
 :::note
 
@@ -318,7 +370,7 @@ openwakeword 는 리눅스에서 `tflite-runtime` 을 요구하지만 arm64 휠�
 
 ### 구현 위치
 
-- 구현: `services/qwen_tts/`(Mac 의 Qwen3-TTS 합성 서버와 launchd 등록), `ui/web/ws_tasks.py` 의 `run_tts`(옮기기, 문장 나누기, 조각 중계), `voice/`(서버 프로바이더, `voice_service.py` 의 영어 판정, `english.py` 의 영어로 옮기기, `speech_text.py` 의 기호 지우기, `wake.py` 의 웨이크워드 감지, `phrases.py` 의 읽기 문구), `ui/web/router/voice_router.py`(문구 wav), `ui/web/static/voice.js`(브라우저 상태 기계, 조각 예약 재생), `app/wake.js` 와 `wake-worklet.js`(마이크 캡처), `app/phrases.js`(문구 받기)
+- 구현: `services/qwen_tts/`(Mac 의 Qwen3-TTS 합성 서버와 launchd 등록), `ui/web/ws_tasks.py` 의 `run_tts`(옮기기, 문장 나누기, 조각 중계), `voice/`(서버 프로바이더, `voice_service.py` 의 영어 판정, `english.py` 의 영어로 옮기기, `speech_text.py` 의 기호 지우기, `wake.py` 의 웨이크워드 감지, `ear_service.py` 의 이름 확인과 멈추라는 말 듣기, `hush.py` 의 판정과 상태, `phrases.py` 의 읽기 문구), `ui/web/router/voice_router.py`(문구 wav), `ui/web/static/voice.js`(브라우저 상태 기계, 조각 예약 재생), `app/wake.js` 와 `wake-worklet.js`(마이크 캡처), `app/phrases.js`(문구 받기)
 
 왼쪽이 사용자와 화면, 가운데가 코드 모듈, 오른쪽이 저장소다. 화살표는 호출이나 데이터의 방향이다.
 
@@ -352,15 +404,15 @@ flowchart LR
 ### Piper 영어 음성 합성 속도
 
 - **질문**: CPU 만으로 Piper 영어 합성이 대화에 쓸 만큼 빠른가
-- **설정**: 백엔드 컨테이너(aarch64, 14코어, CPU 만)에서 Piper 모델(high 품질, `noise_scale` 0.4)로 길이가 다른 영어 문장 넷을 합성했다
+- **설정**: 백엔드 컨테이너(aarch64, 14코어, CPU 만)에서 지금 쓰는 Piper 모델(63MB, 22.05kHz, `noise_scale` 0.4)로 길이가 다른 영어 문장 넷을 합성했다
 - **결과**:
 
 <figure className="paper-fig">
   <FigureExpVoice />
-  <figcaption><b>Figure 2.</b> 합성 시간은 음성 길이의 0.19~0.22배다. 110자 문장(6.1초 분량)도 1.3초에 합성된다.</figcaption>
+  <figcaption><b>Figure 2.</b> 합성 시간은 음성 길이의 0.03~0.04배다. 110자 문장(5.8초 분량)도 0.2초 안에 합성된다.</figcaption>
 </figure>
 
-- **해석**: 문장 하나를 통째로 합성한 뒤 보내므로, 듣기 시작까지는 합성 시간만큼 기다린다. 긴 답이면 1초 남짓이다. `qwen` 을 쓸 때 서버에 닿지 않으면 이 Piper 음성이 대신 읽는다
+- **해석**: 문장 하나를 통째로 합성한 뒤 보내므로, 듣기 시작까지는 합성 시간만큼 기다린다. 긴 문장도 0.2초 안쪽이다. 앞서 high 품질 모델로 잰 값은 음성 길이의 0.19~0.22배(110자에 1.3초)였다. `qwen` 을 쓸 때 서버에 닿지 않으면 이 Piper 음성이 대신 읽는다
 - **한계**: 문장 넷, CPU 한 환경의 측정이다. 소리 품질은 재지 않았다
 - **재현**: `scripts/experiments/piper_speed.py` 를 컨테이너에서 실행한다
 
@@ -378,7 +430,7 @@ flowchart LR
 | Your meeting with the team starts in ten minutes. (3.4초) | 1.69초 | 재지 않음 |
 | 16단어 문장(5.7초) | 2.65초 | 재지 않음 |
 
-- **해석**: Mac GPU 는 합성 시간이 소리 길이의 0.5배 안팎이라 대화에 쓸 수 있다. Piper(0.2배)보다는 2배쯤 느리다. Docker 안에서는 mlx 의 CPU 빌드가 설치되고 돌지만 두 단어에 3분이 걸렸고, 14코어 중 하나만 썼다. 그래서 합성 서버를 Docker 밖에 두었다
+- **해석**: Mac GPU 는 합성 시간이 소리 길이의 0.5배 안팎이라 대화에 쓸 수 있다. 지금 Piper 모델(0.03배)보다는 느리다. Docker 안에서는 mlx 의 CPU 빌드가 설치되고 돌지만 두 단어에 3분이 걸렸고, 14코어 중 하나만 썼다. 그래서 합성 서버를 Docker 밖에 두었다
 - **한계**: Docker CPU 는 가장 짧은 문장 하나만 쟀다. 문장 다섯, 한 기기의 측정이다
 - **재현**: `services/qwen_tts/bench.py <voice 디렉터리> <출력 디렉터리>`
 

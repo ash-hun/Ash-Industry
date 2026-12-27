@@ -130,8 +130,10 @@ async def simulate(scenario: str, fail_rate: float, seed: int, root: str) -> dic
 async def _simulate(clock: SimClock, scenario: str, fail_rate: float, seed: int, root: str) -> dict[str, int]:
     rng = random.Random(seed)
     source = WindowSource(**SCENARIOS[scenario])
-    inbox = ExternalEventInbox()
-    poller = ExternalEventPoller([source], inbox, InMemorySeenStore(clock=clock), max_events_per_tick=CAP, clock=clock)
+    # 전한 이벤트를 본 것으로 적는 일은 inbox 가 한다. 앱(infra_builder)처럼 폴러와 같은 저장소를 준다
+    seen = InMemorySeenStore(clock=clock)
+    inbox = ExternalEventInbox(seen=seen)
+    poller = ExternalEventPoller([source], inbox, seen, max_events_per_tick=CAP, clock=clock)
     repo = JsonlSessionRepo(sessions_root=f"{root}/{scenario}-{fail_rate}-{seed}")
     sid = "s1"
     await repo.create(session_id=sid)

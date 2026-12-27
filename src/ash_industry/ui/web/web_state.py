@@ -1,25 +1,39 @@
 """[ui] WebState: Web HUD 라우터들이 같이 보는 실행 상태(조립 결과, 세션, 승인 브로커, 열린 연결, 놓친 알림)."""
 
 import time
+import uuid
+import importlib.util
 from pathlib import Path
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
+from ash_industry.app.overhear_facts import CALENDAR_TOOL, CallTool, OverhearFacts
 from ash_industry.core.workflow.workflow_tracker import MAX_EDGES, WorkflowTracker
+from ash_industry.core.proactive.quiet_rules import parse_quiet_hours, quiet_now
 from ash_industry.core.notify.dedupe import SPOKEN_DEDUPE_SEC, RecentOnce
 from ash_industry.app.desktop_live import DESKTOP_SERVER, OPERATOR_TOOLS
 from ash_industry.core.scheduler.notice_store import PendingNoticeStore
+from ash_industry.voice.overhear_store import OverhearStore, Suggestion
 from ash_industry.voice.phrases import load_phrase_texts, load_phrases
 from ash_industry.voice.english import Translate, make_llm_translator
 from ash_industry.core.workflow.workflow_store import WorkflowStore
+from ash_industry.voice.addressee_service import AddresseeService
 from ash_industry.ui.web.background_board import BackgroundBoard
 from ash_industry.ui.web.session_registry import SessionRegistry
 from ash_industry.core.workflow.workflow_types import JobRecord
+from ash_industry.voice.overhear_service import OverhearService
+from ash_industry.voice.voiceprint_store import VoiceprintStore
 from ash_industry.core.platform.loop_lag import LoopLagMonitor
+from ash_industry.voice.speaker_service import SpeakerService
 from ash_industry.ui.web.agent_activity import AgentActivity
+from ash_industry.model_layer.local_model import LocalModel
+from ash_industry.voice.overhear_judge import OverhearJudge
+from ash_industry.voice.overhear_rules import OverhearRules
 from ash_industry.ui.web.approvals import SessionApprovals
 from ash_industry.ui.web.session_relay import SessionRelay
+from ash_industry.voice.hush import HushState, split_names
 from ash_industry.core.workflow.job_board import JobBoard
 from ash_industry.ui.web.turn_replay import TurnReplay
 from ash_industry.common.logger import get_logger
@@ -69,6 +83,8 @@ class WebState:
         # 열린 HUD 가 없을 때 쌓아 두는 스케줄 알림. 스케줄러가 없으면 메모리 큐(비어 있을 뿐이다)
         self.notices: PendingNoticeStore = assembly.ctx.notice_store or PendingNoticeStore()
         self.voice_service: VoiceService | None = None
+        self.overhear_store: OverhearStore | None = None
+        self.overhear_rules: OverhearRules | None = None
         # main 의 한국어 답을 소리로만 영어로 옮긴다. 영어 TTS 가 없으면 옮겨도 main 목소리가 아니라 끈다
         self.translate_english: Translate | None = None
         self.rebuild_voice()
@@ -78,8 +94,19 @@ class WebState:
         self.phrase_texts: dict[str, str] = load_phrase_texts(self.settings.voice.phrases_dir)
         # 같은 세션을 연 화면들이 읽었다고 알려 온 같은 말은 한 번만 밖에 보낸다. 재시작하면 잊는다
         self.spoken_once = RecentOnce(SPOKEN_DEDUPE_SEC, time.monotonic)
+        # "조용히 해" 를 들은 상태. 열린 화면과 성찰 daemon 이 함께 본다
+        self.hush = HushState(self.settings.voice.hush_path)
         # 연결마다 웨이크워드 감지기를 하나씩 만든다. 꺼져 있거나 준비가 안 되면 None
         self.wake: Callable[[], WakeDetector] | None = self._build_wake_factory()
+        self.speaker = self._build_speaker()
+        v = self.settings.voice
+        self.yes_no = LocalModel(v.addressee_model, v.addressee_base_url) if v.addressee_model else None
+        self.addressee = AddresseeService(
+            self.yes_no.ask if self.yes_no is not None else None,
+            self.speaker.similarity if self.speaker is not None else None,
+            split_names(v.wake_names),
+        )
+        self.overhear = self._build_overhear()
         self.focus: FocusService | None = None
         self.rebuild_focus()
         # 🔔 짧은 답과 음성 승인 답 분류기. 사고가 꺼져 있으면 None 이고 화면은 키워드만 쓴다
@@ -270,7 +297,69 @@ class WebState:
         if missing:
             logger.warning(f"[Voice] 웨이크워드 비활성화, 없는 것: {', '.join(missing)}")
             return None
-        return lambda: WakeDetector(openwakeword_scorer(v.wake_model_dir, v.wake_model_file), v.wake_threshold)
+        threshold = min(v.wake_candidate_threshold, v.wake_threshold) if v.wake_names.strip() else v.wake_threshold
+        return lambda: WakeDetector(openwakeword_scorer(v.wake_model_dir, v.wake_model_file), threshold)
+
+    def _build_overhear(self) -> OverhearService | None:
+        """곁에서 듣기 시험 운전. 모델이나 웨이크워드 캡처, 서버 STT 가 없으면 None."""
+        v = self.settings.voice
+        if not v.overhear_model or self.wake is None:
+            return None
+        if self.voice_service is None or not self.voice_service.server_stt_available:
+            return None
+        self.overhear_store = OverhearStore(v.overhear_path)
+        facts = OverhearFacts(
+            self.assembly.services.openloop_store, self._calendar_call(), lambda: datetime.now().astimezone()
+        )
+        model = LocalModel(v.overhear_model, v.addressee_base_url)
+        path = Path(v.overhear_path).expanduser()
+        self.overhear_rules = OverhearRules(
+            path.with_name(f"{path.stem}_rules.json"), model, self.overhear_store,
+            self.refresh_overhear, _now_ms, lambda: uuid.uuid4().hex,
+        )
+        return OverhearService(
+            OverhearJudge(model), self.overhear_store, facts, self._publish_overheard, _now_ms,
+            lambda: uuid.uuid4().hex, model.warm, self.overhear_rules.muted, self._may_interject,
+        )
+
+    async def refresh_overhear(self) -> None:
+        """설정이나 규칙이 바뀌었다. 열린 화면 전부가 카드를 다시 그린다."""
+        await self.broadcast_live({"type": "overhear_changed", "on": self.settings.voice.overhear_enabled})
+
+    def _may_interject(self) -> bool:
+        """곁에서 듣다가 소리 내어 말해도 되는 때인가. 표시 비율과 하루 횟수는 OverhearService 가 따로 본다."""
+        window = parse_quiet_hours(self.settings.proactive.quiet_hours)
+        return self.settings.voice.overhear_speak and not self.hush.on and not quiet_now(datetime.now(), window)
+
+    def _calendar_call(self) -> CallTool | None:
+        """외부 이벤트로 캘린더를 읽도록 적어 둔 서버. 없으면 None(약속만 본다)."""
+        from ash_industry.core.external.external_loader import load_source_specs
+        from ash_industry.core.tools.mcp_loader import call_mcp_tool
+
+        cfg = self.settings.external
+        specs = load_source_specs(cfg.sources_dir) if cfg.enabled else []
+        names = {spec.server for spec in specs if spec.enabled and spec.tool == CALENDAR_TOOL}
+        server = next((server for server in self.settings.mcp_servers if server.name in names), None)
+        return None if server is None else partial(call_mcp_tool, server)
+
+    async def _publish_overheard(self, item: Suggestion) -> None:
+        await self.broadcast_live({"type": "overhear_suggestion", "item": item.model_dump()})
+
+    def _build_speaker(self) -> SpeakerService | None:
+        """목소리 비교. 모델 파일이나 선택 의존성이 없으면 None(내용으로만 가린다)."""
+        path = Path(self.settings.voice.speaker_model).expanduser()
+        if not self.settings.voice.speaker_model:
+            return None
+        missing = [] if path.is_file() else [str(path)]
+        missing += [name for name in ("faster_whisper", "kaldi_native_fbank") if importlib.util.find_spec(name) is None]
+        if missing:
+            logger.warning(f"[Voice] 목소리 비교 비활성화, 없는 것: {', '.join(missing)}")
+            return None
+        from ash_industry.voice.providers.speaker_onnx import OnnxSpeakerEmbedder
+
+        return SpeakerService(
+            OnnxSpeakerEmbedder(str(path)).embed, VoiceprintStore(self.settings.voice.voiceprint_path, path.name)
+        )
 
     def broker(self, session_id: str) -> SessionApprovals:
         """세션의 승인 브로커. 없으면 만든다."""
@@ -340,6 +429,14 @@ class WebState:
         """열린 HUD 에만 보낸다. 지금 상태를 알리는 것이라 아무도 없으면 버린다."""
         for adapter in list(self.live_clients):
             await adapter.send(payload)
+
+    async def set_hush(self, on: bool) -> None:
+        """조용히 상태를 바꾸고 열린 HUD 전부에 알린다. 이미 그 상태여도 알린다(말을 보낸 화면이 기다림을 푼다)."""
+        if self.hush.set(on):
+            logger.info(f"[Voice] hush {'on' if on else 'off'}")
+        if on and self.overhear is not None and self.overhear_rules is not None and self.overhear.scolded():
+            self.overhear_rules.review()
+        await self.broadcast_live({"type": "hush_changed", "on": on})
 
     async def broadcast_notice(self, payload: dict[str, object]) -> None:
         """스케줄 실행 결과를 열린 HUD 전부에 보낸다. 열린 HUD 가 없으면 다음 접속 때 missed 로 보낸다."""

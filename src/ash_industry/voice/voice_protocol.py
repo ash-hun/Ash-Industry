@@ -27,6 +27,10 @@ class STTProvider:
         """확신도를 함께 준다. 확신도를 모르는 프로바이더는 글만 채운다."""
         return Transcript(await self.transcribe(audio_bytes, sample_rate))
 
+    async def spot(self, wav: bytes, hint: str, language: str | None, max_tokens: int, vad: bool = False) -> str | None:
+        """몇 초짜리 소리를 빨리 받아 적는다. vad 면 말소리가 없는 구간을 먼저 뺀다. 못 하는 프로바이더는 None."""
+        return None
+
     async def transcribe(self, audio_bytes: bytes, sample_rate: int = DEFAULT_SAMPLE_RATE) -> str:
         """PCM/WAV 오디오 바이트를 텍스트로 변환한다."""
         # 전사는 클라이언트의 Web Speech API에서 수행되므로 서버는 호출되지 않는다.

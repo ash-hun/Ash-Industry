@@ -264,13 +264,15 @@ requestAnimationFrame(draw);
 let requestedState = 'idle';
 let backgroundThought = false;
 
+let hushed = false;
 function applyState() {
   const s = requestedState === 'idle' && backgroundThought ? 'thinking' : requestedState;
   hudState = s;
+  const quiet = hushed && s === 'idle';
   // 상태 라벨·워드마크 톤은 CSS 가 data-state 로 처리한다
   document.querySelector('.sphere-wrap')?.setAttribute('data-state', s);
-  if ($status) $status.textContent = STATE_LABEL[s] || s.toUpperCase();
-  $status?.setAttribute('data-state', s);
+  if ($status) $status.textContent = quiet ? 'QUIET' : STATE_LABEL[s] || s.toUpperCase();
+  $status?.setAttribute('data-state', quiet ? 'quiet' : s);
   // 데스크톱 펫(app/pet-bridge.js)이 듣는다
   window.dispatchEvent(new CustomEvent('ash:state', { detail: s }));
 }
@@ -282,6 +284,11 @@ window.HUD = {
   get backgroundThought() { return backgroundThought; },
   setState(s) {
     requestedState = s;
+    applyState();
+  },
+  // 조용히 있으라는 말을 들었다. 쉬는 동안의 라벨만 바뀐다
+  setHushed(on) {
+    hushed = on;
     applyState();
   },
   setBackgroundThought(on) {

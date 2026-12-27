@@ -121,7 +121,8 @@ async def test_long_turn_acks_frees_session_and_delivers_answer(
     assert reply is not None and reply.text() == "트랜스포머는 주의 메커니즘이에요"
 
     provider.gate.set()
-    await _until(lambda: any(isinstance(e, ProactiveMessageEvent) and e.kind == "answer" for e in events))
+    # 답을 보낸 뒤에 끝남을 알린다. 답만 기다리면 느린 기계에서 끝남보다 먼저 확인한다
+    await _until(lambda: any(isinstance(e, BackgroundTaskEvent) and e.state == "finished" for e in events))
     answer = next(e for e in events if isinstance(e, ProactiveMessageEvent) and e.kind == "answer")
     assert answer.text == "영상 완성: out/qkv.mp4"
     states = [(e.state, e.ok) for e in events if isinstance(e, BackgroundTaskEvent)]
@@ -240,7 +241,7 @@ async def test_detached_turn_sends_tool_artifacts_to_screen(
     assert acked is not None and acked.text() == ACK
 
     provider.gate.set()
-    await _until(lambda: any(isinstance(e, ProactiveMessageEvent) and e.kind == "answer" for e in events))
+    await _until(lambda: any(isinstance(e, BackgroundTaskEvent) and e.state == "finished" for e in events))
     shown = [e for e in events if isinstance(e, ArtifactsEvent)]
     assert len(shown) == 1 and shown[0].session_id == SID and shown[0].tool_name == "render_document"
     assert [a.pages for a in shown[0].artifacts] == [[".render/a/a-1.png"]]

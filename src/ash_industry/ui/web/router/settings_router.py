@@ -158,6 +158,9 @@ def build_settings_router(
             raise HTTPException(status_code=422, detail=detail) from exc
         # 파일이 그대로여도(이미 저장된 값) 프로세스가 아직 옛 값이면 쓴다. 같은 값이면 아무것도 안 한다
         applied = await applier.apply(patch)
+        if {"voice.overhear_enabled", "voice.overhear_speak"} & set(applied.applied) and state.overhear is not None:
+            # 곁에서 듣는지는 열린 화면 전부가 바로 알아야 한다
+            await state.refresh_overhear()
         return JSONResponse({
             "changed": changed,
             "applied": applied.applied,

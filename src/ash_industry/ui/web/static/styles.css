@@ -227,6 +227,19 @@ body[data-link="online"] .link-tick {
 .system-card   { flex: 0 0 auto; }
 .live-card     { flex: 0 0 auto; }
 .live-card[hidden] { display: none; }
+.overhear-card { flex: 0 1 auto; max-height: 30vh; }
+.overhear-card[hidden] { display: none; }
+.overhear-speak { margin: 0 0 6px; color: var(--text-dim); font-size: 11px; line-height: 1.5; }
+.overhear-rules { margin: 0 0 6px; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; }
+.overhear-rules:empty { display: none; }
+.overhear-list { margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 12px; line-height: 1.5; }
+.overhear-list:empty::before { content: attr(data-empty); color: var(--text-dim); }
+.overhear-item { padding: 6px 0; border-top: 1px solid var(--hairline); }
+.overhear-item:first-child { border-top: 0; }
+.overhear-item .fact { color: var(--text-dim); font-size: 11px; }
+.overhear-item .acts { display: flex; gap: 6px; margin-top: 4px; }
+.overhear-item button { padding: 2px 10px; border: 1px solid var(--hairline); background: none; color: var(--text-dim); font: inherit; font-size: 11px; cursor: pointer; }
+.overhear-item button:hover, .overhear-item button:focus-visible, .overhear-item button[aria-pressed="true"] { color: var(--pri-bright); border-color: var(--pri-bright); }
 .live-card.ended .live-open { opacity: .45; }
 .live-close { padding: 0 4px; border: 0; background: none; color: var(--text-dim); font-size: 14px; line-height: 1; cursor: pointer; }
 .live-close:hover, .live-close:focus-visible { color: var(--pri-bright); }
@@ -1014,6 +1027,9 @@ body[data-focus="on"] .agent-nav { display: none; }
 }
 .reactor-status[data-state="idle"]::before { animation-duration: 3s; }
 .reactor-status[data-state="tool_running"] { color: var(--accent); }
+/* 조용히: 이름을 부를 때까지 읽지도 듣지도 않는다 */
+.reactor-status[data-state="quiet"]        { color: var(--text-dim); text-shadow: none; }
+.reactor-status[data-state="quiet"]::before { content: "\25CB"; animation: none; }
 .reactor-status[data-state="error"]        { color: var(--red); }
 .reactor-status[data-state="listening"]    { color: #4ade80; }
 .reactor-status[data-state="speaking"]     { color: #e879f9; }

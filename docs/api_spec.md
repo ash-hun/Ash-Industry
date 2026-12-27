@@ -54,6 +54,8 @@
    - [GET /api/docs/fields](#get-apidocsfields)
    - [POST /api/docs/templates](#post-apidocstemplates)
    - [GET /api/voice/phrases/{name}](#get-apivoicephrasesname)
+   - [GET, PUT, DELETE /api/voice/voiceprint](#get-put-delete-apivoicevoiceprint)
+   - [GET /api/voice/overhear, PUT /api/voice/overhear/{item_id}](#get-apivoiceoverhear-put-apivoiceoverhearitem_id)
    - [GET /api/workflow](#get-apiworkflow)
    - [GET /api/workflow/layout](#get-apiworkflowlayout)
    - [PUT /api/workflow/layout](#put-apiworkflowlayout)
@@ -1603,7 +1605,7 @@ PUT /api/settings
 
 | 필드 | 타입 | 필수 | 제약 |
 |---|---|---|---|
-| `voice` | object | 아니오 | `stt_provider`(`browser`/`whisper`), `stt_fallback`(`""`/`whisper`), `tts_provider`(`browser`/`supertonic`), `whisper_model_size`(`tiny`/`base`/`small`/`medium`), `stt_lang`(`ko-KR` 꼴), `tts_lang`(`ko` 꼴), `wake_threshold`(0.05~0.99), `command_max_sec`(0~120, 0 이면 끔), `command_max_chars`(0~2000, 0 이면 끔) |
+| `voice` | object | 아니오 | `stt_provider`(`browser`/`whisper`), `stt_fallback`(`""`/`whisper`), `tts_provider`(`browser`/`supertonic`), `whisper_model_size`(`tiny`/`base`/`small`/`medium`), `stt_lang`(`ko-KR` 꼴), `tts_lang`(`ko` 꼴), `wake_threshold`(0.05~0.99), `command_max_sec`(0~120, 0 이면 끔), `command_max_chars`(0~2000, 0 이면 끔), `addressee_enabled`, `overhear_enabled`, `overhear_speak` |
 | `proactive` | object | 아니오 | `enabled`, `daemon_enabled`(boolean), `daemon_trigger`(`interval`/`idle`/`both`), `daemon_interval_sec`, `daemon_idle_sec`(30~3600), `confidence_threshold`(0~1), `cooldown_sec`(0~86400) |
 | `thought` | object | 아니오 | `enabled`(boolean), `router_threshold`(0~1) |
 | `focus` | object | 아니오 | `enabled`(boolean) |
@@ -2259,6 +2261,46 @@ $ curl -s -o wake_up.wav -w '%{http_code} %{content_type}\n' http://localhost:77
 
 ---
 
+### GET /api/voice/overhear, PUT /api/voice/overhear/{item_id}
+
+곁에서 듣기 시험 운전의 기록. `GET` 은 하려던 말을 새것부터 20개와 표시의 수를 준다. `PUT` 은 하나에 맞음(`right`), 틀림(`wrong`)을 적고 `null` 이면 지운다. 응답은 둘 다 같은 꼴이다. 들은 대화는 응답에도 파일에도 없다.
+
+```json
+{
+  "available": true,
+  "enabled": true,
+  "items": [{"id": "0f3c", "at_ms": 1798300000000, "key": "loop:12", "fact": "할 일: 견적 보내기 (기한 오늘 12월 27일 일요일 18:00)", "line": "오늘까지 견적을 보내셔야 합니다.", "mark": "right", "spoken": false}],
+  "counts": {"right": 1, "wrong": 0},
+  "rules": [{"id": "9a1e", "text": "집안일", "state": "proposed", "at_ms": 1798300000000, "basis": "5f0c", "wrong_covered": 4, "wrong_total": 5, "right_total": 20}],
+  "speak": {"enabled": false, "unlocked": false, "marked": 1, "right": 1, "spoken_today": 0, "marks_needed": 20, "right_needed": 18, "daily_max": 3}
+}
+```
+
+- `PUT` 본문은 `{"mark": "right" | "wrong" | null}`. 그 밖의 값은 422, 모르는 `item_id` 는 404 `{"error": "unknown suggestion"}`
+- `available` 은 `voice.overhear_model`, 웨이크워드, 서버 STT 가 모두 있을 때 `true`
+- `rules` 는 말하지 않을 종류의 규칙. `proposed` 는 승인을 기다리고 `active` 는 쓰는 중이다. `PUT /api/voice/overhear/rules/{rule_id}` 에 `{"state": "active" | "off"}` 를 보내 정한다. 응답은 같은 꼴, 그 밖의 값은 422, 모르거나 이미 버린 규칙은 404 `{"error": "unknown rule"}`
+- 표시를 바꾸면 뒤에서 새 규칙을 찾고, 찾으면 `overhear_changed` 가 온다
+- `speak` 는 소리 내어 말하기의 상태다. `marked`, `right` 는 최근 표시 20개 안에서 센다. `unlocked` 이고 `enabled` 이며 `spoken_today` 가 `daily_max` 보다 작을 때만 말한다
+- 재호출: 같은 표시를 다시 보내도 결과가 같다
+
+### GET, PUT, DELETE /api/voice/voiceprint
+
+본인 목소리의 등록 상태를 보고, 등록하고, 지운다. 답을 읽고 이어 듣는 동안 다른 사람의 말을 거르는 데 쓴다.
+
+| 메서드 | 요청 | 응답 |
+|---|---|---|
+| `GET` | 없음 | `{"available": true, "enrolled": false}`. `available` 은 비교 모델(`voice.speaker_model`)이 있는지 |
+| `PUT` | `{"samples": ["<base64>", …]}` 녹음 3개에서 8개, 하나에 200만 자까지(webm 이나 wav) | 200 과 등록 상태 |
+| `DELETE` | 없음 | 200 과 등록 상태 |
+
+`PUT` 오류: 말소리가 0.8초보다 짧거나 나머지와 목소리가 다른 녹음이 있으면 400 과 `{"error": "2번째 녹음에 말소리가 거의 없습니다. 다시 녹음해 주세요."}`, 읽을 수 없는 녹음도 400, 비교 모델이 없으면 409, 개수나 크기가 틀리면 422. 오류가 나면 앞 등록은 그대로다.
+
+#### 특이사항
+
+**재호출**: `PUT` 은 앞 등록을 바꾼다. `DELETE` 는 등록이 없어도 200 이다. 소리는 저장하지 않는다.
+
+---
+
 ### GET /api/workflow
 
 에이전트 관계 그래프. Workflow 화면이 처음 열릴 때 받고, 그 뒤는 ws `workflow_changed` 로 한 건씩 더한다. `session` 을 주면 그 세션의 지도 뿌리(`root`)도 준다.
@@ -2798,13 +2840,15 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 
 | `type` | 필드 | 동작 |
 |---|---|---|
-| `user_message` | `text`, `id?`, `attachments?` | `attachments` 는 `POST /api/uploads` 의 `id` 목록(10개까지, 모르는 id 는 버린다). 있으면 `text` 가 비어도 보내고, 메시지 끝에 첨부마다 `[첨부] <이름> | 경로 <path>(문서 폴더 기준) | <kind> | <크기>바이트` 줄이 붙어 기록에도 남는다. png, jpeg, webp, gif 이고 5MB 이하인 이미지는 이번 턴 모델 호출에 그림으로도 붙는다(기록에는 글만. Ollama, vLLM 은 그림을 받지 않는다). 대기열이나 뒤에서 도는 작업으로 간 말에는 그림이 빠지고 안내 줄만 간다. 그 세션이 답하는 중이면 턴을 시작하지 않고 대기열에 담는다(`queue_changed`). 대기 중인 말은 그 턴의 도구 결과를 받은 직후 같은 턴의 사용자 메시지로 붙거나(`queue_delivered`), 턴이 끝나면 보낸 순서대로 빈 줄로 이어 다음 턴이 된다. `id`(영숫자와 `-`, 64자 이하, 아니면 서버가 만든다)가 같은 말은 한 번만 담긴다. 대화는 한가한데 그 세션에 뒤에서 도는 작업이 있으면 작은 모델이 그 작업에 대한 지시인지 가르고, 지시면 그 작업의 대기열로 보내며 `queue_delivered` 와 선응답 `proactive_message{kind:"filler"}`, `background_tasks`(그 작업의 `pending`)를 보낸다. 화면이 `id` 를 붙여 보냈는데 그 사이 턴이 끝나 바로 돌았으면 이 연결에 `queue_delivered` 를 보낸다. 슬래시 명령이면 디스패처가 처리하고 결과를 `agent_start`, `stream_delta`, `agent_end` 로 돌려준다. 남는 텍스트는 에이전트 프롬프트로. 비어 있으면 무시. `/focus` 로 시작하면 디스패처보다 먼저 Focus 가 받는다([Focus](#focus)) |
+| `user_message` | `text`, `id?`, `attachments?`, `spoken?` | `attachments` 는 `POST /api/uploads` 의 `id` 목록(10개까지, 모르는 id 는 버린다). 있으면 `text` 가 비어도 보내고, 메시지 끝에 첨부마다 `[첨부] <이름> | 경로 <path>(문서 폴더 기준) | <kind> | <크기>바이트` 줄이 붙어 기록에도 남는다. png, jpeg, webp, gif 이고 5MB 이하인 이미지는 이번 턴 모델 호출에 그림으로도 붙는다(기록에는 글만. Ollama, vLLM 은 그림을 받지 않는다). 대기열이나 뒤에서 도는 작업으로 간 말에는 그림이 빠지고 안내 줄만 간다. 그 세션이 답하는 중이면 턴을 시작하지 않고 대기열에 담는다(`queue_changed`). 대기 중인 말은 그 턴의 도구 결과를 받은 직후 같은 턴의 사용자 메시지로 붙거나(`queue_delivered`), 턴이 끝나면 보낸 순서대로 빈 줄로 이어 다음 턴이 된다. `id`(영숫자와 `-`, 64자 이하, 아니면 서버가 만든다)가 같은 말은 한 번만 담긴다. 대화는 한가한데 그 세션에 뒤에서 도는 작업이 있으면 작은 모델이 그 작업에 대한 지시인지 가르고, 지시면 그 작업의 대기열로 보내며 `queue_delivered` 와 선응답 `proactive_message{kind:"filler"}`, `background_tasks`(그 작업의 `pending`)를 보낸다. 화면이 `id` 를 붙여 보냈는데 그 사이 턴이 끝나 바로 돌았으면 이 연결에 `queue_delivered` 를 보낸다. 슬래시 명령이면 디스패처가 처리하고 결과를 `agent_start`, `stream_delta`, `agent_end` 로 돌려준다. 남는 텍스트는 에이전트 프롬프트로. 비어 있으면 무시. `/focus` 로 시작하면 디스패처보다 먼저 Focus 가 받는다([Focus](#focus)) 첨부 없이 "조용히 해" 처럼 멈추라는 말이면 에이전트에 넘기지 않고 `hush_changed{on: true}` 를 보낸다. `spoken: true`(말로 한 것)면 "그만" 같은 짧은 말도 그렇게 본다 |
 | `approval_response` | `id`, `approved`, `always` | `approval_request` 에 대한 답. 같은 `id` 에 먼저 온 답만 쓰고 나머지는 버린다. `always=true` 는 `approved=true` 일 때만 의미 있고 제안된 패턴을 세션 에이전트의 규칙 파일(`approvals/<agent_id>.yaml`)에 남긴다 |
 | `proactive_feedback` | `id`, `accepted` | 🔔 에 대한 수락/무시. 임계치 학습기에 반영. 한 연결에서 같은 `id` 는 처음 한 번만 반영. Web HUD 는 더 보내지 않는다(서버가 다음 `user_message` 로 학습). 옛 화면을 위해 받는다. 이걸 받으면 다음 말로 다시 학습하지 않는다 |
 | `reply_classify` | `kind`(`feedback`/`approval`), `id`, `text`, `context`, `has_always` | 키워드로 판정이 안 되는 짧은 답을 사고 모델로 분류. `feedback` 이면 `id` 는 🔔 의 `message_id`, `context` 는 🔔 본문. `approval` 이면 `id` 는 승인 요청 id, `context` 는 명령, `has_always` 는 항상 허용 패턴이 있는지. 결과는 `reply_classified`. 🔔 가 `accept`/`dismiss` 로 판정되면 서버가 바로 학습기에 반영한다(같은 `id` 는 한 번만). 승인은 판정만 돌려주고 승인 자체는 화면이 `approval_response` 로 보낸다 |
 | `voice_tts_request` | `text`, `lang?`, `id?`, `source?`, `part?`, `full_text?`, `stream?` | 음성 합성. 서버가 마크다운 기호(제목, 강조, 목록, 표, 인라인 코드)를 지우고, 코드 블록과 URL 은 빼고, 링크는 글자만 남기고, 원, 만, 억 앞의 금액 숫자(`70,000,000원`)는 한글(`칠천만원`)로 바꾼 뒤 읽는다. 서버 TTS 가 없거나 읽을 글자가 없으면 `voice_tts_audio{data:"", text}` 로 되돌려 브라우저가 읽게 한다. `id` 는 결과에 그대로 돌아온다. `source`(reply, answer, filler, proactive, reminder, approval, approval_answer)는 무엇을 읽는지이고, 서버는 읽을 글을 외부 알림 채널(`spoken`)에도 보낸다. 서버가 이미 따로 보낸 `proactive`, `reminder`, `answer` 는 보내지 않는다. 같은 세션의 같은 글은 10초 안에 다시 와도(화면을 여럿 열었거나 재요청) 한 번만 보낸다. 화면이 글을 문장 조각으로 나눠 보내면 조각마다 `part`(0부터)와 따로 된 `id` 를 붙이고, `part` 0 에만 나누기 전 원문 `full_text` 를 붙인다. 서버는 조각마다 `voice_tts_audio` 를 하나씩 돌려주고, 외부 알림은 `part` 0 에서 `full_text` 로 한 번만 보낸다. `stream: true` 면 서버가 소리를 나오는 대로 조각으로 같은 `id` 의 `voice_tts_audio` 에 실어 보낸다(조각 길이는 TTS 프로바이더가 정한다). 영어 글은 문장마다 따로 합성한다. 조각으로 못 내는 TTS 는 문장마다 한 조각이다 |
 | `voice_spoken` | `phrase` | 화면이 녹음 문구를 재생했다. 서버가 그 문구의 문장(`phrases.json` 의 `text`)을 외부 알림 채널에 보낸다. 같은 세션의 같은 문장은 10초 안에 한 번만. 모르는 이름이면 무시 |
-| `voice_stt_submit` | `data`(base64), `mime`, `sample_rate`(기본 16000) | 서버 STT. `stt_provider` 가 browser 면 `stt_fallback` 으로 받아 적는다(처음 한 번 모델을 스레드에서 불러온다). `mime` 은 받기만 하고 쓰지 않는다. 서버 STT 가 없거나 `data` 가 비면 무시. 결과는 `voice_stt_result` |
+| `voice_stt_submit` | `data`(base64), `mime`, `sample_rate`(기본 16000), `stop_taken?`, `followup?`, `unasked?` | 서버 STT. `stt_provider` 가 browser 면 `stt_fallback` 으로 받아 적는다(처음 한 번 모델을 스레드에서 불러온다). `mime` 은 받기만 하고 쓰지 않는다. 서버 STT 가 없거나 `data` 가 비면 무시. 결과는 `voice_stt_result` `stop_taken: true`(승인이나 Focus 중)면 "그만" 같은 짧은 말을 멈추라는 말로 보지 않는다 `followup: true`(답을 읽고 스스로 이어 들은 말)면 에이전트에게 한 말인지 가린다. `unasked: true`(곁에서 듣다가 먼저 말을 건넨 뒤)를 함께 주면 확실할 때만 받는다 |
+| `voice_overhear` | `on` | 켜면 이 연결의 바이너리 프레임에서 멈추라는 말도 듣는다. 화면이 읽거나 답하는 동안 켠다. 같은 값을 다시 보내도 같다 |
+| `voice_hush` | `on` | 조용히 상태를 직접 바꾼다. 화면은 듣기를 직접 켤 때 `false` 를 보낸다. 같은 값을 다시 보내도 상태는 같고 `hush_changed` 만 다시 간다 |
 | `abort` | 없음 | 진행 중인 에이전트 루프 중단. 한 데까지는 기록에 남고, 대기 중인 말이 있으면 바로 다음 턴이 된다. 도는 루프가 없으면 아무 일도 없다 |
 | `send_now` | 없음 | 대기 중인 말을 지금 건넨다. 도구가 도는 중이면 그 턴을 선응답 `하던 작업은 뒤에서 이어 할게요. 끝나면 알려 드릴게요.` 로 떼어 뒤에서 잇게 하고(`background_tasks`), 글만 쓰는 중이면 그 단계를 멈춘다. 어느 쪽이든 대기 중인 말이 바로 다음 턴이 된다. 대기열이 비었으면 아무 일도 없다 |
 | `background_stop` | `task_id`, `session_id?` | 그 세션(없으면 이 연결의 세션)의 뒤에서 도는 작업 하나를 멈춘다. 도는 도구 호출이 끝난 뒤 다음 확인 자리에서 멈추고 `background_tasks{done:{stopped:true}}`. 열린 세션이 아니거나 모르는 작업이면 아무 일도 없다 |
@@ -2815,7 +2859,7 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 
 | `type` | 필드 | 언제 |
 |---|---|---|
-| `connected` | `boot_id`, `session_id`, `agent`, `user`, `model`, `sessions[]`, `session_agents`, `active_agents[]`, `slash_commands[]`, `voice{stt_mode, stt_lang, server_stt, phrases[], wake}`, `reply_classifier`, `in_flight[]`, `approval_waiting[]`, `background_tasks[]`, `queued[]` | 접속 직후 한 번. `boot_id` 는 백엔드 프로세스의 기동 시각(epoch ms)이고 화면은 재접속 때 값이 바뀌었으면 새로 고친다(정적 파일을 새로 받는다). 그 뒤 쌓여 있던 `reminder` 를 `missed: true` 로 보내고, 진행 중인 Focus 작업이 있으면 `focus_state`, `focus_panel` 을 보낸다. `user` 는 인증이 켜져 있을 때 키의 사용자 이름, 아니면 null. `voice.stt_mode` 는 `browser`(Web Speech API) 또는 `server`(녹음을 `voice_stt_submit` 으로). `voice.server_stt` 는 브라우저 인식이 실패했을 때 녹음을 보내도 받아 적을 수 있는지(`stt_provider` 가 server 거나 `stt_fallback` 이 있을 때). `voice.phrases` 는 [읽기 문구](#get-apivoicephrasesname) 이름, `voice.wake` 는 웨이크워드 오디오를 받는지. `agent` 는 이 세션의 [Agent](#agent), `session_agents` 는 세션 id → 에이전트 id, `active_agents` 는 지금 루프가 도는 에이전트 id. `reply_classifier` 는 사고가 켜져 있어 `reply_classify` 를 쓸 수 있는지. `in_flight` 는 이 세션에서 지금 도는 턴의 이벤트(`agent_start` 부터, 연속된 `message_update` 는 하나로 합침, 최대 1000건)이고 턴이 없으면 빈 목록이다. 다른 에이전트로 옮겼다 돌아온 화면이 이력 뒤에 다시 그린다. `approval_waiting` 은 아래 `approval_waiting` 이벤트의 `waiting` 과 같다. `background_tasks` 는 아래 `background_tasks` 이벤트의 `tasks` 와 같다. `queued` 는 그 세션의 대기열(`queue_changed` 의 `items`) |
+| `connected` | `boot_id`, `session_id`, `agent`, `user`, `model`, `sessions[]`, `session_agents`, `active_agents[]`, `slash_commands[]`, `voice{stt_mode, stt_lang, server_stt, phrases[], wake, hushed, overhear}`, `reply_classifier`, `in_flight[]`, `approval_waiting[]`, `background_tasks[]`, `queued[]` | 접속 직후 한 번. `boot_id` 는 백엔드 프로세스의 기동 시각(epoch ms)이고 화면은 재접속 때 값이 바뀌었으면 새로 고친다(정적 파일을 새로 받는다). 그 뒤 쌓여 있던 `reminder` 를 `missed: true` 로 보내고, 진행 중인 Focus 작업이 있으면 `focus_state`, `focus_panel` 을 보낸다. `user` 는 인증이 켜져 있을 때 키의 사용자 이름, 아니면 null. `voice.stt_mode` 는 `browser`(Web Speech API) 또는 `server`(녹음을 `voice_stt_submit` 으로). `voice.server_stt` 는 브라우저 인식이 실패했을 때 녹음을 보내도 받아 적을 수 있는지(`stt_provider` 가 server 거나 `stt_fallback` 이 있을 때). `voice.phrases` 는 [읽기 문구](#get-apivoicephrasesname) 이름, `voice.wake` 는 웨이크워드 오디오를 받는지. `agent` 는 이 세션의 [Agent](#agent), `session_agents` 는 세션 id → 에이전트 id, `active_agents` 는 지금 루프가 도는 에이전트 id. `reply_classifier` 는 사고가 켜져 있어 `reply_classify` 를 쓸 수 있는지. `in_flight` 는 이 세션에서 지금 도는 턴의 이벤트(`agent_start` 부터, 연속된 `message_update` 는 하나로 합침, 최대 1000건)이고 턴이 없으면 빈 목록이다. 다른 에이전트로 옮겼다 돌아온 화면이 이력 뒤에 다시 그린다. `approval_waiting` 은 아래 `approval_waiting` 이벤트의 `waiting` 과 같다. `background_tasks` 는 아래 `background_tasks` 이벤트의 `tasks` 와 같다. `queued` 는 그 세션의 대기열(`queue_changed` 의 `items`) |
 | `agent_start` | `session_id`, `prompt`, `agent_name`, `timestamp` | 루프 시작. `prompt` 는 늘 빈 문자열이다. `agent_name` 은 main 이 아닌 에이전트의 세션과 서브 에이전트에서 이름이 오고, main 세션의 루트 루프는 null. 슬래시 명령과 `/focus` 안내를 감싸는 `agent_start`, `agent_end` 는 `type` (과 `continues`)만 있다 |
 | `turn_start` | `turn`, `timestamp` | 루프 안에서 LLM 호출 한 번이 시작될 때(0부터). 화면은 쓰지 않는다 |
 | `message_update` | `text_delta`, `thinking_delta`, `timestamp` | 스트리밍 조각 |
@@ -2828,13 +2872,17 @@ GET /ws?session_id=<id>&agent=<agent_id>&token=<key>   (Upgrade: websocket)
 | `thought_route` | `session_id`, `think`, `p_think` | router(`ASH_THOUGHT__ROUTER_MODEL`)가 켜져 있을 때 요청마다 한 번, 응답보다 먼저. `think: true` 면 사고가 응답과 함께 돌고 그 결과는 다음 턴 시스템 프롬프트에 한 번 들어간다. `p_think` 는 맥락 없는 판정과 직전 두 턴을 넣은 판정 중 큰 값이고, router 가 답하지 못하면 null 이며 `think: true` 로 둔다 |
 | `thought_end` | `session_id`, `ok` | `think: true` 로 띄운 사고가 끝났다. 응답보다 늦게 올 수 있다. 실패해도 `ok: false` 로 보낸다 |
 | `agenda_changed` | `session_id` | 요청마다 사고와 따로 도는 AGENDA 판단이 약속을 새로 열거나(기한 갱신 포함) 닫았다. 응답보다 늦게 올 수 있다. 화면은 `GET /api/agenda` 로 다시 읽는다 |
-| `proactive_message` | `session_id`, `text`, `kind`(`filler`/`proactive`/`answer`), `speak`, `message_id` | 먼저 건네는 말. `proactive` 는 세션 대화 기록에도 assistant 메시지로 남아(히스토리에 보이고 다음 턴 모델이 안다) 사람이 건넨 말처럼 이어진다. 그 뒤 첫 `user_message` 를 서버가 이 말에 대한 반응(accept, dismiss, 딴 얘기는 약한 무시)으로 분류해 학습한다. 화면은 피드백을 묻지 않는다. `answer` 는 선응답으로 닫은 뒤 뒤에서 이어 돈 턴이 끝났을 때의 답이다. 대화 기록에도 남고(그 턴의 도구 호출과 결과 뒤), 화면은 에이전트의 답으로 그리며, 외부 알림 채널로도 간다. `message_id` 는 그 작업의 `task_id`. 지금 서버는 `filler` 를 보내지 않는다(선응답은 그 턴의 스트림과 `agent_end` 로 온다). Focus 작업 중이거나 그 세션이 답하는 중이면 `proactive` 를 보내지 않는다(`filler`, `answer` 는 보낸다). `speak` 는 지금 늘 false 다 |
+| `proactive_message` | `session_id`, `text`, `kind`(`filler`/`proactive`/`answer`/`overheard`), `speak`, `message_id` | 먼저 건네는 말. `proactive` 는 세션 대화 기록에도 assistant 메시지로 남아(히스토리에 보이고 다음 턴 모델이 안다) 사람이 건넨 말처럼 이어진다. 그 뒤 첫 `user_message` 를 서버가 이 말에 대한 반응(accept, dismiss, 딴 얘기는 약한 무시)으로 분류해 학습한다. 화면은 피드백을 묻지 않는다. `answer` 는 선응답으로 닫은 뒤 뒤에서 이어 돈 턴이 끝났을 때의 답이다. 대화 기록에도 남고(그 턴의 도구 호출과 결과 뒤), 화면은 에이전트의 답으로 그리며, 외부 알림 채널로도 간다. `message_id` 는 그 작업의 `task_id`. 지금 서버는 `filler` 를 보내지 않는다(선응답은 그 턴의 스트림과 `agent_end` 로 온다). Focus 작업 중이거나 그 세션이 답하는 중이면 `proactive` 를 보내지 않는다(`filler`, `answer` 는 보낸다). `speak` 는 지금 늘 false 다 |
 | `approval_request` | `id`(uuid4), `command`(앞 500자), `reason`, `always_pattern`(없으면 빈 문자열), `detail`(앞 4000자. 무엇이 나가는지 전체: `bash` 는 명령과 timeout, `write_file` 은 경로와 내용 앞 2000자, `edit_file` 은 바꿀 글과 바뀔 글, 그 밖은 비밀값 키를 가린 인자) | 도구 실행 승인 요청. 같은 세션의 열린 연결 전부에 보내고, 기다리는 중에 새로 붙은 연결에도 보낸다. 요청 때 연결이 없어도 그 세션에 화면이 한 번이라도 붙었었다면 기다린다(다른 에이전트로 옮겨 간 경우). 화면이 붙은 적 없는 세션이면 바로 거부. 120초 안에 답이 없으면 거부로 처리 |
 | `approval_resolved` | `id`, `timeout?` | 그 요청이 끝났다(어느 연결의 답, 또는 시간 초과). 아직 모달을 띄운 연결은 닫는다. 시간 초과면 `timeout: true` 이고, 에이전트 응답도 `승인 요청에 시간 안에 답이 없어 …` 로 거부(`승인이 거부되어 …`)와 구분된다 |
 | `reminder` | `id`, `name`, `label`, `kind`, `agent`, `once`, `title`, `text`, `error`, `delayed_sec`, `fired_at`, `missed?` | 스케줄 실행 결과. 열린 연결 전부에 방송하고, 없으면 최근 20건을 쌓아 다음 접속 때 `missed: true` 로 보낸다. `label` 은 사람에게 보일 제목이다(사람이 붙인 이름, `/schedule` 이 붙인 이름이면 알림은 `알림`, 작업은 할 일 첫 줄). `title` 은 화면의 머리줄이고 작업의 `description`, 없으면 `label` 이다. 연결이 끊겨 다시 할 차례와, `[quiet]` 를 답할 수 있는 작업의 첫 실패는 보내지 않는다. `kind: tool` 작업은 도구가 빈 글을 주면 보내지 않는다(새 공고가 없는 날 등). `kind: goal` 작업은 이미 알린 것만 있거나 알릴 것이 없으면 보내지 않고, `label` 은 `목표: <목표 문장 앞 60자>` 다. `deliver: conversation` 작업은 사용자가 그 에이전트와 최근 대화한 세션에 `proactive_message`(`kind: proactive`)로 건네고, 그런 세션이 없거나 건넬 수 없을 때만 이 이벤트로 보낸다 |
 | `voice_tts_audio` | `data`(base64), `mime`, `text`, `id`, `more?` | 합성 결과. `text` 는 실제로 읽은 글이다. `data` 가 비면 브라우저 TTS 로(`text` 는 기호를 지운 문장). `ASH_VOICE__SPEAK_ENGLISH=true` 면 main 세션의 한국어 글은 `source` 와 상관없이 LLM 이 짧은 영어로 옮겨 영어 TTS 로 읽고(말투는 `voice.english_style`) `text` 에 그 영어를 준다. 옮기지 못하면(실패, 8초 초과) `voice.english_fallback`(기본 "I've put it on your screen.")을 읽는다. 다른 에이전트 세션은 원문 그대로다. 화면 글과 대화 기록은 한국어 그대로다. `id` 는 요청의 `id`(없었으면 null). 화면은 멈춘 읽기의 결과를 이 값으로 버린다. 요청이 `stream: true` 였으면 소리 조각마다 `more: true` 로 오고(`text` 는 그 조각이 속한 문장), 끝에 `data:""`, `text:""`, `more: false` 가 한 번 온다. 화면은 조각을 앞 조각이 끝나는 시각에 예약해 잇는다. 소리가 하나도 없었으면 끝 메시지의 `text` 에 읽을 글을 실어 브라우저가 읽게 한다. Qwen 서버가 첫 조각 전에 닿지 않으면 그 문장을 Piper 로 통째로 읽고, 조각을 보내다 끊기면 그 문장의 나머지는 읽지 않는다 |
-| `voice_stt_result` | `text`, `error?`, `ambient?`, `silent?`, `unclear?`, `heard?` | 전사 결과. 말소리가 `voice.command_max_sec`(기본 12초)보다 길거나 글이 `voice.command_max_chars`(기본 120자)보다 길면 주변 대화로 보고 `text` 를 비우고 `ambient: true` 와 앞 80자 `heard` 를 준다. 되묻지 않는다(확신도 검사보다 먼저). 문장이 하나도 안 나오면(소음만 녹음) `text` 를 비우고 `silent: true` 만 준다. 되묻지 않는다. 확신도가 낮으면(말소리 없을 확률 > 0.6 또는 평균 로그 확률 < -1.0) `text` 를 비우고 `unclear: true` 와 받아 적은 글 `heard` 를 준다. 이때 서버가 이어서 되묻는 말을 `id` 없는 `voice_tts_audio` 로 보낸다(main 은 영어 `voice.english_unclear`, 기본 "I'm sorry, I didn't catch that.", 다른 에이전트는 한국어) |
-| `voice_wake` | `score` | 바이너리 프레임의 오디오에서 웨이크워드를 들었다. 점수가 `ASH_VOICE__WAKE_THRESHOLD`(0.5) 이상인 첫 프레임에서 한 번 보내고, 그 뒤 1초(13프레임)는 다시 보내지 않는다 |
+| `voice_stt_result` | `text`, `error?`, `ambient?`, `silent?`, `unclear?`, `hush?`, `aside?`, `why?`, `heard?` | 전사 결과. 말소리가 `voice.command_max_sec`(기본 12초)보다 길거나 글이 `voice.command_max_chars`(기본 120자)보다 길면 주변 대화로 보고 `text` 를 비우고 `ambient: true` 와 앞 80자 `heard` 를 준다. 되묻지 않는다(확신도 검사보다 먼저). 문장이 하나도 안 나오면(소음만 녹음) `text` 를 비우고 `silent: true` 만 준다. 되묻지 않는다. 확신도가 낮으면(말소리 없을 확률 > 0.6 또는 평균 로그 확률 < -1.0) `text` 를 비우고 `unclear: true` 와 받아 적은 글 `heard` 를 준다. 이때 서버가 이어서 되묻는 말을 `id` 없는 `voice_tts_audio` 로 보낸다(main 은 영어 `voice.english_unclear`, 기본 "I'm sorry, I didn't catch that.", 다른 에이전트는 한국어) 멈추라는 말이면 다른 검사보다 먼저 `text` 를 비우고 `hush: true` 와 `heard` 를 주고, 이어서 `hush_changed` 가 온다 `followup` 인데 에이전트에게 한 말이 아니면 `text` 를 비우고 `aside: true`, `why`(`voice` 다른 사람 목소리, `content` 남에게 했거나 혼잣말), 앞 80자 `heard` 를 준다 |
+| `voice_wake` | `score` | 바이너리 프레임의 오디오에서 웨이크워드를 들었다. 점수가 `ASH_VOICE__WAKE_THRESHOLD`(0.5) 이상인 첫 프레임에서 한 번 보내고, 그 뒤 1초(13프레임)는 다시 보내지 않는다. `voice.wake_names` 를 적었으면 받아 적은 글에 이름이 있을 때만 보낸다. 조용히 상태였으면 `hush_changed{on: false}` 를 먼저 보낸다 |
+| `overhear_speak` | `text` | 곁에서 듣다가 건네는 말. 듣고 있던 연결 하나에만 보내고, 같은 글이 그 세션의 `proactive_message{kind:"overheard"}` 로 먼저 간다. 화면은 지금 읽을 수 없으면 미루지 않고 버린다 |
+| `overhear_changed` | `on` | 곁에서 듣기 설정(`overhear_enabled`, `overhear_speak`)이나 규칙이 바뀌었다. 열린 HUD 전부에 보낸다 |
+| `overhear_suggestion` | `item{id, at_ms, key, fact, line, mark, spoken}` | 곁에서 듣다가 하려던 말을 하나 남겼다. 화면은 소리 내지 않고 카드만 다시 그린다 |
+| `hush_changed` | `on` | 조용히 상태. 열린 HUD 전부에 보낸다. 화면은 켜지면 읽던 것과 듣던 것을 버린다 |
 | `reply_classified` | `kind`, `id`, `verdict` | `reply_classify` 의 결과. `feedback` 은 `accept`/`dismiss`/`other`, `approval` 은 `allow`/`always`/`deny`/`unclear`. 사고 모델이 없거나 6초 안에 답하지 못하면 `other`, `unclear`. 항상 허용 패턴이 없는데 `always` 면 `allow` 로 낮춘다 |
 | `approval_waiting` | `waiting[]{session_id, agent, count}` | 어느 세션이든 기다리는 승인 요청 수가 바뀔 때 열린 연결 전부에 목록 전체를 보낸다. 쌓아 두지 않는다. 화면은 지금 세션이 아닌 항목을 "승인 대기 · 이동" 띠로 보인다 |
 | `queue_changed` | `session_id`, `items[]{id, text}` | 그 세션의 대기열 전체. 담거나 되가져올 때, 다음 턴으로 넘길 때. 화면은 받은 것으로 덮어쓴다 |

@@ -8,6 +8,7 @@ from ash_industry.ui.web.ws_tasks import run_focus, first_feedback, run_stt, run
 from ash_industry.voice.voice_protocol import Transcript, TTSProvider
 from ash_industry.core.focus.focus_types import parse_command
 from ash_industry.voice.voice_service import VoiceService
+from ash_industry.voice.addressee_service import Verdict
 from ash_industry.voice.english import FALLBACK_LINE
 
 
@@ -143,6 +144,44 @@ async def test_run_stt_ambient_speech_is_reported_silently_even_when_unsure():
 
     assert sent == [{"type": "voice_stt_result", "text": "", "ambient": True, "heard": meeting.text[:80]}]
     assert korean == english == []
+
+
+async def test_run_stt_hush_speech_never_reaches_the_agent_even_when_unsure():
+    hushed = []
+
+    async def on_hush():
+        hushed.append(True)
+
+    sent, korean, english = await _hear(
+        Transcript("조용히 해", 0.9, -2.0, 1.0), hushes=lambda text: text == "조용히 해", on_hush=on_hush
+    )
+
+    assert sent == [{"type": "voice_stt_result", "text": "", "hush": True, "heard": "조용히 해"}]
+    assert hushed == [True]
+    assert korean == english == []
+
+
+async def test_run_stt_speech_for_someone_else_gets_no_answer_and_no_question_back():
+    asked = []
+
+    async def judge(audio, heard, sure):
+        asked.append((audio, heard, sure))
+        return Verdict(False, "content")
+
+    sent, korean, english = await _hear(Transcript("엄마 밥 줘", avg_logprob=-1.4), judge=judge)
+
+    assert sent == [{"type": "voice_stt_result", "text": "", "aside": True, "why": "content", "heard": "엄마 밥 줘"}]
+    assert asked == [(b"x", "엄마 밥 줘", False)]
+    assert korean == english == []
+
+
+async def test_run_stt_speech_for_the_agent_passes_the_judge():
+    async def judge(audio, heard, sure):
+        return Verdict(True)
+
+    sent, _, _ = await _hear(Transcript("내일은?"), judge=judge)
+
+    assert sent == [{"type": "voice_stt_result", "text": "내일은?"}]
 
 
 async def test_run_stt_without_limits_never_calls_speech_ambient():

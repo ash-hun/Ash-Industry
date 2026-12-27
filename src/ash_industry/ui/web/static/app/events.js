@@ -8,7 +8,7 @@ import {
 import { updateUsage } from './usage.js';
 import { fetchAgenda, showNotice } from './agenda.js';
 import { fetchTools } from './tools.js';
-import { voice, isVoiceMode, isConversing, clearVoiceMode, requestSpeech, speakWhenFree, takeSpeech, listenForApproval, onSilentRecording, onAmbientSpeech, cue } from './voice-ui.js';
+import { voice, isVoiceMode, isConversing, clearVoiceMode, requestSpeech, speakWhenFree, speakOverheard, takeSpeech, listenForApproval, onSilentRecording, onAmbientSpeech, onAsideSpeech, onHushSpeech, setHushed, cue } from './voice-ui.js';
 import { showApproval, closeApproval, approvalSpeech } from './approval.js';
 import { setInputEnabled, endAwaitingReply, setTurnBusy, fillInput } from './composer.js';
 import { setQueue, onQueueDelivered } from './queue.js';
@@ -19,6 +19,7 @@ import { setBackgroundTasks } from './task-stars.js';
 import { onFocusState, onFocusPanel, isFocusOn, takeFocusCommand } from './focus.js';
 import { hasPhrase } from './phrases.js';
 import { onWake } from './wake.js';
+import { onOverhearSuggestion, setOverhear } from './overhear.js';
 import { onWorkflowEdge, onJobChanged } from './workflow.js';
 import { onToolArtifacts, onReplyText } from './media.js';
 import { onDesktopTask } from './live-view.js';
@@ -109,16 +110,18 @@ export function handleMessage(msg, { replay = false } = {}) {
       setTurnBusy(false);
       document.body.classList.remove('responding');
       streamEnd();
-      setStatus('READY');
-      HUD.setState('idle');
+      // 답하는 중에 이름을 불러 듣고 있으면 듣는 표시를 두고, 답은 듣기가 끝난 뒤에 읽는다
+      const hearing = voice.state === 'listening';
+      setStatus(hearing ? 'LISTENING' : 'READY', hearing ? 'listening' : '');
+      HUD.setState(hearing ? 'listening' : 'idle');
       fetchAgenda();  // AGENDA 판단이 응답보다 먼저 끝났으면 여기서 보인다(늦으면 agenda_changed 로)
       fetchTools();   // /procedures approve 처럼 턴 안에서 도구가 늘었을 수 있다
       const usage = msg.final_message?.usage;
       if (usage) updateUsage(usage);
       onReplyText(lastStreamText());  // 답에 결과 파일 경로가 있으면 플레이어
       // 말로 시작한 요청이면 답을 읽고, 대화가 이어지는 동안 다시 듣는다
-      if (isVoiceMode() && lastStreamText()) {
-        requestSpeech(lastStreamText(), { thenListen: isConversing, source: _deferredReply ? 'answer' : 'reply' });
+      if ((isVoiceMode() || isConversing()) && lastStreamText()) {
+        (hearing ? speakWhenFree : requestSpeech)(lastStreamText(), { thenListen: isConversing, source: _deferredReply ? 'answer' : 'reply' });
       } else {
         // 음성 요청에 말 없는 응답(도구만)이 오면 음성 처리 중 상태를 풀어 준다
         if (voice.state === 'processing') voice.setIdle();
@@ -228,6 +231,7 @@ export function handleMessage(msg, { replay = false } = {}) {
       appendAgentMsg(renderMarkdown(ptext));
       logActivity(`${isFiller ? '💬' : '🔔'} ${ptext}`, 'proactive');
       showLive(lastLine(ptext), CAPTION_HOLD_MS);
+      if (msg.kind === 'overheard') break;  // 듣고 있던 화면 하나만 overhear_speak 를 받아 읽는다
       const talking = isConversing() || isVoiceMode();
       if (isFiller && talking && hasPhrase('horizontal_task')) {
         cue('horizontal_task');  // 오래 걸리는 일을 뒤로 넘겼다. 대기 문장 대신 녹음한 문구를 읽는다
@@ -341,18 +345,35 @@ export function handleMessage(msg, { replay = false } = {}) {
       onReplyClassified(msg);
       break;
 
+    case 'hush_changed':
+      setHushed(msg.on);
+      break;
+
     case 'voice_wake':
       onWake();
       break;
 
+    case 'overhear_changed':
+      setOverhear(msg.on);
+      break;
+    case 'overhear_speak':
+      speakOverheard(msg.text);
+      break;
+    case 'overhear_suggestion':
+      onOverhearSuggestion();
+      break;
     case 'voice_stt_result':
       if (msg.error) {
         appendMsg('SYS', 'err', escapeHtml(`STT 오류: ${msg.error}`));
         voice.setIdle();
       } else if (msg.text && msg.text.trim()) {
         voice.receiveTranscript(msg.text);
+      } else if (msg.hush) {
+        onHushSpeech(msg.heard || '');
       } else if (msg.ambient) {
         onAmbientSpeech(msg.heard || '');
+      } else if (msg.aside) {
+        onAsideSpeech(msg.heard || '', msg.why);
       } else if (msg.silent) {
         onSilentRecording();
       } else {

@@ -12,7 +12,8 @@ from ash_industry.memory.scope import MAIN_AGENT
 FORWARD_KINDS = frozenset({"proactive", "answer"})
 # 화면이 읽은 말 중 서버가 이미 따로 보내는 것(🔔 과 뒤로 넘긴 작업의 답은 proactive_payload, ⏰ 은 스케줄러).
 # 다시 보내면 두 번 간다
-SPOKEN_ELSEWHERE = frozenset({"proactive", "reminder", "answer"})
+# overheard 는 곁에 있는 사람에게 한 말이라 밖으로 보내지 않는다
+SPOKEN_ELSEWHERE = frozenset({"proactive", "reminder", "answer", "overheard"})
 
 logger = get_logger(__name__)
 

@@ -14,8 +14,8 @@ from docparse.template.template_schema import (
     ShapeLineLocator,
 )
 from docparse.template.slot_text import (
-    LINE, BOXES, STATEMENT, is_sample, line_slot, date_slots, single_box, box_options, slot_labels, is_box_title,
-    is_date_range, has_blank_date,
+    LINE, BOXES, STATEMENT, box_head, is_sample, line_slot, date_slots, single_box, box_options, slot_labels,
+    is_box_title, is_date_range, has_blank_date,
 )
 from docparse.document_model import Cell, Document, Paragraph, Table
 
@@ -401,7 +401,7 @@ def _inline_candidates(document: Document, grouped: Collection[str] = ()) -> lis
         options = tuple(box_options(para.text))
         if not options or para.id in grouped or para.id in titles:
             continue
-        head = _clean_label(para.text[: min(para.text.index(b) for b in BOXES if b in para.text)]).rstrip(" (（[")
+        head = _clean_label(box_head(para.text)).rstrip(" (（[")
         # 칸마다 선택지 하나인 양식은 묶음 이름이 멀리 있다. 선택지 글이 "선택" 보다 알아보기 쉽다
         label = head or context or (options[0] if len(options) == 1 else "선택")
         boxes.append(FieldCandidate(

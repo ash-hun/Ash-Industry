@@ -184,6 +184,16 @@ class VoiceManager {
     this._setState('idle');
   }
 
+  /** 듣던 것을 버린다. stop() 과 달리 지금까지 녹음한 말도 보내지 않는다. */
+  cancel() {
+    if (this._state !== 'listening') return;
+    if (this._sttMode === 'server') this._stopServerRecording({ discard: true });
+    else {
+      try { this._recognition?.abort(); } catch (_) {}
+      this._setState('idle');
+    }
+  }
+
   /**
    * 켜 두면 마이크 스트림을 계속 잡아 블루투스 헤드셋이 듣기와 읽기 사이에 프로필을 바꾸지 않게 한다.
    * 대신 그동안 출력은 통화 음질이 된다. 스트림은 다음 start() 에서 잡는다(권한 요청이 그 시점에 뜨도록).

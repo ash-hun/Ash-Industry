@@ -500,7 +500,7 @@ def exp_voice(r: dict) -> Fig:
     draw = bars_with_legend(
         fig, list(names), rows, 7, list(range(8)), "{:.0f}", "{:.2f}s", names, axis_title="시간 (초)"
     )
-    y = section(fig, 10, "Piper(high) 합성, 컨테이너 CPU 14코어: 합성 시간은 음성 길이의 약 1/5", draw)
+    y = section(fig, 10, "Piper 합성, 컨테이너 CPU 14코어: 합성 시간은 음성 길이의 약 1/30", draw)
     return finish(fig, y)
 
 

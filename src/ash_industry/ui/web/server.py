@@ -11,6 +11,7 @@ from ash_industry.ui.web.web_auth import auth_enabled, bearer_token, lookup_api_
 from ash_industry.ui.web.router.brand_router import STATIC_DIR, build_brand_router
 from ash_industry.ui.web.router.creative_router import build_creative_router
 from ash_industry.ui.web.router.doc_edit_router import build_doc_edit_router
+from ash_industry.ui.web.router.overhear_router import build_overhear_router
 from ash_industry.ui.web.router.platform_router import build_platform_router
 from ash_industry.ui.web.router.settings_router import build_settings_router
 from ash_industry.ui.web.router.workflow_router import build_workflow_router
@@ -77,6 +78,7 @@ def create_app(
     app.include_router(build_ws_router(state))
     app.include_router(build_brand_router(state))
     app.include_router(build_voice_router(state))
+    app.include_router(build_overhear_router(state))
     app.include_router(build_creative_router(state))
     app.include_router(build_docs_router(state))
     app.include_router(build_doc_edit_router(state))

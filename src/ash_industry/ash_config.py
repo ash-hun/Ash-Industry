@@ -541,6 +541,29 @@ class VoiceConfig(BaseModel):
     wake_model_dir: str = ""
     wake_model_file: str = "wake.onnx"
     wake_threshold: float = 0.5
+    # 이름의 표기(쉼표로 여럿, 예: "자비스,jarvis"). 적으면 소리로 감지한 뒤 받아 적은 글에 이름이 있을 때만 깬다.
+    # 비우거나 서버 STT 가 없으면 소리 점수만 본다
+    wake_names: str = ""
+    # 글로 확인할 때는 놓치지 않게 더 낮은 점수부터 후보로 본다
+    wake_candidate_threshold: float = 0.2
+    # "조용히 해" 를 들은 상태. 이름을 부르거나 듣기를 직접 켤 때까지 재시작해도 이어진다
+    hush_path: str = "~/.ash/hush.json"
+    # 답을 읽고 이어 듣다가 들린 말이 에이전트에게 한 말인지 가린다. 아니면 답하지 않고 이어 듣는다
+    addressee_enabled: bool = True
+    # 내용으로 가리는 Ollama 모델. 비우면 내용은 보지 않는다. 대화가 나가지 않게 로컬 주소만 적는다
+    addressee_model: str = ""
+    addressee_base_url: str = "http://localhost:11434"
+    # 목소리를 비교하는 ONNX 모델 파일(WeSpeaker). 비우면 목소리는 보지 않는다. 등록은 설정 화면에서 한다
+    speaker_model: str = ""
+    voiceprint_path: str = "~/.ash/voiceprint.json"
+    # 곁에서 듣기 시험 운전. 생활 대화를 듣고, 말을 걸었을 순간을 소리 없이 화면에만 남긴다. 사용자가 설정에서 켠다
+    overhear_enabled: bool = False
+    # 하려던 말을 소리 내어 말한다. 켜도 최근 표시의 90% 가 맞음이 될 때까지는 잠겨 있다(voice/overhear_gate.py)
+    overhear_speak: bool = False
+    # 말을 걸지 정하는 Ollama 모델(addressee_base_url). 비우면 켤 수 없다. 대화를 밖으로 보내지 않으려고 로컬만 쓴다
+    overhear_model: str = ""
+    # 하려던 말과 맞음, 틀림 표시. 들은 대화는 적지 않는다
+    overhear_path: str = "~/.ash/overhear.json"
     # 녹음 하나가 이보다 길거나(초) 받아 적은 글이 이보다 길면(글자) 에이전트에게 한 말이 아닌 주변 대화로 보고 버린다.
     # 회의 중 잘못 깨어나 남의 말을 요청으로 받아 답하던 것을 막는다(11-17 실측: 30초 녹음, 120자 넘는 글)
     command_max_sec: float = 12.0

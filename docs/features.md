@@ -432,7 +432,7 @@
 
 | 종류 | 파일 |
 |---|---|
-| 단위 | `services/desktop_gateway/Tests/GatewayRulesTests/ScreenRulesTests.swift`(`swift test`, macOS), `services/desktop_worker/tests/test_worker_config.py` |
+| 단위 | `services/desktop_gateway/Tests/GatewayRulesTests/ScreenRulesTests.swift`, `ScreenGuideTests/GuideServiceTests.swift`(`swift test`, macOS), `services/desktop_worker/tests/test_worker_config.py` |
 | 통합 | `services/desktop_gateway/Tests/ScreenGuideTests`(읽기부터 가리키기까지, 화면은 대역), `services/desktop_worker/tests/test_desktop_server.py`(접근 키, 도구 둘, 요청 전달, 거절 글) |
 
 **멱등**: `setup.sh` 와 `install-launchd.sh` 는 다시 돌려도 같은 상태다. 있는 키는 바꾸지 않는다. 같은 자리를 두 번 가리키면 포인터는 하나다.
@@ -524,7 +524,7 @@
 | `render_value(field, value)` | 문서에 들어갈 글. 숫자는 쉼표 없이, 기간은 `시작 ~ 끝` |
 | `place_tokens(path, fields, out_path)` | 빈 양식의 자리마다 `{{이름}}` 을 넣은 사본을 저장하고 다시 읽은 구조. 값 검사를 건너뛰고 어댑터의 채우기를 바로 쓴다. checkbox, checkbox_row, date_slot, form_field, placeholder 자리는 `ValueError` |
 | `fill(path, schema, values, out_path)` | 값 검사(문제가 있으면 `TemplateValueError`, 파일은 만들지 않음) 뒤 로케이터마다 넣어 저장하고 다시 읽은 구조. 원본은 두고 같은 값이면 같은 결과. DOCX 와 HWPX 자리표시자는 run 여럿에 걸쳐도 시작 run 의 서식으로 합치고 토큰 밖 run 은 그대로 둔다. table_cell 은 셀 전체 치환, anchor_text 는 기준 글 뒤에 글이 있으면 그 글을, 없으면 다음 문단을 바꾼다. XLSX sheet_cell 은 빈 칸에도 쓰고 number 필드는 숫자로, 칸 전체가 토큰 하나인 자리표시자도 숫자로 둔다. `=` 로 시작하는 값은 수식이 아닌 글로 저장한다. PPTX 는 자리표시자(도형과 표 칸), shape_text(첫 문단 첫 run 만 남겨 서식 유지), shape_line(라벨과 tail 은 두고 그 사이만 바꾸고, lines 가 둘 이상이면 뒤 문단은 비운다), table_cell. inline_slot 은 괄호 안쪽만 값으로 바꿔 괄호와 뒤 글, run 서식을 둔다. checkbox 는 고른 선택지 앞 칸을 `■`, 나머지 칸을 `□` 로 한 글자씩 바꾼다. checkbox_row 는 줄의 모든 칸에 같은 일을 한다. date_slot 은 `년 월 일` 글자를 두고 숫자 자리만 `2026년 3월 5일` 꼴로 바꾸며, 앞 공백(가운데나 오른쪽 배치)은 남기고 인쇄된 연도가 값과 다르면 값의 연도로 바꾼다. 다시 채우면 같은 자리를 고친다. PDF 는 form_field 만 쓰고 `NeedAppearances` 를 켜 보는 쪽이 외형을 다시 그리게 한다(pypdf 외형은 한글 글꼴이 없어 쓰지 않는다). 자리가 없으면 `KeyError` |
-| `detect_fields(document)` | 빈 양식의 채울 자리 후보 `FieldCandidate[{name, label, type, required, options, locator, rule, confidence}]`. 순수 함수라 같은 문서면 같은 목록과 순서. 규칙은 본문 문단 `라벨:`(전각 `：` 포함) 뒤가 비었거나 밑줄(`_`, `＿`)만 있으면 anchor_text(뒤가 비면 다음 문단이 빈 줄일 때만, 같은 기준 글이 앞 문단에 있으면 뺀다), 표에서 라벨 칸의 병합 폭 바로 다음 열에서 시작하는 칸이 비면 table_cell(라벨이 20자 이하이고 문장이 아니면 high, 아니면 low), 오른쪽이 없거나 차 있고 행 병합 폭 바로 아래 칸이 비면 아래 칸(low), XLSX 는 글 라벨 칸의 병합 폭 바로 오른쪽 주소가 비었거나 빈 병합 범위의 왼쪽 위 칸이면 sheet_cell(숫자, 수식은 라벨로 보지 않고, 다른 병합 범위에 덮인 자리는 뺀다), DOCX, HWPX 의 본문과 표 칸 안 문단에서 `라벨(   )` 처럼 낱말 바로 뒤 빈 괄호(공백이나 밑줄 2자 이상)마다 inline_slot(같은 문단의 같은 라벨은 한 번), `□`, `☐` 칸 묶음마다 checkbox(type choice, options 는 칸 뒤 낱말, 끝의 괄호 자리는 뗌, 라벨은 첫 칸 앞 글이나 바로 왼쪽 칸 글, 둘 다 없으면 `선택` 이고 low, 선택지가 둘 이상이면 필수). `□ 유의사항` 처럼 칸 기호를 글머리로 쓴 제목은 뺀다(칸 하나로 시작하고, 뒤에 본문이나 표가 이어지고, 앞뒤 문단이 다른 칸이 아니고, 동의나 해당을 묻는 글이 아닐 때. 표의 폭을 다 쓰는 칸에 하나뿐인 것도 제목이다). PPTX 는 표 규칙과 글 도형의 `라벨: 자리` 인 줄(뒤가 비었거나, 빈 `년 월 일` 이거나, `OOO`, `홍길동` 같은 바꿔 쓸 글이거나, 뒤에 단위만 있으면 shape_line. `RFP 참고` 처럼 적는 법을 알리는 글이면 low), PDF 는 글, 선택, 체크박스 폼 필드마다 form_field(라벨은 전체 이름의 마지막 마디, high, 선택 필드, 선택지가 있으면 choice 와 options. 받는 값 이름이 없는 체크박스는 뺀다). 표에서 라벨 칸 오른쪽으로 `□ 선택지` 하나짜리 칸이 둘 이상 이어지면 checkbox_row 하나(라벨이 여러 행에 걸치면 그 행들을 합치고, 괄호를 뗀 이름이 겹치면 괄호까지 쓴다. 라벨에 중복, 복수, 모두가 있으면 하나만 고르는 choice 로 묶지 않고 칸마다 checkbox), 월이나 일이 빈 `년 월 일` 마다 date_slot(`~` 나 `부터` 로 이어진 둘은 date_range 하나, 라벨은 앞 글, 왼쪽 칸, 폭이 같은 열 머리 순이고 없으면 `날짜` 나 `기간` 이며 low). 칸 기호나 빈 날짜가 든 글은 표 라벨로 보지 않는다. `{{` 가 든 칸과 문단은 라벨도 빈 칸도 아니고, 같은 칸은 오른쪽 규칙이 먼저다. type 은 라벨 낱말로(기간 date_range, 일자/날짜/생년월일/일시 date, 금액/수량/비용/개수/액 number, 사유/내용/목적/비고/요청사항 long_text, 그 밖 text), name 은 라벨의 글자와 숫자만(비면 `field`, 겹치면 `_2`, `_3`). `to_field()` 로 `TemplateField`. 체크 칸의 라벨은 칸 앞의 글, 왼쪽 칸의 글, 선택지가 하나면 그 선택지, 그 밖에는 `선택` 순으로 정한다 |
+| `detect_fields(document)` | 빈 양식의 채울 자리 후보 `FieldCandidate[{name, label, type, required, options, locator, rule, confidence}]`. 순수 함수라 같은 문서면 같은 목록과 순서. 규칙은 본문 문단 `라벨:`(전각 `：` 포함) 뒤가 비었거나 밑줄(`_`, `＿`)만 있으면 anchor_text(뒤가 비면 다음 문단이 빈 줄일 때만, 같은 기준 글이 앞 문단에 있으면 뺀다), 표에서 라벨 칸의 병합 폭 바로 다음 열에서 시작하는 칸이 비면 table_cell(라벨이 20자 이하이고 문장이 아니면 high, 아니면 low), 오른쪽이 없거나 차 있고 행 병합 폭 바로 아래 칸이 비면 아래 칸(low), XLSX 는 글 라벨 칸의 병합 폭 바로 오른쪽 주소가 비었거나 빈 병합 범위의 왼쪽 위 칸이면 sheet_cell(숫자, 수식은 라벨로 보지 않고, 다른 병합 범위에 덮인 자리는 뺀다), DOCX, HWPX 의 본문과 표 칸 안 문단에서 `라벨(   )` 처럼 낱말 바로 뒤 빈 괄호(공백이나 밑줄 2자 이상)마다 inline_slot(같은 문단의 같은 라벨은 한 번), `□`, `☐` 칸 묶음마다 checkbox(type choice, options 는 칸 뒤 낱말, 끝의 괄호 자리는 뗌, 라벨은 첫 칸 앞 글이나 바로 왼쪽 칸 글, 둘 다 없으면 `선택` 이고 low, 선택지가 둘 이상이면 필수). `동의함 □   동의안함 □` 처럼 한 줄에서 칸이 이름 뒤에 오면(칸이 둘 이상, 칸마다 앞에 이름, 마지막 칸 뒤에 글 없음) 칸 앞의 글을 이름으로 본다. `□ 유의사항` 처럼 칸 기호를 글머리로 쓴 제목은 뺀다(칸 하나로 시작하고, 뒤에 본문이나 표가 이어지고, 앞뒤 문단이 다른 칸이 아니고, 동의나 해당을 묻는 글이 아닐 때. 표의 폭을 다 쓰는 칸에 하나뿐인 것도 제목이다). `□에 체크 표시하여 주시기 바랍니다` 처럼 칸 기호 바로 뒤에 조사나 `표시해` 가 붙어 칸을 가리켜 말한 안내 문장의 기호도 뺀다. PPTX 는 표 규칙과 글 도형의 `라벨: 자리` 인 줄(뒤가 비었거나, 빈 `년 월 일` 이거나, `OOO`, `홍길동` 같은 바꿔 쓸 글이거나, 뒤에 단위만 있으면 shape_line. `RFP 참고` 처럼 적는 법을 알리는 글이면 low), PDF 는 글, 선택, 체크박스 폼 필드마다 form_field(라벨은 전체 이름의 마지막 마디, high, 선택 필드, 선택지가 있으면 choice 와 options. 받는 값 이름이 없는 체크박스는 뺀다). 표에서 라벨 칸 오른쪽으로 `□ 선택지` 하나짜리 칸이 둘 이상 이어지면 checkbox_row 하나(라벨이 여러 행에 걸치면 그 행들을 합치고, 괄호를 뗀 이름이 겹치면 괄호까지 쓴다. 라벨에 중복, 복수, 모두가 있으면 하나만 고르는 choice 로 묶지 않고 칸마다 checkbox), 월이나 일이 빈 `년 월 일` 마다 date_slot(`~` 나 `부터` 로 이어진 둘은 date_range 하나, 라벨은 앞 글, 왼쪽 칸, 폭이 같은 열 머리 순이고 없으면 `날짜` 나 `기간` 이며 low). 칸 기호나 빈 날짜가 든 글은 표 라벨로 보지 않는다. `{{` 가 든 칸과 문단은 라벨도 빈 칸도 아니고, 같은 칸은 오른쪽 규칙이 먼저다. type 은 라벨 낱말로(기간 date_range, 일자/날짜/생년월일/일시 date, 금액/수량/비용/개수/액 number, 사유/내용/목적/비고/요청사항 long_text, 그 밖 text), name 은 라벨의 글자와 숫자만(비면 `field`, 겹치면 `_2`, `_3`). `to_field()` 로 `TemplateField`. 체크 칸의 라벨은 칸 앞의 글, 왼쪽 칸의 글, 선택지가 하나면 그 선택지, 그 밖에는 `선택` 순으로 정한다 |
 | `suggest_template_id(path)` | 파일 이름(NFC 로 합친 뒤 허용 밖 글자는 `_`)에 `-v1`. 남는 글자가 없으면 `form-v1` |
 | `verify_fill(after, schema, values)` | 값 검사, 필드의 `{{이름}}` 이 남지 않았는가, 채운 값이 제자리(셀, 시트 칸, 문단 안)에 있는가 |
 | `render(path, "html" \| "pdf" \| "png", out_dir)` | html 은 어댑터(DOCX 는 mammoth, XLSX 와 HWPX 는 직접 만든 표와 문단. 본문 이스케이프), pdf 는 LibreOffice headless, png 는 pdftoppm. HWPX 와 HWP 는 LibreOffice 가 열지 못해 rhwp 가 쪽마다 SVG 를 만들고, `rsvg-convert` 가 있으면 그것이 fontconfig 글꼴로 pdf 와 쪽마다 png(`<이름>-<쪽>.png`, 110dpi)를 그린다(없으면 rhwp 가 직접 그린다. 200쪽 넘으면 거부). PDF 원본은 LibreOffice 없이 `out_dir` 에 사본을 두고 png 는 그 사본을 pdftoppm 으로. 폼에 한글 값이 있으면 그 필드에 시스템의 한글 글꼴(fc-match 가 찾은 `.ttf`)을 넣은 임시 사본으로 그린다(글꼴이 없으면 한글 값이 빠진다). 만든 파일 경로 목록. 프로그램이 없거나 실패하면 `RenderUnavailable` |
@@ -1550,6 +1550,7 @@
 
 | 입력 | 결과 |
 |---|---|
+| 조용히 있으라는 말을 들은 동안(`voice` 기능의 조용히 상태) | 성찰하지 않는다. 외부 이벤트는 inbox 에 남아 풀린 뒤에 본다 |
 | 트리거 깨움 | ws `proactive_message{kind:"proactive"}`, 세션 기록에 assistant 메시지 |
 | 오래 걸리는 요청 | `turn_detach` 참고. 끝난 답은 `proactive_message{kind:"answer"}` |
 | 먼저 건넨 말 뒤의 첫 `user_message` | accept, dismiss, 약한 무시로 학습 |
@@ -1936,6 +1937,8 @@
 | `voice.stt_lang`, `voice.tts_lang` | `ws_router` 가 접속과 TTS 요청마다 `settings.voice` 에서 읽음 | 공유 객체. `stt_lang` 은 화면이 다시 붙어야 쓴다 |
 | `voice.wake_threshold` | `WebState.wake` 팩토리가 감지기를 만들 때 읽음 | 공유 객체. 화면이 다시 붙을 때 새 감지기 |
 | `voice.command_max_sec`, `voice.command_max_chars` | `ws_router` 가 녹음을 받을 때마다 `settings.voice` 에서 읽어 `run_stt` 에 넘김 | 공유 객체. 다음 녹음부터 |
+| `voice.overhear_speak` | `WebState` 가 말하기 직전마다 `settings.voice` 에서 읽음 | 공유 객체. 바로 반영하고 `overhear_changed` 로 카드를 다시 그린다 |
+| `voice.overhear_enabled` | `ws_router` 가 소리 프레임마다 `settings.voice` 에서 읽음 | 공유 객체. 바로 반영하고 `overhear_changed` 를 열린 HUD 전부에 보낸다 |
 | `proactive.enabled` | 세션 조립(`AgentProfile.proactivity_factory`) | 공유 객체 + 열린 세션은 `AgentSession.set_proactivity` 로 코어를 다시 묶음 |
 | `proactive.daemon_enabled`, `daemon_trigger`, `daemon_interval_sec`, `daemon_idle_sec` | `IntervalTrigger`, `IdleTrigger`(복사), `ProactivityDaemon` | `WebLifecycle.restart_daemon` 이 트리거를 다시 만들고 daemon 을 다시 띄움(끄면 내림) |
 | `proactive.confidence_threshold` | `FeedbackLearner`(출발 임계치 복사) | 에이전트마다 `FeedbackLearner.reset` 으로 새 출발점. 학습한 값은 버린다 |
@@ -2340,12 +2343,21 @@
 |---|---|
 | ws `voice_tts_request{text, id, source, part, full_text, stream}` | `voice_tts_audio`(조각 스트림 가능). 서버 TTS 가 없으면 빈 `data` 로 브라우저가 읽는다 |
 | ws `voice_stt_submit{data, mime, sample_rate}` | `voice_stt_result`. 말소리가 `voice.command_max_sec`(기본 12초)보다 길거나 글이 `voice.command_max_chars`(기본 120자)보다 길면 에이전트에게 한 말이 아니라 주변 대화(회의)로 보고 `ambient` 와 앞 80자 `heard` 만 보내며 아무 말도 하지 않는다(확신도보다 먼저 본다). 문장이 하나도 안 나오면(소음만 녹음) `silent` 만 보내고 되묻지 않는다. 확신도가 낮으면 `unclear` 와 되묻는 말. whisper 는 한국어와 영어 중 감지한 언어로 받아 적고(그 밖으로 감지되면 둘 중 확률이 높은 쪽으로 다시), 말 끝 무음은 VAD 로 잘라 낸다 |
-| ws 바이너리 프레임(16kHz PCM) | 점수가 임계치 이상이면 `voice_wake{score}` |
+| ws 바이너리 프레임(16kHz PCM) | 점수가 임계치 이상이면 `voice_wake{score}`. `voice.wake_names`(예: `자비스,jarvis`)를 적으면 점수 `voice.wake_candidate_threshold`(기본 0.2)부터 후보로 보고, 앞뒤 2초를 서버 STT 로 받아 적어 이름이 있을 때만 보낸다. 받아 적지 못하면(서버 STT 없음, 실패, 3초 초과) 점수가 `voice.wake_threshold`(0.5) 이상일 때 보낸다 |
+| "조용히 해", "그만", "shut up" 같은 멈추라는 말(말, 타이핑, 읽는 중에 한 말) | 에이전트에 넘기지 않고 `hush_changed{on:true}` 를 열린 HUD 전부에 보낸다. 읽던 것을 끊고, 다시 듣지 않고, 성찰(먼저 말하기)을 쉰다. 하던 작업은 이어 하고 답은 화면에만 보인다. 이름을 부르거나 듣기를 직접 켜면 풀린다. `voice.hush_path`(기본 `~/.ash/hush.json`)에 남아 재시작해도 이어지고, 같은 말을 두 번 해도 같다 |
+| ws `voice_stt_submit{followup:true}` | 답을 읽고 스스로 이어 들은 말. 에이전트에게 한 말이 아니면 답하지 않고 `voice_stt_result{aside:true, why}` 로만 알리고 다시 듣는다. 이름이 들어 있으면 늘 받는다. 등록한 목소리와 닮은 정도가 0.25 보다 낮으면 `voice`, 로컬 모델(`voice.addressee_model`)이 남에게 했거나 혼잣말이라고 하면 `content`. 모델이 2초 안에 답하지 못하면 받는다. 부르거나 눌러서 한 말, 승인과 Focus 중의 말은 가리지 않는다. `voice.addressee_enabled` 로 끈다 |
+| `PUT`, `DELETE /api/voice/voiceprint` | 본인 목소리 등록과 삭제. 소리는 저장하지 않고 특징 숫자만 `voice.voiceprint_path`(기본 `~/.ash/voiceprint.json`, 권한 600)에 둔다. 다시 등록하면 바꾸고, 두 번 지워도 같다 |
+| ws `voice_overhear{on}` | 읽거나 말로 시작한 요청에 답하는 동안 화면이 켠다. 켜져 있을 때만 말소리 토막(4초까지)을 받아 적어 멈추라는 말인지 본다. 아니면 버리고, 소리와 글은 저장하지도 로그에 남기지도 않는다 |
+| 곁에서 듣기 시험 운전(`voice.overhear_enabled`, 기본 꺼짐) | 부르지 않은 동안 들린 말을 서버 STT 로 받아 적어 최근 3분(12줄)만 메모리에 둔다. 들은 즉시 로컬 모델(`voice.overhear_model`)이 열린 약속, 앞으로 30일의 캘린더 일정과 견주어 말할 일이 있는지 정하고, 하려던 말을 소리 없이 HUD 카드에만 남긴다. 이름을 부르거나 조용히 상태가 되면 들은 말을 버리고 판단을 멈춘다. 같은 약속이나 일정은 하루에 한 번만. 화면이 여럿이면 한 곳의 마이크만 듣는다 |
+| 곁에서 듣다가 먼저 말하기(`voice.overhear_speak`, 기본 꺼짐) | 켜도 최근 표시 20개 중 18개 이상이 맞음일 때까지 잠겨 있고, 틀림이 쌓이면 다시 잠긴다. 풀리면 하려던 말을 듣고 있던 화면 하나에서만 읽는다. 하루 3번까지. 조용히 상태, `proactive.quiet_hours`, 답하는 중, Focus 중에는 말하지 않는다. 판단하는 사이 더 들은 말이 있으면 그것까지 넣어 다시 판단하고(세 번까지), 말소리가 0.8초 끊겨야 말한다. 틈이 없으면 카드에만 남긴다. 말한 것은 대화 기록에 한 턴으로 남고 폰과 Discord 로는 보내지 않는다. `speak_english` 가 켜져 있으면 말할 문장 하나가 번역하러 외부 모델로 나간다(들은 대화는 나가지 않는다). 읽은 뒤 한 번 답을 듣되 에이전트에게 한 말이 확실할 때만 받는다(`unasked`) |
+| 곁에서 듣기 스스로 다듬기 | 틀림으로 표시한 서로 다른 약속이나 일정이 셋 이상 모이면 로컬 모델이 공통된 종류를 하나 고른다("집안일"). 과거 표시로 검사해 틀림의 절반 이상을 막고, 맞음은 하나도 막지 않고, 놓치면 손해가 큰 사실 12개 중 둘까지만 걸릴 때 카드에 제안한다. `적용` 을 눌러야 쓰고 `되돌리기` 로 뺀다. 규칙은 침묵을 늘리기만 한다. 소리 내어 말한 뒤 20초 안에 조용히 하라고 하면 표시가 없는 그 말을 틀림으로 적는다. 같은 틀림으로는 다시 제안하지 않는다 |
+| `PUT /api/voice/overhear/rules/{rule_id}` | 규칙 승인(`active`), 버리기와 되돌리기(`off`). `voice.overhear_path` 옆의 `overhear_rules.json`(권한 600)에 둔다 |
+| `GET /api/voice/overhear`, `PUT /api/voice/overhear/{item_id}` | 하려던 말 목록과 맞음, 틀림 표시. `voice.overhear_path`(기본 `~/.ash/overhear.json`, 권한 600)에 하려던 말, 근거, 표시만 최근 300개 남긴다. 들은 대화는 저장하지도 로그에 남기지도 않는다. 같은 표시를 두 번 보내도 같다 |
 | `GET /api/voice/phrases/{name}` | 녹음 문구 wav |
 | Web HUD 구체 클릭, 웨이크워드, 데스크톱 전역 단축키, HUD 단축키 `shortcuts.voice_start`(기본 `Ctrl+Shift+Enter`) | 음성 입력. 말로 시작하면 음성 대화가 열려 답을 읽고 다시 듣는다. 말이 없거나 타이핑하거나 읽기를 멈추면 끝난다. 서버가 `ambient` 를 돌려주면 대화를 끝내고 다시 듣지 않으며, 웨이크워드는 2분 쉰다(거듭되면 두 배씩, 최대 15분. 진짜 요청이 들어오면 바로 푼다). 회의 중 잘못 깨어나 남의 말에 답하고 그 반응에 또 답하던 되풀이를 막는다(11-17 실측) |
 | 설정 `voice.stt_fallback`(기본 `whisper`) | `stt_provider` 가 browser 일 때 브라우저 인식이 없거나 `network` 같은 오류로 끝나면 화면이 녹음해 서버 STT 로 보낸다. 모델은 처음 받아 적을 때 불러온다 |
 
-**처리 흐름**: `ws_tasks` 에서 `speech_text` 로 기호 제거와 금액 한글화, 필요하면 `english` 번역, `VoiceService` 가 `voice_registry` 로 고른 프로바이더 합성 또는 전사 순. 웨이크워드는 `ws_router` 에서 `WakeDetector` 순.
+**처리 흐름**: `ws_tasks` 에서 `speech_text` 로 기호 제거와 금액 한글화, 필요하면 `english` 번역, `VoiceService` 가 `voice_registry` 로 고른 프로바이더 합성 또는 전사 순. 웨이크워드는 `ws_router` 에서 `EarService`, `WakeDetector`, 이름 확인(`VoiceService.spot`) 순. 멈추라는 말은 `is_hush` 가 판정하고 상태는 `WebState.set_hush` 가 바꾼다.
 
 **구현 파일**
 
@@ -2358,6 +2370,24 @@
 | `src/ash_industry/voice/english.py` | voice | 한국어 글을 짧은 영어 구어체로 |
 | `src/ash_industry/voice/phrases.py` | voice | 읽기 문구 폴더 로드 |
 | `src/ash_industry/voice/wake.py` | voice | 웨이크워드 감지기 |
+| `src/ash_industry/voice/ear_service.py` | voice | 연결 하나의 마이크 소리에서 이름과 멈추라는 말 알아듣기 |
+| `src/ash_industry/voice/speech_segment.py` | voice | PCM 프레임에서 말소리 토막 자르기(음량 기준) |
+| `src/ash_industry/voice/addressee_service.py` | voice | 이어 들은 말이 에이전트에게 한 말인지 목소리와 내용으로 가리기 |
+| `src/ash_industry/voice/speaker_service.py` | voice | 본인 목소리 등록, 비교, 삭제 |
+| `src/ash_industry/voice/voiceprint_store.py` | voice | 목소리 특징 숫자 파일(본인만 읽기) |
+| `src/ash_industry/voice/providers/speaker_onnx.py` | voice | 녹음에서 목소리 특징 뽑기(WeSpeaker ONNX) |
+| `src/ash_industry/voice/overhear_service.py` | voice | 곁에서 들은 말을 잠깐 모아 판단에 넘기고 하려던 말 남기기 |
+| `src/ash_industry/voice/overhear_judge.py` | voice | 말할 일이 있는지 네 번 나눠 묻기(고르기, 이미 아는지, 필요한지, 쓰기) |
+| `src/ash_industry/voice/overhear_gate.py` | voice | 말하기 잠금과 하루 횟수(순수) |
+| `src/ash_industry/voice/overhear_rules.py` | voice | 틀림 표시에서 말하지 않을 종류를 제안하고 검사하기 |
+| `scripts/experiments/overhear_bench.py`, `overhear_cases.json`, `overhear_rules_bench.py` | scripts | 말할지 침묵할지와 규칙 제안을 모델별로 재기. 수치는 `docs/measurements.md` |
+| `scripts/experiments/addressee_bench.py`, `addressee_cases.json` | scripts | 나에게 한 말인지 가리기를 모델별로 재기 |
+| `src/ash_industry/voice/overhear_store.py` | voice | 하려던 말과 맞음, 틀림 파일(본인만 읽기) |
+| `src/ash_industry/app/overhear_facts.py` | app | 견줄 사실(열린 약속, 캘린더 일정) 모으기 |
+| `src/ash_industry/ui/web/router/overhear_router.py` | ui | 곁에서 듣기 REST |
+| `src/ash_industry/ui/web/static/app/overhear.js` | ui | 곁에서 듣기 카드 |
+| `src/ash_industry/model_layer/local_model.py` | model_layer | 로컬 Ollama 모델에서 짧은 답 받기 |
+| `src/ash_industry/voice/hush.py` | voice | 멈추라는 말과 이름 판정(순수), 조용히 상태 파일 |
 | `src/ash_industry/voice/providers/browser.py` | voice | 브라우저 위임 프로바이더 |
 | `src/ash_industry/voice/providers/whisper.py` | voice | faster-whisper STT |
 | `src/ash_industry/voice/providers/piper.py` | voice | Piper TTS |
@@ -2384,10 +2414,23 @@
 | 단위 | `tests/unit/test_voice_voice_registry.py` |
 | 단위 | `tests/unit/test_voice_voice_service.py` |
 | 단위 | `tests/unit/test_voice_wake.py` |
+| 단위 | `tests/unit/test_voice_ear_service.py` |
+| 단위 | `tests/unit/test_voice_speech_segment.py` |
+| 단위 | `tests/unit/test_voice_hush.py` |
+| 단위 | `tests/unit/test_voice_addressee_service.py` |
+| 단위 | `tests/unit/test_voice_speaker_service.py` |
+| 단위 | `tests/unit/test_voice_voiceprint_store.py` |
+| 단위 | `tests/unit/test_voice_overhear_service.py` |
+| 단위 | `tests/unit/test_voice_overhear_judge.py` |
+| 단위 | `tests/unit/test_voice_overhear_gate.py` |
+| 단위 | `tests/unit/test_voice_overhear_rules.py` |
+| 단위 | `tests/unit/test_voice_overhear_store.py` |
+| 단위 | `tests/unit/test_voice_overhear_facts.py` |
+| 단위 | `tests/unit/test_model_local_model.py` |
 | 단위 | `tests/unit/test_voice_whisper.py` |
 | 통합 | `tests/integ/test_voice.py` |
 
-**제약과 미구현**: 영어 문장 나누기가 약어 마침표에서도 나뉜다(`# ponytail`). 웨이크워드는 설정한 모델(`voice.wake_model_file`)의 낱말만 알아듣고 16kHz AudioContext 를 쓸 수 있는 브라우저에서만 돈다. 읽기가 겹치면 소리가 겹친다(`docs/view_spec.md`). 에어팟에서 승인 되읽기 확인이 남아 있다(`TODO.md`).
+**제약과 미구현**: 곁에서 듣기는 말해야 할 때의 절반 남짓을 놓친다(새 사례 7개 중 3개만 말함, 침묵할 17개 중 1개에 끼어듦). 스스로 다듬기는 말하지 않을 종류만 배운다. 들은 대화를 저장하지 않아 때가 틀린 경우나 말했어야 하는데 놓친 경우는 배우지 못한다. 약속과 일정에 없는 일은 알 수 없고, 텔레비전 소리와 사람 말을 가르지 않는다. 이어 듣기에서 짧은 요청("식비만 따로", "누구랑이더라")을 남에게 한 말로 보고 넘길 때가 있다(새 사례 21개 중 4개). 이름을 붙여 다시 말하면 받는다. 브라우저 인식(`stt_provider=browser`)에는 녹음이 없어 가리지 않는다. 등록한 목소리와 비슷한 사람은 목소리로 거르지 못하고 내용으로만 가린다. 수치와 조건은 `docs/measurements.md`. 이름을 부르고 깰 때까지 확인에 약 1.1초(끝소리 0.3초, 받아 적기 0.8초)가 든다. 확인은 합성 음성으로 쟀고(2026-12-26, whisper small, 이름이 든 36개를 모두 알아보고 다른 말 36개는 하나도 이름으로 보지 않음) 실제 목소리로는 재지 않았다. 지금 `jarvis.onnx` 는 한국어 합성 음성의 "자비스" 45개 중 1개에만 0.5 를 넘었다. 재학습 전에는 영어 발음으로 불러야 한다. 읽는 중의 말소리는 음량으로 잘라, 스피커 소리가 크게 새면 늦게 알아듣는다(`# ponytail`). 영어 문장 나누기가 약어 마침표에서도 나뉜다(`# ponytail`). 웨이크워드는 설정한 모델(`voice.wake_model_file`)의 낱말만 알아듣고 16kHz AudioContext 를 쓸 수 있는 브라우저에서만 돈다. 읽기가 겹치면 소리가 겹친다(`docs/view_spec.md`). 에어팟에서 승인 되읽기 확인이 남아 있다(`TODO.md`).
 
 ---
 

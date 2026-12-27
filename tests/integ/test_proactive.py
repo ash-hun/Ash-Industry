@@ -12,6 +12,7 @@ from ash_industry.agent_layer.agent_types import ProactiveMessageEvent, ToolExec
 from ash_industry.agent_layer.session.session_protocol import PROACTIVE_ACK_ENTRY
 from ash_industry.agent_layer.openloop import InMemoryOpenLoopStore, OpenLoop
 from ash_industry.core.session import DUE_SOON_SEC, AgentSession, _loop_line
+from ash_industry.core.notify.events import proactive_payload
 from ash_industry.core.turn import DetachSettings, TurnDetach
 from tests.fixtures.grounded_loops import GroundedLoopStore
 
@@ -337,6 +338,23 @@ async def test_proactive_dropped_while_answering_is_neither_cooldown_nor_ignore(
     assert spoken is not None and spoken.speak is True
     assert [e.text for e in _proactive(events, "proactive")] == [ASK.utterance]
     assert learner.stats()["ignores"] == 0
+
+
+@pytest.mark.asyncio
+async def test_interject_joins_the_conversation_but_waits_for_nothing(fx):
+    await _open(fx)
+    session = _build(fx)
+    events = _record(session)
+
+    session._set_busy(True)
+    busy = await session.interject("견적을 보내셔야 합니다.")
+    session._set_busy(False)
+    said = await session.interject("견적을 보내셔야 합니다.")
+
+    assert (busy, said) == (False, True)
+    assert [e.text for e in _proactive(events, "overheard")] == ["견적을 보내셔야 합니다."]
+    assert await session.last_said() == "견적을 보내셔야 합니다."
+    assert proactive_payload(_proactive(events, "overheard")[0]) is None
 
 
 @pytest.mark.asyncio

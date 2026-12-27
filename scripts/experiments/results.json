@@ -437,23 +437,23 @@
  "piper": [
   {
    "chars": 13,
-   "synth_s": 0.142,
-   "audio_s": 0.65
+   "synth_s": 0.025,
+   "audio_s": 0.66
   },
   {
    "chars": 58,
-   "synth_s": 0.578,
-   "audio_s": 3.02
+   "synth_s": 0.081,
+   "audio_s": 2.96
   },
   {
    "chars": 89,
-   "synth_s": 0.985,
-   "audio_s": 4.71
+   "synth_s": 0.14,
+   "audio_s": 4.57
   },
   {
    "chars": 110,
-   "synth_s": 1.319,
-   "audio_s": 6.12
+   "synth_s": 0.16,
+   "audio_s": 5.78
   }
  ],
  "delegation": {

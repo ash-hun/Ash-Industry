@@ -5,6 +5,7 @@ import base64
 import contextlib
 from fastapi import WebSocket
 from typing import TYPE_CHECKING, Any
+from collections.abc import Awaitable, Callable
 
 from ash_industry.voice.voice_service import ENGLISH_LANG, is_ambient, is_english, is_unclear
 from ash_industry.voice.english import FALLBACK_LINE, Translate, split_sentences
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from ash_industry.core.focus.focus_types import FocusCommand
     from ash_industry.ui.web.adapter import PerConnectionAdapter
     from ash_industry.voice.voice_service import VoiceService
+    from ash_industry.voice.addressee_service import Verdict
     from ash_industry.core.session import AgentSession
     from ash_industry.core.notify import Notify
 
@@ -75,10 +77,14 @@ def unclear_reply(agent_id: str, main_line: str = UNCLEAR_REPLY_MAIN) -> str:
 async def run_stt(
     ws: WebSocket, voice_service: "VoiceService", audio_b64: str, sample_rate: int, agent_id: str = MAIN_AGENT_ID,
     command_max_sec: float = 0.0, command_max_chars: int = 0, unclear_main: str = UNCLEAR_REPLY_MAIN,
+    hushes: Callable[[str], bool] | None = None, on_hush: Callable[[], Awaitable[None]] | None = None,
+    judge: Callable[[bytes, str, bool], Awaitable["Verdict"]] | None = None,
 ) -> None:
     """base64 오디오를 전사해 결과를 보낸다. 잘 못 들었으면 에이전트에 넘기지 않고 되묻는 말을 읽어 준다.
 
     주변 대화(너무 긴 녹음이나 글)는 `ambient` 로만 알리고 아무 말도 하지 않는다. 회의 중에 끼어들지 않으려는 것이다.
+    멈추라는 말(hushes)은 에이전트에 넘기지 않고 `hush` 로 알린 뒤 on_hush 를 부른다. 확신도가 낮아도 되묻지 않는다.
+    judge 가 에이전트에게 한 말이 아니라고 하면 `aside` 로만 알린다.
     """
     try:
         audio_bytes = base64.b64decode(audio_b64)
@@ -90,13 +96,29 @@ async def run_stt(
     # 기준값을 실제 기록으로 맞추려고 남긴다
     logger.info(
         f"[Voice] stt no_speech={heard.no_speech_prob:.2f} logprob={heard.avg_logprob:.2f}"
-        f" sec={heard.duration_sec:.1f} text={heard.text!r}"
+        f" sec={heard.duration_sec:.1f} chars={len(heard.text)}"
     )
+    if hushes is not None and on_hush is not None and hushes(heard.text):
+        await ws.send_json({"type": "voice_stt_result", "text": "", "hush": True, "heard": heard.text})
+        await on_hush()
+        return
     if is_ambient(heard, command_max_sec, command_max_chars):
         logger.info(f"[Voice] ambient speech ignored sec={heard.duration_sec:.1f} chars={len(heard.text)}")
         await ws.send_json({"type": "voice_stt_result", "text": "", "ambient": True, "heard": heard.text[:80]})
         return
-    if not is_unclear(heard):
+    unclear = is_unclear(heard)
+    if judge is not None and heard.text.strip():
+        verdict = await judge(audio_bytes, heard.text, not unclear)
+        similarity = "none" if verdict.similarity is None else f"{verdict.similarity:.2f}"
+        logger.info(f"[Voice] addressee mine={verdict.mine} why={verdict.why!r} similarity={similarity}")
+        if not verdict.mine:
+            await ws.send_json({
+                "type": "voice_stt_result", "text": "", "aside": True, "why": verdict.why, "heard": heard.text[:80],
+            })
+            return
+    # 에이전트에게 한 말만 글을 남긴다. 남에게 한 말과 주변 대화는 화면에만 잠깐 보인다
+    logger.info(f"[Voice] heard text={heard.text!r}")
+    if not unclear:
         await ws.send_json({"type": "voice_stt_result", "text": heard.text})
         return
     # 문장이 하나도 안 나온 녹음은 소음만 들어온 것이다. 오류로 보이거나 되묻으면 소음마다 화면이 어지럽다

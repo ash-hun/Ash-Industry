@@ -96,10 +96,10 @@ ASH_PROACTIVE__DECISION_THRESHOLD=0.6   # decision model 을 쓸 때의 임계�
 | 값 | 동작 | 언제 |
 |---|---|---|
 | `before` | 사고를 끝내고 응답. 해석이 이번 응답의 시스템 프롬프트에 섞인다 | 사고가 빠를 때 |
-| `race` | `WAIT_SEC` 까지만 기다리고 늦으면 응답을 먼저 시작. 늦은 사고는 💭, 사고 기록에만 쓰인다 | 사고와 메인이 다른 곳에서 돌 때(클라우드) |
-| `after` | 응답이 끝난 뒤 사고 | 사고와 메인이 같은 GPU 를 나눠 쓸 때(로컬 Ollama) |
+| `race` | `WAIT_SEC` 까지만 기다리고 늦으면 응답을 먼저 시작. 늦은 사고는 💭, 사고 기록에만 쓰인다 | 해석을 이번 응답에 조금이라도 섞고 싶을 때 |
+| `after` | 응답이 끝난 뒤 사고 | 첫 글자가 빨라야 할 때. 로컬과 클라우드 모두 가장 빨랐다 |
 
-로컬 GPU 한 장에서 실측했을 때, `race` 는 두 모델이 GPU 를 나눠 써서 첫 글자가 21초 뒤에 나왔고 `after` 는 12.8초 뒤에 나왔다.
+첫 글자까지 로컬 GPU 한 장에서는 `before` 15.6초, `race` 6.0초, `after` 2.3초였고, 클라우드(gpt-4o-mini)에서는 3.5초, 3.2초, 0.9초였다([실험](../concepts/conversation/inner-thought.md#사고-시점별-지연)).
 
 `ASH_THOUGHT__ROUTER_MODEL` 을 지정하면 이 값 대신 [Thought Router](../concepts/conversation/inner-thought.md#thought-router) 가 요청마다 사고할지 정한다. 약속(open loop) 판단은 시점 설정과 상관없이 요청마다 사고와 따로 돈다.
 
@@ -273,10 +273,24 @@ ASH_VOICE__ENGLISH_STYLE=           # 영어로 옮길 때의 말투(번역 프�
 ASH_VOICE__ENGLISH_FALLBACK=        # 옮기지 못했을 때 읽을 영어 문장
 ASH_VOICE__ENGLISH_UNCLEAR=         # 알아듣지 못했을 때 읽을 영어 문장
 ASH_VOICE__WAKE_THRESHOLD=0.5
+ASH_VOICE__WAKE_NAMES=              # 이름의 표기, 쉼표로 여럿(애쉬,ash). 적으면 받아 적은 글에 이름이 있을 때만 깬다. 비우면 소리 점수만 본다
+ASH_VOICE__WAKE_CANDIDATE_THRESHOLD=0.2  # 글로 확인할 때 후보로 볼 점수
+ASH_VOICE__HUSH_PATH=~/.ash/hush.json    # "조용히 해" 상태. 재시작해도 이어진다
+ASH_VOICE__ADDRESSEE_ENABLED=true   # 답을 읽고 이어 들은 말이 에이전트에게 한 말인지 가린다
+ASH_VOICE__ADDRESSEE_MODEL=         # 내용으로 가리는 Ollama 모델. 비우면 내용은 보지 않는다
+ASH_VOICE__ADDRESSEE_BASE_URL=http://localhost:11434  # 아래 OVERHEAR_MODEL 도 이 주소를 쓴다. 로컬 주소만 적는다
+ASH_VOICE__SPEAKER_MODEL=           # 목소리를 비교하는 ONNX 모델 파일. 비우면 목소리는 보지 않는다
+ASH_VOICE__VOICEPRINT_PATH=~/.ash/voiceprint.json  # 등록한 목소리의 특징 숫자. 소리는 두지 않는다
+ASH_VOICE__OVERHEAR_ENABLED=false   # 곁에서 듣기 시험 운전
+ASH_VOICE__OVERHEAR_SPEAK=false     # 곁에서 듣다가 먼저 말하기. 켜도 맞음 표시가 쌓일 때까지 잠겨 있다
+ASH_VOICE__OVERHEAR_MODEL=          # 말을 걸지 정하는 Ollama 모델. 비우면 곁에서 듣기를 켤 수 없다
+ASH_VOICE__OVERHEAR_PATH=~/.ash/overhear.json  # 하려던 말과 표시. 규칙은 옆의 overhear_rules.json. 들은 대화는 두지 않는다
 ASH_VOICE__COMMAND_MAX_SEC=12       # 이보다 긴 녹음은 에이전트에게 한 말이 아니라고 보고 버린다
 ASH_VOICE__COMMAND_MAX_CHARS=120    # 받아 적은 글이 이보다 길어도 버린다
 ASH_VOICE__STT_FALLBACK=whisper     # whisper | 빈 값. 브라우저 STT 가 없거나 실패하면(데스크톱 앱 포함) HUD 가 녹음하고 서버가 whisper 로 받아 적는다
 ```
+
+이름 확인, 나에게 한 말만 듣기, 곁에서 듣기는 [Voice Interface](../concepts/conversation/voice.md) 에 쓰는 법이 있다.
 
 영어 TTS 를 따로 두는 법은 [Voice Interface](../concepts/conversation/voice.md#영어-문장은-piper-음성으로) 에 있다. `STT_LANG` 은 브라우저 STT 만 쓴다. whisper 는 이 값을 읽지 않고 한국어로 고정돼 있다. 모델 크기를 바꾸면 처음 인식할 때 모델을 새로 받는다.
 

@@ -119,13 +119,14 @@ class ProactiveMessageEvent(BaseModel):
     kind:
     - filler    : Dual-Channel: "오래 걸림"을 알리는 즉답 (voice는 즉시 TTS)
     - proactive : daemon이 먼저 거는 말
+    - overheard : 곁에서 듣다가 건넨 말. 그 자리에서 읽으므로 폰과 Discord 로는 보내지 않는다
     - answer    : 뒤로 넘긴 턴이 끝난 뒤의 답. 대화 기록에도 남는다
     """
 
     type: Literal["proactive_message"] = "proactive_message"
     session_id: str
     text: str
-    kind: Literal["filler", "proactive", "answer"] = "proactive"
+    kind: Literal["filler", "proactive", "answer", "overheard"] = "proactive"
     speak: bool = False  # voice 모드에서 즉시 TTS 대상인지
     message_id: str = ""  # 피드백(수락/무시)이 참조할 식별자
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))

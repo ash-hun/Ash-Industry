@@ -825,6 +825,12 @@ class AgentSession:
             self._proactivity.restore_awaiting(self._session_id)
         return True
 
+    async def last_said(self) -> str:
+        """사용자가 가장 최근에 본 에이전트의 말. 없으면 빈 글."""
+        messages = await self._session_repo.get_messages(self._session_id)
+        spoken = (m.text().strip() for m in reversed(messages) if isinstance(m, AssistantMessage))
+        return next((text for text in spoken if text), "")
+
     async def _reflect_input_key(self, loops: list[str], external_events: list[str]) -> tuple[Any, ...]:
         """성찰 입력이 같은지 가르는 키. 마지막 메시지, 약속, 이벤트, 그리고 REFLECT_REFRESH_SEC 단위 시각."""
         messages = await self._session_repo.get_messages(self._session_id)
@@ -1157,6 +1163,18 @@ class AgentSession:
                 kind=message.kind,
                 message_id=message.id,
             )
+        )
+        return True
+
+    async def interject(self, text: str) -> bool:
+        """곁에서 듣다가 건네는 말을 대화의 한 턴으로 남기고 화면에 보인다. 답하는 중이나 Focus 중이면 False."""
+        if self._turn_hook is not None or self._busy:
+            return False
+        # 성찰이 같은 약속을 곧이어 또 말하지 않게
+        self._recent_proactive.append(text)
+        await self._session_repo.append(self._session_id, AssistantMessage(content=[TextContent(text=text)]))
+        await self._harness.emit_event(
+            ProactiveMessageEvent(session_id=self._session_id, text=text, kind="overheard")
         )
         return True
 

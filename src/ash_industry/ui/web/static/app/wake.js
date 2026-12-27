@@ -1,9 +1,9 @@
 // 웨이크워드 — 모드와 상관없이 기다리는 동안 마이크를 16kHz PCM 으로 서버에 흘리고, voice_wake 가 오면 듣기를 연다.
-import { sendBinary } from './ws.js';
+import { send, sendBinary } from './ws.js';
 import { logActivity, SYSTEM } from './shell.js';
 import { isAgentBusy } from './events.js';
 import { isApprovalOpen } from './approval.js';
-import { voice, isSpeechActive, cue } from './voice-ui.js';
+import { voice, listenOn, isSpeechActive, isConversing, isVoiceMode, stopSpeech, cue } from './voice-ui.js';
 
 const SAMPLE_RATE = 16000;
 const WORKLET_URL = 'wake-worklet.js';
@@ -20,10 +20,29 @@ let _node = null;
 let _ambientStreak = 0;
 let _restUntil = 0;    // 이 시각(performance.now)까지는 웨이크워드를 듣지 않는다
 
-// 듣기, 읽기, 응답, 승인 중과 주변 대화 뒤 쉬는 동안에는 보내지 않는다. 그동안의 웨이크워드는 대화의 일부다
-function waiting() {
-  return _enabled && voice.state === 'idle' && !isSpeechActive() && !isAgentBusy() && !isApprovalOpen()
-    && performance.now() >= _restUntil;
+let _overhearing = false;  // 서버에 마지막으로 알린 값. 소켓이 바뀌면 setWakeEnabled 가 되돌린다
+let _waking = false;       // 대답 문구를 읽고 듣기를 여는 중
+
+// 이름을 들을 수 있는가. 사용자의 말을 녹음하거나 받아 적는 중, 승인 중, 주변 대화 뒤 쉬는 동안은 아니다.
+// 읽거나 답하는 중에는 듣는다. 부르면 읽던 것을 끊는다
+function canHear() {
+  return _enabled && voice.state !== 'listening' && !isApprovalOpen() && performance.now() >= _restUntil
+    && (voice.state === 'idle' || isSpeechActive() || isAgentBusy());
+}
+
+// 읽는 중이거나 말로 시작한 요청에 답하는 중에는 이름 없이 한 "조용히 해" 도 서버가 알아듣게 한다
+function overhearing() {
+  return isSpeechActive() || (isAgentBusy() && (isConversing() || isVoiceMode()));
+}
+
+function sendFrame(pcm) {
+  const hear = canHear();
+  const overhear = hear && overhearing();
+  if (overhear !== _overhearing) {
+    _overhearing = overhear;
+    send({ type: 'voice_overhear', on: overhear });
+  }
+  if (hear) sendBinary(pcm);
 }
 
 export function restAfterAmbient() {
@@ -60,7 +79,7 @@ async function startCapture() {
     if (_ctx !== ctx) { stream.getTracks().forEach((t) => t.stop()); return; }  // 기다리는 사이 껐다
     _stream = stream;
     _node = new AudioWorkletNode(ctx, 'wake-capture');
-    _node.port.onmessage = (e) => { if (waiting()) sendBinary(e.data); };
+    _node.port.onmessage = (e) => sendFrame(e.data);
     ctx.createMediaStreamSource(stream).connect(_node);
     if (ctx.state === 'suspended') resumeOnGesture(ctx);
   } catch (e) {
@@ -81,6 +100,7 @@ function stopCapture() {
 // 접속마다 서버가 알려 준다. 몇 번 불러도 같은 상태로 맞춘다
 export function setWakeEnabled(on) {
   _enabled = !!on;
+  _overhearing = false;
   if (_enabled) startCapture();
   else stopCapture();
 }
@@ -88,8 +108,14 @@ export function setWakeEnabled(on) {
 // 웨이크워드를 들으면 대답 문구를 읽고 듣기를 연다. 그사이 다른 일이 시작됐으면 듣지 않는다.
 // Default 에서 깨운 요청은 음성으로 시작한 요청이라 응답을 읽어 주고, 다 읽은 뒤 다시 듣지는 않는다
 export async function onWake() {
-  if (!waiting()) return;
-  logActivity('◉ wake', '', SYSTEM);
-  await cue('wake_up', { always: true });
-  if (waiting()) voice.start();
+  if (_waking || !canHear()) return;
+  _waking = true;
+  try {
+    logActivity('◉ wake', '', SYSTEM);
+    if (isSpeechActive()) stopSpeech();
+    await cue('wake_up', { always: true });
+    if (canHear() && !isSpeechActive()) listenOn();
+  } finally {
+    _waking = false;
+  }
 }

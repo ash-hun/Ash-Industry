@@ -50,6 +50,8 @@ web = [
 ]
 voice = [
     "faster-whisper>=1.0.0",
+    # 목소리 비교 모델(voice.speaker_model)에 넣을 특징
+    "kaldi-native-fbank>=1.20",
     "supertonic>=0.1.0",
     "numpy>=1.26.0",
 ]
@@ -128,7 +130,7 @@ packages = ["ash_industry", "docparse", "docs_mcp"]
 [[tool.mypy.overrides]]
 # 음성 extra(piper, wake, supertonic, faster-whisper)를 깔지 않은 환경에서도 같은 결과가 나오게 선택 의존성은 없는 것으로 본다
 module = [
-    "google.*", "mcp.*", "piper", "piper.*", "openwakeword", "openwakeword.*", "supertonic", "numpy", "discord", "discord.*", "faster_whisper",
+    "google.*", "mcp.*", "piper", "piper.*", "openwakeword", "openwakeword.*", "supertonic", "numpy", "discord", "discord.*", "faster_whisper", "faster_whisper.*", "onnxruntime", "kaldi_native_fbank",
 ]
 ignore_missing_imports = true
 
